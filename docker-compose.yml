@@ -1,0 +1,49 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/amitctu55/pyqlab:latest
+    container_name: pyqlab_app
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: pyq_ai
+      DB_USER: pyqlab_user
+      DB_PASS: ${DB_PASS:-pyqlab_secret_2026}
+      PYQ_JWT_SECRET: ${PYQ_JWT_SECRET:-change_this_jwt_secret_in_production}
+    volumes:
+      - pyqlab_uploads:/var/www/html/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mysql:8.0
+    container_name: pyqlab_db
+    restart: unless-stopped
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_DATABASE: pyq_ai
+      MYSQL_USER: pyqlab_user
+      MYSQL_PASSWORD: ${DB_PASS:-pyqlab_secret_2026}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_secret_2026}
+    volumes:
+      - pyqlab_mysql:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+      - ./database/migration_exam_papers.sql:/docker-entrypoint-initdb.d/03_migration_exam_papers.sql:ro
+      - ./database/migration_student_portal.sql:/docker-entrypoint-initdb.d/04_migration_student_portal.sql:ro
+      - ./database/schema_mentors.sql:/docker-entrypoint-initdb.d/05_schema_mentors.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pyqlab_uploads:
+  pyqlab_mysql:

@@ -1,0 +1,12 @@
+.git
+.github
+.gitignore
+.env
+uploads/*
+!uploads/.gitkeep
+!uploads/gallery/.gitkeep
+!uploads/achievers/.gitkeep
+!uploads/mentors/.gitkeep
+*.log
+.DS_Store
+Thumbs.db
