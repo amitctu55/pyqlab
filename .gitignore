@@ -1,0 +1,12 @@
+# User uploaded media
+uploads/*
+!uploads/.gitkeep
+!uploads/gallery/.gitkeep
+!uploads/achievers/.gitkeep
+!uploads/mentors/.gitkeep
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log
+.env

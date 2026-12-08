@@ -1,0 +1,291 @@
+<?php
+declare(strict_types=1);
+
+class PublicController
+{
+    public static function landing(PDO $pdo): void
+    {
+        $cmsRows = $pdo->query('SELECT setting_key, setting_value FROM cms_settings')->fetchAll();
+        $cms = [];
+        foreach ($cmsRows as $row) {
+            $cms[$row['setting_key']] = $row['setting_value'];
+        }
+
+        $exams = $pdo->query(
+            'SELECT e.id, e.name, e.code, e.description, e.year_range, e.default_negative_ratio,
+                    COUNT(DISTINCT q.id) AS total_questions,
+                    COUNT(DISTINCT t.id) AS total_tests
+             FROM exams e
+             LEFT JOIN questions q ON q.exam_id = e.id AND q.status = "published"
+             LEFT JOIN tests t ON t.exam_id = e.id AND t.status = "published"
+             WHERE e.is_active = 1
+             GROUP BY e.id
+             ORDER BY e.sort_order ASC'
+        )->fetchAll();
+
+        $subjects = $pdo->query(
+            'SELECT s.id, s.name, s.name_hi, s.slug, s.icon,
+                    COUNT(q.id) AS question_count
+             FROM subjects s
+             LEFT JOIN questions q ON q.subject_id = s.id AND q.status = "published"
+             WHERE s.is_active = 1
+             GROUP BY s.id
+             ORDER BY s.id ASC'
+        )->fetchAll();
+
+        $freeTests = $pdo->query(
+            'SELECT t.id, t.title, t.title_hi, t.slug, t.test_type, t.duration_minutes, t.total_marks,
+                    t.negative_marking_ratio, e.code AS exam_code, e.name AS exam_name,
+                    COUNT(tq.id) AS question_count
+             FROM tests t
+             JOIN exams e ON e.id = t.exam_id
+             LEFT JOIN test_questions tq ON tq.test_id = t.id
+             WHERE t.status = "published" AND t.access_type = "free"
+             GROUP BY t.id
+             ORDER BY t.id ASC
+             LIMIT 6'
+        )->fetchAll();
+
+        $testSeries = $pdo->query(
+            'SELECT ts.*, e.code AS exam_code, e.name AS exam_name, s.name AS subject_name
+             FROM test_series ts
+             JOIN exams e ON e.id = ts.exam_id
+             LEFT JOIN subjects s ON s.id = ts.subject_id
+             WHERE ts.status = "published"
+             ORDER BY ts.id ASC'
+        )->fetchAll();
+
+        $passPlans = $pdo->query('SELECT * FROM pass_plans WHERE is_active = 1 ORDER BY sort_order ASC')->fetchAll();
+        foreach ($passPlans as &$pp) {
+            $pp['features'] = json_decode((string) ($pp['features_json'] ?? '[]'), true) ?: [];
+        }
+
+        $stats = [
+            'total_questions' => (int) $pdo->query('SELECT COUNT(*) FROM questions WHERE status = "published"')->fetchColumn(),
+            'total_tests' => (int) $pdo->query('SELECT COUNT(*) FROM tests WHERE status = "published"')->fetchColumn(),
+            'total_students' => (int) $pdo->query('SELECT COUNT(*) FROM users u JOIN roles r ON r.id = u.role_id WHERE r.slug = "student"')->fetchColumn(),
+            'total_attempts' => (int) $pdo->query('SELECT COUNT(*) FROM test_attempts')->fetchColumn(),
+        ];
+
+        $coursePrices = json_decode((string) ($cms['course_prices'] ?? '{}'), true) ?: [];
+        $scpRows = $pdo->query('SELECT exam_category, sub_course_name, selling_price FROM sub_course_pricing WHERE is_active = 1')->fetchAll();
+        foreach ($scpRows as $r) {
+            $coursePrices[$r['exam_category'] . '::' . $r['sub_course_name']] = (float) $r['selling_price'];
+        }
+        $mentors = !empty($cms['mentors_json']) ? (json_decode((string) $cms['mentors_json'], true) ?: null) : null;
+
+        $gallery = $pdo->query('SELECT * FROM gallery_items WHERE is_visible = 1 ORDER BY sort_order ASC, id DESC')->fetchAll();
+        $achievements = $pdo->query('SELECT * FROM achievements WHERE is_visible = 1 ORDER BY sort_order ASC, id ASC')->fetchAll();
+        $achievers = $pdo->query('SELECT * FROM achievers WHERE is_featured = 1 ORDER BY sort_order ASC, id DESC')->fetchAll();
+        $faqs = $pdo->query('SELECT * FROM faqs WHERE is_visible = 1 ORDER BY sort_order ASC, id ASC')->fetchAll();
+
+        jsonResponse([
+            'success' => true,
+            'cms' => $cms,
+            'course_prices' => $coursePrices,
+            'mentors' => $mentors,
+            'exams' => $exams,
+            'subjects' => $subjects,
+            'free_tests' => $freeTests,
+            'test_series' => $testSeries,
+            'pass_plans' => $passPlans,
+            'gallery' => $gallery,
+            'achievements' => $achievements,
+            'achievers' => $achievers,
+            'faqs' => $faqs,
+            'stats' => $stats,
+        ]);
+    }
+
+    public static function search(PDO $pdo): void
+    {
+        $q = trim((string) ($_GET['q'] ?? ''));
+        if (strlen($q) < 2) {
+            jsonResponse(['success' => true, 'results' => []]);
+        }
+        $like = '%' . $q . '%';
+
+        $tStmt = $pdo->prepare(
+            'SELECT "test" AS kind, t.id, t.title AS label, e.code AS sublabel
+             FROM tests t
+             JOIN exams e ON e.id = t.exam_id
+             WHERE t.status = "published" AND (t.title LIKE ? OR e.name LIKE ? OR e.code LIKE ?)
+             LIMIT 5'
+        );
+        $tStmt->execute([$like, $like, $like]);
+
+        $sStmt = $pdo->prepare(
+            'SELECT "subject" AS kind, id, name AS label, COALESCE(name_hi, "Humanities") AS sublabel
+             FROM subjects
+             WHERE is_active = 1 AND (name LIKE ? OR name_hi LIKE ?)
+             LIMIT 5'
+        );
+        $sStmt->execute([$like, $like]);
+
+        jsonResponse([
+            'success' => true,
+            'results' => array_merge($tStmt->fetchAll(), $sStmt->fetchAll()),
+        ]);
+    }
+
+    public static function login(PDO $pdo, array $config): void
+    {
+        $body = getJsonBody();
+        $identifier = trim((string) ($body['identifier'] ?? $body['email'] ?? ''));
+        $password = (string) ($body['password'] ?? '');
+        $loginType = (string) ($body['login_type'] ?? 'student'); // 'student' or 'staff'
+
+        if ($identifier === '' || $password === '') {
+            errorResponse('Email/Phone and password are required.', 422);
+        }
+
+        $stmt = $pdo->prepare(
+            'SELECT u.*, r.name AS role_name, r.slug AS role_slug
+             FROM users u
+             JOIN roles r ON r.id = u.role_id
+             WHERE u.email = ? OR u.phone = ?
+             LIMIT 1'
+        );
+        $stmt->execute([$identifier, $identifier]);
+        $user = $stmt->fetch();
+
+        if (!$user || !password_verify($password, $user['password_hash'])) {
+            errorResponse('Invalid credentials. Please check your email/phone and password.', 401);
+        }
+
+        if ($user['status'] !== 'active') {
+            errorResponse('Account is ' . $user['status'] . '. Please contact administrator.', 403);
+        }
+
+        if ($loginType === 'staff' && $user['role_slug'] === 'student') {
+            errorResponse('This portal is for Staff/Admin accounts. Please use Student Login.', 403);
+        }
+
+        $pdo->prepare('UPDATE users SET last_login_at = NOW() WHERE id = ?')->execute([$user['id']]);
+
+        $permStmt = $pdo->prepare(
+            'SELECT p.slug FROM permissions p
+             JOIN role_permissions rp ON rp.permission_id = p.id
+             WHERE rp.role_id = ?'
+        );
+        $permStmt->execute([$user['role_id']]);
+        $permissions = $permStmt->fetchAll(PDO::FETCH_COLUMN);
+
+        $token = generateJwt([
+            'sub' => (int) $user['id'],
+            'role' => $user['role_slug'],
+        ], $config['jwt_secret'], $config['jwt_ttl_seconds']);
+
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $_SESSION['user_id'] = (int) $user['id'];
+            $_SESSION['role_slug'] = $user['role_slug'];
+            if ($user['role_slug'] === 'student') {
+                $_SESSION['student_id'] = (int) $user['id'];
+                $_SESSION['student'] = [
+                    'id' => (int) $user['id'],
+                    'full_name' => $user['full_name'],
+                    'email' => $user['email'],
+                    'phone' => $user['phone'] ?? '',
+                    'role_slug' => 'student',
+                    'role_name' => $user['role_name'] ?? 'Student',
+                ];
+            }
+        }
+
+        logAudit($pdo, (int) $user['id'], 'user.login', 'user', (string) $user['id'], ['login_type' => $loginType]);
+
+        $redirect = ($user['role_slug'] === 'student') ? 'student.php' : 'admin/dashboard.php';
+
+        jsonResponse([
+            'success' => true,
+            'token' => $token,
+            'redirect' => $redirect,
+            'user' => [
+                'id' => (int) $user['id'],
+                'full_name' => $user['full_name'],
+                'email' => $user['email'],
+                'phone' => $user['phone'],
+                'role_name' => $user['role_name'],
+                'role_slug' => $user['role_slug'],
+                'preferred_exam' => $user['preferred_exam'],
+                'preferred_lang' => $user['preferred_lang'],
+                'permissions' => $permissions,
+            ],
+        ]);
+    }
+
+    public static function register(PDO $pdo, array $config): void
+    {
+        $body = getJsonBody();
+        $fullName = trim((string) ($body['full_name'] ?? ''));
+        $email = strtolower(trim((string) ($body['email'] ?? '')));
+        $phone = trim((string) ($body['phone'] ?? ''));
+        $password = (string) ($body['password'] ?? '');
+        $preferredExam = (string) ($body['preferred_exam'] ?? 'UPSC');
+        $preferredLang = in_array(($body['preferred_lang'] ?? 'en'), ['en', 'hi'], true) ? $body['preferred_lang'] : 'en';
+
+        if ($fullName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($password) < 6) {
+            errorResponse('Valid full name, email, and password (min 6 chars) are required.', 422);
+        }
+
+        $exists = $pdo->prepare('SELECT id FROM users WHERE email = ?');
+        $exists->execute([$email]);
+        if ($exists->fetch()) {
+            errorResponse('An account with this email already exists.', 409);
+        }
+
+        $studentRoleId = (int) $pdo->query('SELECT id FROM roles WHERE slug = "student" LIMIT 1')->fetchColumn();
+        if (!$studentRoleId) {
+            $studentRoleId = 6;
+        }
+
+        $stmt = $pdo->prepare(
+            'INSERT INTO users (role_id, full_name, email, phone, password_hash, preferred_exam, preferred_lang, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, "active")'
+        );
+        $stmt->execute([
+            $studentRoleId,
+            $fullName,
+            $email,
+            $phone ?: null,
+            password_hash($password, PASSWORD_BCRYPT),
+            $preferredExam,
+            $preferredLang,
+        ]);
+
+        $userId = (int) $pdo->lastInsertId();
+        $token = generateJwt(['sub' => $userId, 'role' => 'student'], $config['jwt_secret'], $config['jwt_ttl_seconds']);
+
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $_SESSION['user_id'] = $userId;
+            $_SESSION['role_slug'] = 'student';
+            $_SESSION['student_id'] = $userId;
+            $_SESSION['student'] = [
+                'id' => $userId,
+                'full_name' => $fullName,
+                'email' => $email,
+                'phone' => $phone,
+                'role_slug' => 'student',
+                'role_name' => 'Student',
+            ];
+        }
+
+        logAudit($pdo, $userId, 'user.register', 'user', (string) $userId);
+
+        jsonResponse([
+            'success' => true,
+            'token' => $token,
+            'redirect' => 'student.php',
+            'user' => [
+                'id' => $userId,
+                'full_name' => $fullName,
+                'email' => $email,
+                'role_name' => 'Student',
+                'role_slug' => 'student',
+                'preferred_exam' => $preferredExam,
+                'preferred_lang' => $preferredLang,
+                'permissions' => ['student_portal.view'],
+            ],
+        ], 201);
+    }
+}

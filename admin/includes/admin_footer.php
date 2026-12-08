@@ -1,0 +1,63 @@
+    </div>
+  </main>
+</div>
+
+<script src="../assets/js/api.js"></script>
+<script>
+  const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  const currentUser = Auth.getUser();
+  if (!currentUser || !Auth.getToken()) {
+    window.location.href = 'login.php';
+  } else if (currentUser.role_slug === 'student') {
+    window.location.href = '../student.php';
+  }
+  if (currentUser) {
+    document.getElementById('adminUserName').textContent = currentUser.full_name;
+    document.getElementById('adminRoleBadge').textContent = currentUser.role_name;
+    document.querySelectorAll('.nav-link').forEach(el => {
+      const perm = el.getAttribute('data-perm');
+      if (perm && !Auth.hasPerm(perm)) el.classList.add('hidden');
+    });
+  }
+
+  function resolveAssetUrl(url) {
+    const val = String(url || '').trim();
+    if (!val) return '';
+    if (/^(https?:|data:|\/|\.\.\/)/i.test(val)) return val;
+    return '../' + val.replace(/^\.\//, '');
+  }
+
+  function adminLogout() {
+    Auth.clear();
+    fetch('../api/index.php?route=auth/logout', { method: 'POST' }).finally(() => {
+      window.location.href = 'logout.php';
+    });
+  }
+
+  async function apiRequest(action, options = {}) {
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': CSRF_TOKEN,
+      ...(options.headers || {})
+    };
+    const token = Auth.getToken();
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    const q = options.query ? '&' + options.query : '';
+    const res = await fetch(`../api/admin_actions.php?action=${encodeURIComponent(action)}${q}`, {
+      method: options.method || 'GET',
+      headers,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+    });
+    const data = await res.json().catch(() => ({ success: false, error: 'Invalid server response' }));
+    if (!res.ok || data.success === false) {
+      if (res.status === 401) { Auth.clear(); window.location.href = 'login.php'; }
+      throw new Error(data.error || `Request failed (${res.status})`);
+    }
+    return data;
+  }
+
+  const adminFetch = apiRequest;
+</script>
+</body>
+</html>

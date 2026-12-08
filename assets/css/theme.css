@@ -1,0 +1,103 @@
+/* PYQLAB Unique Theme Layer: Light Green + Orange + Multi-Colour Academic Lab */
+
+:root {
+  --pyq-mint: #F0FDF4;
+  --pyq-emerald: #10B981;
+  --pyq-orange: #F97316;
+  --pyq-teal: #14B8A6;
+  --pyq-violet: #8B5CF6;
+}
+
+/* Subtle Academic Dot-Grid Background */
+.bg-lab-grid {
+  background-color: #F0FDF4;
+  background-image: radial-gradient(rgba(16, 185, 129, 0.14) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Aurora Mesh Hero Gradient */
+.bg-aurora-hero {
+  background-color: #064E3B;
+  background-image:
+    radial-gradient(at 12% 20%, rgba(34, 197, 94, 0.45) 0px, transparent 50%),
+    radial-gradient(at 88% 15%, rgba(249, 115, 22, 0.48) 0px, transparent 48%),
+    radial-gradient(at 55% 85%, rgba(20, 184, 166, 0.42) 0px, transparent 52%),
+    radial-gradient(at 85% 80%, rgba(139, 92, 246, 0.25) 0px, transparent 45%);
+}
+
+/* Single-Colour Typography Theme */
+.text-gradient-lab {
+  color: #FFFFFF;
+}
+
+/* Fixed Page Watermark */
+.page-watermark {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  user-select: none;
+}
+.page-watermark img {
+  width: min(380px, 70vw);
+  height: auto;
+  opacity: 0.08;
+  mix-blend-mode: multiply;
+}
+
+/* Glassmorphic Card */
+.glass-panel {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 20px 50px -12px rgba(6, 78, 59, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.6);
+}
+
+/* Interactive Card Lift & Multi-Colour Glow */
+.lab-card {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+}
+.lab-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 14px 30px -10px rgba(16, 185, 129, 0.22), 0 6px 14px -6px rgba(249, 115, 22, 0.18);
+}
+
+/* Multi-colour top accent ribbons */
+.ribbon-emerald { border-top: 4px solid #10B981; }
+.ribbon-orange  { border-top: 4px solid #F97316; }
+.ribbon-teal    { border-top: 4px solid #14B8A6; }
+.ribbon-violet  { border-top: 4px solid #8B5CF6; }
+
+/* Subtle Floating Orbs */
+@keyframes floatOrb {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-10px) scale(1.04); }
+}
+.orb-float {
+  animation: floatOrb 6s ease-in-out infinite;
+}
+.orb-float-delayed {
+  animation: floatOrb 8s ease-in-out 1.5s infinite;
+}
+
+/* Shimmer CTA Button */
+.btn-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+.btn-shimmer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.28), transparent);
+  transition: left 0.55s ease;
+}
+.btn-shimmer:hover::after {
+  left: 140%;
+}
