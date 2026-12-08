@@ -45,7 +45,7 @@ jobs:
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: web.cloudonfire.com
-          username: anoop_pyqlab.in
+          username: anoop_ftp_pyqlab.in
           password: ${{ secrets.FTP_PASSWORD }}
           port: 21
           server-dir: ${{ steps.ftp_dir.outputs.dir }}
