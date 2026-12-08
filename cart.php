@@ -28,59 +28,96 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // Hydrate from DB cart if session cart is empty
 if (empty($_SESSION['cart']) && $sessionId !== '') {
-    $rows = $pdo->prepare('SELECT item_type, item_id, item_title, unit_price FROM cart WHERE session_id = ? ORDER BY id ASC');
-    $rows->execute([$sessionId]);
-    $_SESSION['cart'] = [];
-    foreach ($rows->fetchAll() as $r) {
-        $_SESSION['cart'][$r['item_type'] . ':' . $r['item_id']] = [
-            'item_type' => $r['item_type'],
-            'item_id' => (int) $r['item_id'],
-            'item_title' => $r['item_title'],
-            'unit_price' => (float) $r['unit_price'],
-        ];
-    }
+    try {
+        $rows = $pdo->prepare('SELECT item_type, item_id, item_title, unit_price FROM cart WHERE session_id = ? ORDER BY id ASC');
+        $rows->execute([$sessionId]);
+        $_SESSION['cart'] = [];
+        foreach ($rows->fetchAll() as $r) {
+            $_SESSION['cart'][$r['item_type'] . ':' . $r['item_id']] = [
+                'item_type' => $r['item_type'],
+                'item_id' => (int) $r['item_id'],
+                'item_title' => $r['item_title'],
+                'unit_price' => (float) $r['unit_price'],
+            ];
+        }
+    } catch (Throwable) {}
 }
 
 // Re-verify live prices from MySQL
 $items = [];
 $subtotal = 0.0;
+$mrpTotal = 0.0;
+
 foreach (($_SESSION['cart'] ?? []) as $key => $it) {
-    $type = $it['item_type'] === 'pass' ? 'pass' : 'course';
-    $id = (int) $it['item_id'];
+    $type = ($it['item_type'] ?? '') === 'pass' ? 'pass' : 'course';
+    $id = (int) ($it['item_id'] ?? 0);
+    $row = null;
+
     if ($type === 'course') {
-        $q = $pdo->prepare('SELECT title, price_inr FROM courses WHERE id = ? AND is_active = 1 LIMIT 1');
-        $q->execute([$id]);
-        $row = $q->fetch();
-        if ($row) {
-            $price = (float) $row['price_inr'];
-            $title = (string) $row['title'];
-        } else {
-            continue;
+        try {
+            $q = $pdo->prepare('SELECT title, price_inr, mrp_inr FROM courses WHERE id = ? AND is_active = 1 LIMIT 1');
+            $q->execute([$id]);
+            $row = $q->fetch() ?: null;
+        } catch (Throwable) {
+            $row = null;
         }
+        if (!$row) continue;
+        $title = (string) $row['title'];
+        $price = (float) $row['price_inr'];
+        $mrp = (float) ($row['mrp_inr'] ?? $price);
     } else {
-        $q = $pdo->prepare('SELECT name, price_inr FROM plans WHERE id = ? AND is_active = 1 LIMIT 1');
-        $q->execute([$id]);
-        $row = $q->fetch();
-        if ($row) {
-            $price = (float) $row['price_inr'];
-            $title = (string) $row['name'];
-        } else {
-            continue;
+        try {
+            $q = $pdo->prepare('SELECT name, price_inr, mrp_inr FROM plans WHERE id = ? AND is_active = 1 LIMIT 1');
+            $q->execute([$id]);
+            $row = $q->fetch() ?: null;
+        } catch (Throwable) {
+            $row = null;
         }
+        if (!$row) {
+            try {
+                $q = $pdo->prepare('SELECT name, price_inr, mrp_inr FROM pass_plans WHERE id = ? AND is_active = 1 LIMIT 1');
+                $q->execute([$id]);
+                $row = $q->fetch() ?: null;
+            } catch (Throwable) {
+                $row = null;
+            }
+        }
+        if (!$row) continue;
+        $title = (string) $row['name'];
+        $price = (float) $row['price_inr'];
+        $mrp = (float) ($row['mrp_inr'] ?? $price);
     }
+
     $items[$key] = [
         'item_type' => $type,
         'item_id' => $id,
         'item_title' => $title,
         'unit_price' => $price,
+        'mrp_price' => max($price, $mrp),
     ];
     $subtotal += $price;
+    $mrpTotal += max($price, $mrp);
 }
-$_SESSION['cart'] = $items;
+$_SESSION['cart'] = array_map(static fn (array $x): array => [
+    'item_type' => $x['item_type'],
+    'item_id' => $x['item_id'],
+    'item_title' => $x['item_title'],
+    'unit_price' => $x['unit_price'],
+], $items);
 
+$totalSavings = max(0.0, $mrpTotal - $subtotal);
 $userId = !empty($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0;
-$upsellPlan = $pdo->query('SELECT id, name, price_inr FROM plans WHERE is_active = 1 ORDER BY price_inr ASC LIMIT 1, 1')->fetch()
-    ?: $pdo->query('SELECT id, name, price_inr FROM plans WHERE is_active = 1 ORDER BY price_inr ASC LIMIT 1')->fetch();
+
+$upsellPlan = null;
+try {
+    $upsellPlan = $pdo->query('SELECT id, name, price_inr FROM plans WHERE is_active = 1 ORDER BY price_inr ASC LIMIT 1, 1')->fetch()
+        ?: $pdo->query('SELECT id, name, price_inr FROM plans WHERE is_active = 1 ORDER BY price_inr ASC LIMIT 1')->fetch();
+} catch (Throwable) {
+    try {
+        $upsellPlan = $pdo->query('SELECT id, name, price_inr FROM pass_plans WHERE is_active = 1 ORDER BY price_inr ASC LIMIT 1, 1')->fetch()
+            ?: $pdo->query('SELECT id, name, price_inr FROM pass_plans WHERE is_active = 1 ORDER BY price_inr ASC LIMIT 1')->fetch();
+    } catch (Throwable) {}
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -90,106 +127,188 @@ $upsellPlan = $pdo->query('SELECT id, name, price_inr FROM plans WHERE is_active
   <title>Your Study Cart — PYQLAB</title>
   <link rel="icon" type="image/png" href="assets/images/favicon.png">
   <script src="https://cdn.tailwindcss.com"></script>
-  <script>tailwind.config = { theme: { extend: { colors: { navy: '#064E3B', cyanbrand: '#F97316' } } } };</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background-color: #F4F7FA; color: #0F172A; }
+    .font-wordmark { font-family: 'Syne', sans-serif; }
+  </style>
 </head>
-<body class="bg-[#F8FAFC] text-navy min-h-screen flex flex-col font-sans">
-  <header class="bg-white border-b border-emerald-100 sticky top-0 z-30 shadow-xs">
-    <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
-      <a href="index.php" class="flex items-center gap-2">
-        <img src="assets/images/pyqlab-logo.png" alt="PYQLAB" class="h-10 w-auto">
+<body class="min-h-screen flex flex-col antialiased">
+
+  <!-- Clean Unified Header -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0]">
+    <div class="max-w-[1200px] mx-auto px-4 sm:px-6 h-[70px] flex items-center justify-between gap-4">
+      <a href="index.php" class="flex items-center gap-2.5 shrink-0">
+        <span class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#081833] via-[#0284C7] to-[#1EC8F5] text-white font-extrabold text-sm flex items-center justify-center shadow-xs">
+          PQ
+        </span>
+        <span class="font-wordmark text-xl font-extrabold tracking-wider uppercase">
+          <span class="text-[#0F172A]">PYQ</span><span class="text-[#0284C7]">LAB</span>
+        </span>
       </a>
+
+      <div class="hidden sm:flex items-center gap-2 text-xs font-bold text-[#64748B]">
+        <span class="px-2.5 py-1 rounded-full bg-[#E0F2FE] text-[#0284C7]">1. Study Cart</span>
+        <span>&rarr;</span>
+        <span>2. Checkout</span>
+        <span>&rarr;</span>
+        <span>3. Instant Access</span>
+      </div>
+
       <div class="flex items-center gap-2.5 text-xs font-bold">
-        <a href="index.php#courses" class="px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50">← Continue Browsing</a>
+        <a href="index.php#courses" class="px-3.5 py-2 rounded-xl border border-[#CBD5E1] bg-white hover:bg-[#F8FAFC] text-[#0F172A] transition">
+          &larr; Browse Courses
+        </a>
         <?php if ($userId > 0): ?>
-          <a href="student.php" class="px-3.5 py-2 rounded-lg bg-navy text-white">Dashboard</a>
+          <a href="student.php" class="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white transition">Dashboard</a>
         <?php else: ?>
-          <a href="login.php" class="px-3.5 py-2 rounded-lg bg-cyanbrand text-white">Login</a>
+          <a href="login.php" class="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white transition">Login</a>
         <?php endif; ?>
       </div>
     </div>
   </header>
 
-  <main class="max-w-6xl w-full mx-auto px-4 py-8 flex-1">
-    <div class="flex items-center justify-between mb-6">
+  <main class="max-w-[1200px] w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 flex-1">
+    <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
       <div>
-        <h1 class="text-2xl sm:text-3xl font-extrabold text-navy">Your Study Cart (<?= count($items) ?>)</h1>
-        <p class="text-xs sm:text-sm text-slate-500 mt-1">All prices are verified live from PYQLAB servers.</p>
+        <div class="text-[11px] font-bold uppercase tracking-[0.06em] text-[#0284C7]">ORDER REVIEW</div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-[#0F172A] mt-0.5">
+          Your Study Cart <span class="text-[#64748B] font-bold text-xl">(<?= count($items) ?>)</span>
+        </h1>
       </div>
       <?php if (!empty($items)): ?>
         <form method="POST" action="cart.php">
           <input type="hidden" name="action" value="clear">
-          <button type="submit" class="text-xs font-bold text-red-600 hover:underline">Clear Cart</button>
+          <button type="submit" class="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold transition">
+            Clear Cart
+          </button>
         </form>
       <?php endif; ?>
     </div>
 
     <?php if (empty($items)): ?>
-      <div class="bg-white rounded-2xl border border-slate-200 p-12 text-center shadow-xs space-y-4">
-        <div class="text-4xl">🛒</div>
-        <h2 class="text-lg font-extrabold text-navy">Your study cart is empty</h2>
-        <p class="text-xs text-slate-500 max-w-md mx-auto">Add individual sub-courses (UPSC, UPPSC, BPSC, UGC NET) or choose an all-access PYQLAB Pass Plan.</p>
-        <div class="flex justify-center gap-3 pt-2">
-          <a href="index.php#courses" class="px-5 py-2.5 rounded-xl bg-navy text-white text-xs font-bold">Browse Courses</a>
-          <a href="index.php#passPlansSection" class="px-5 py-2.5 rounded-xl bg-cyanbrand text-white text-xs font-bold">View Pass Plans</a>
+      <div class="bg-white rounded-3xl border border-[#E2E8F0] p-12 sm:p-16 text-center shadow-xs max-w-2xl mx-auto">
+        <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-[#E0F2FE] text-[#0284C7] flex items-center justify-center">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 00-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 00-16.536-1.84M7.5 14.25L5.106 5.272M6 20.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm12.75 0a.75.75 0 11-1.5 0 .75.75 0 011.5 0z"/>
+          </svg>
+        </div>
+        <h2 class="text-xl font-extrabold text-[#0F172A]">Your study cart is empty</h2>
+        <p class="text-sm text-[#64748B] max-w-md mx-auto mt-2">
+          Add individual exam archives (UPSC, UPPSC, BPSC, UGC NET) or unlock everything with an all-access PYQLAB Pass Plan.
+        </p>
+        <div class="flex flex-wrap justify-center gap-3 mt-6">
+          <a href="index.php#courses" class="px-5 py-2.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-bold shadow-xs transition">
+            Browse Courses
+          </a>
+          <a href="index.php#passPlansSection" class="px-5 py-2.5 rounded-xl bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] text-xs font-bold transition">
+            View Pass Plans
+          </a>
         </div>
       </div>
     <?php else: ?>
       <div class="grid lg:grid-cols-12 gap-6 items-start">
-        <!-- Cart Items -->
-        <div class="lg:col-span-8 space-y-3">
-          <?php foreach ($items as $it): ?>
-            <div class="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-4 shadow-xs">
-              <div>
-                <span class="inline-block px-2.5 py-0.5 rounded-full <?= $it['item_type'] === 'pass' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-navy' ?> text-[10px] font-extrabold uppercase">
-                  <?= $it['item_type'] === 'pass' ? 'PYQLAB Pass' : 'Sub-Course Archive' ?>
+        <!-- Left: Cart Items -->
+        <div class="lg:col-span-8 space-y-3.5">
+          <?php foreach ($items as $it):
+              $discPct = ($it['mrp_price'] > $it['unit_price'] && $it['mrp_price'] > 0)
+                  ? (int) round((($it['mrp_price'] - $it['unit_price']) / $it['mrp_price']) * 100)
+                  : 0;
+          ?>
+            <div class="bg-white rounded-2xl border border-[#E2E8F0] p-5 flex flex-wrap items-center justify-between gap-4 shadow-xs hover:border-[#BAE6FD] transition">
+              <div class="min-w-0 flex-1">
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide <?= $it['item_type'] === 'pass' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-[#E0F2FE] text-[#0284C7]' ?>">
+                  <?= $it['item_type'] === 'pass' ? 'PYQLAB All-Access Pass' : 'Sub-Course PYQ Archive' ?>
                 </span>
-                <h3 class="text-sm sm:text-base font-extrabold text-navy mt-1"><?= htmlspecialchars($it['item_title'], ENT_QUOTES, 'UTF-8') ?></h3>
-                <div class="text-xs text-slate-500"><?= $it['item_type'] === 'pass' ? 'Unlocks all exams & full CBT tests' : 'Includes all 2011–2026 bilingual PYQ papers' ?></div>
+                <h3 class="text-base font-extrabold text-[#0F172A] mt-1.5"><?= htmlspecialchars($it['item_title'], ENT_QUOTES, 'UTF-8') ?></h3>
+                <p class="text-xs text-[#64748B] mt-0.5">
+                  <?= $it['item_type'] === 'pass' ? 'Unlocks all exams, CBT mock tests &amp; AIR analytics' : 'Includes 2011–2026 bilingual (EN/HI) papers &amp; explanations' ?>
+                </p>
               </div>
-              <div class="flex items-center gap-4">
-                <div class="text-lg font-black text-navy">₹<?= number_format($it['unit_price'], 0) ?></div>
+
+              <div class="flex items-center gap-5 shrink-0">
+                <div class="text-right">
+                  <div class="text-xl font-black text-[#0F172A]">₹<?= number_format($it['unit_price'], 0) ?></div>
+                  <?php if ($discPct > 0): ?>
+                    <div class="text-[11px] text-[#94A3B8]">
+                      <span class="line-through">₹<?= number_format($it['mrp_price'], 0) ?></span>
+                      <span class="ml-1 font-bold text-emerald-600"><?= $discPct ?>% OFF</span>
+                    </div>
+                  <?php endif; ?>
+                </div>
+
                 <form method="POST" action="cart.php">
                   <input type="hidden" name="action" value="remove">
                   <input type="hidden" name="item_type" value="<?= htmlspecialchars($it['item_type'], ENT_QUOTES, 'UTF-8') ?>">
                   <input type="hidden" name="item_id" value="<?= (int) $it['item_id'] ?>">
-                  <button type="submit" class="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold">Remove</button>
+                  <button type="submit" title="Remove item" class="p-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                    </svg>
+                  </button>
                 </form>
               </div>
             </div>
           <?php endforeach; ?>
 
           <?php if ($upsellPlan): ?>
-            <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div class="bg-gradient-to-r from-[#EFF6FF] to-[#F0FDF4] border border-[#BAE6FD] rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
               <div>
-                <div class="font-extrabold text-navy">Upgrade Tip: <?= htmlspecialchars($upsellPlan['name'], ENT_QUOTES, 'UTF-8') ?> (₹<?= number_format((float) $upsellPlan['price_inr'], 0) ?>)</div>
-                <div class="text-slate-600">Unlock every UPSC, UPPSC, BPSC &amp; UGC NET course with one pass.</div>
+                <div class="text-[11px] font-extrabold uppercase tracking-wide text-[#0284C7]">Smart Upgrade</div>
+                <div class="text-sm font-extrabold text-[#0F172A] mt-0.5">
+                  <?= htmlspecialchars($upsellPlan['name'], ENT_QUOTES, 'UTF-8') ?> — ₹<?= number_format((float) $upsellPlan['price_inr'], 0) ?>
+                </div>
+                <div class="text-xs text-[#475569]">Unlock every UPSC, UPPSC, BPSC &amp; UGC NET archive with one pass.</div>
               </div>
               <form action="cart_action.php" method="POST">
                 <input type="hidden" name="item_type" value="pass">
                 <input type="hidden" name="item_id" value="<?= (int) $upsellPlan['id'] ?>">
                 <input type="hidden" name="action_mode" value="add">
-                <button type="submit" class="px-3.5 py-2 rounded-lg bg-navy text-white font-bold">+ Add Pass</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-[#081833] hover:bg-[#0F172A] text-white text-xs font-bold shadow-xs transition">
+                  + Add Pass
+                </button>
               </form>
             </div>
           <?php endif; ?>
         </div>
 
-        <!-- Summary Box -->
-        <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-          <h2 class="text-base font-extrabold text-navy border-b border-slate-100 pb-3">Order Summary</h2>
-          <div class="flex justify-between text-xs text-slate-600">
-            <span>Items (<?= count($items) ?>)</span>
-            <span class="font-bold text-navy">₹<?= number_format($subtotal, 0) ?></span>
+        <!-- Right: Order Summary -->
+        <aside class="lg:col-span-4 bg-white rounded-3xl border border-[#E2E8F0] p-6 shadow-sm sticky top-24 space-y-4">
+          <h2 class="text-base font-extrabold text-[#0F172A] border-b border-[#E2E8F0] pb-3">Order Summary</h2>
+
+          <div class="space-y-2.5 text-xs">
+            <div class="flex justify-between text-[#475569]">
+              <span>Items (<?= count($items) ?>)</span>
+              <span class="font-bold text-[#0F172A]">₹<?= number_format($mrpTotal, 0) ?></span>
+            </div>
+            <?php if ($totalSavings > 0): ?>
+              <div class="flex justify-between text-emerald-700 font-semibold">
+                <span>Bundle Savings</span>
+                <span>-₹<?= number_format($totalSavings, 0) ?></span>
+              </div>
+            <?php endif; ?>
+            <div class="flex justify-between text-base font-black text-[#0F172A] border-t border-[#E2E8F0] pt-3">
+              <span>Total Payable</span>
+              <span>₹<?= number_format($subtotal, 0) ?></span>
+            </div>
           </div>
-          <div class="flex justify-between text-sm font-black text-navy border-t border-slate-100 pt-3">
-            <span>Subtotal</span>
-            <span>₹<?= number_format($subtotal, 0) ?></span>
+
+          <div class="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3 text-[11px] text-[#475569]">
+            Have a coupon code (e.g. <strong class="text-[#0F172A]">PYQ20</strong>, <strong class="text-[#0F172A]">UGC50</strong>)? Apply it on the next checkout step.
           </div>
-          <p class="text-[11px] text-slate-500">Have a coupon code (e.g. <strong>PYQ20</strong>, <strong>UGC50</strong>)? Apply it at checkout.</p>
-          <a href="checkout.php" class="block w-full py-3 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-center text-sm font-extrabold shadow-sm transition">
-            Proceed to Checkout →
+
+          <a href="checkout.php" class="block w-full py-3.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-center text-sm font-extrabold shadow-sm transition">
+            Proceed to Checkout &rarr;
           </a>
-        </div>
+
+          <div class="pt-2 border-t border-[#E2E8F0] grid grid-cols-3 gap-2 text-center text-[10px] font-bold text-[#64748B]">
+            <div class="rounded-lg bg-[#F8FAFC] py-2 px-1">Instant Access</div>
+            <div class="rounded-lg bg-[#F8FAFC] py-2 px-1">EN / HI Keys</div>
+            <div class="rounded-lg bg-[#F8FAFC] py-2 px-1">100% Secure</div>
+          </div>
+        </aside>
       </div>
     <?php endif; ?>
   </main>

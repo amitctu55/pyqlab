@@ -107,8 +107,8 @@ class StudentController
                 $totalMarks = (float) $paper['total_questions'] * (float) $paper['marks_per_question'];
 
                 $insTest = $pdo->prepare(
-                    'INSERT INTO tests (title, slug, test_type, exam_id, exam_year, duration_minutes, total_marks, negative_marking_ratio, access_type, status, created_by)
-                     VALUES (?, ?, "year_wise", ?, ?, ?, ?, ?, ?, ?, ?)'
+                    'INSERT INTO tests (title, slug, test_type, exam_id, exam_year, duration_minutes, total_marks, negative_marking_ratio, access_type, status, disable_question_palette, allow_test_pause, max_pauses, created_by)
+                     VALUES (?, ?, "year_wise", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
                 );
                 $insTest->execute([
                     $paper['title'],
@@ -120,10 +120,21 @@ class StudentController
                     $negRatio,
                     $paper['access_type'] === 'free' ? 'free' : 'paid',
                     $paper['status'] === 'published' ? 'published' : 'draft',
+                    (int) ($paper['disable_question_palette'] ?? 0),
+                    (int) ($paper['allow_test_pause'] ?? 1),
+                    (int) ($paper['max_pauses'] ?? 0),
                     $userId,
                 ]);
                 $linkedTestId = (int) $pdo->lastInsertId();
                 $pdo->prepare('UPDATE exam_papers SET test_id = ? WHERE id = ?')->execute([$linkedTestId, $paperId]);
+            } else {
+                $pdo->prepare('UPDATE tests SET disable_question_palette = ?, allow_test_pause = ?, max_pauses = ? WHERE id = ?')
+                    ->execute([
+                        (int) ($paper['disable_question_palette'] ?? 0),
+                        (int) ($paper['allow_test_pause'] ?? 1),
+                        (int) ($paper['max_pauses'] ?? 0),
+                        $linkedTestId,
+                    ]);
             }
 
             // Sync questions from exam_papers -> test_questions if not yet synced
@@ -158,7 +169,8 @@ class StudentController
 
         // Check for existing in-progress attempt
         $aStmt = $pdo->prepare(
-            'SELECT * FROM test_attempts WHERE test_id = ? AND user_id = ? AND status = "in_progress" ORDER BY id DESC LIMIT 1'
+            'SELECT *, TIMESTAMPDIFF(SECOND, last_tick_at, NOW()) AS elapsed_since_tick
+             FROM test_attempts WHERE test_id = ? AND user_id = ? AND status = "in_progress" ORDER BY id DESC LIMIT 1'
         );
         $aStmt->execute([$testId, $userId]);
         $attempt = $aStmt->fetch();
@@ -166,10 +178,10 @@ class StudentController
         if (!$attempt) {
             $durationSec = (int) $test['duration_minutes'] * 60;
             $ins = $pdo->prepare(
-                'INSERT INTO test_attempts (test_id, user_id, status, language, time_remaining_seconds)
-                 VALUES (?, ?, "in_progress", ?, ?)'
+                'INSERT INTO test_attempts (test_id, paper_id, user_id, status, language, time_remaining_seconds, timer_status, last_tick_at)
+                 VALUES (?, ?, ?, "in_progress", ?, ?, "running", NOW())'
             );
-            $ins->execute([$testId, $userId, $user['preferred_lang'] ?? 'en', $durationSec]);
+            $ins->execute([$testId, $paperId > 0 ? $paperId : null, $userId, $user['preferred_lang'] ?? 'en', $durationSec]);
             $attemptId = (int) $pdo->lastInsertId();
 
             $aStmt = $pdo->prepare('SELECT * FROM test_attempts WHERE id = ?');
@@ -177,6 +189,16 @@ class StudentController
             $attempt = $aStmt->fetch();
         } else {
             $attemptId = (int) $attempt['id'];
+            $timerStatus = (string) ($attempt['timer_status'] ?: 'running');
+            if ($timerStatus === 'running') {
+                $elapsed = ($attempt['last_tick_at'] !== null && $attempt['elapsed_since_tick'] !== null)
+                    ? max(0, (int) $attempt['elapsed_since_tick'])
+                    : 0;
+                $newRemaining = max(0, (int) $attempt['time_remaining_seconds'] - $elapsed);
+                $pdo->prepare('UPDATE test_attempts SET time_remaining_seconds = ?, last_tick_at = NOW() WHERE id = ?')
+                    ->execute([$newRemaining, $attemptId]);
+                $attempt['time_remaining_seconds'] = $newRemaining;
+            }
         }
 
         $qStmt = $pdo->prepare(

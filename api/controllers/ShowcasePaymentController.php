@@ -9,8 +9,18 @@ class ShowcasePaymentController
     public static function getPayments(PDO $pdo, array $user): void
     {
         AuthMiddleware::requirePermission($user, 'dashboard.view');
-        $orders = $pdo->query('SELECT * FROM payment_orders ORDER BY id DESC LIMIT 100')->fetchAll();
+        $orders = $pdo->query('SELECT * FROM payment_orders ORDER BY id DESC LIMIT 200')->fetchAll();
         $coupons = $pdo->query('SELECT * FROM coupons ORDER BY id DESC')->fetchAll();
+        $plans = $pdo->query('SELECT id, name FROM pass_plans ORDER BY sort_order, id')->fetchAll();
+
+        $summaryRow = $pdo->query(
+            'SELECT
+                COALESCE(SUM(CASE WHEN status = "success" THEN amount_inr ELSE 0 END), 0) AS total_revenue,
+                COALESCE(SUM(CASE WHEN status = "success" AND YEAR(created_at) = YEAR(CURDATE()) AND MONTH(created_at) = MONTH(CURDATE()) THEN amount_inr ELSE 0 END), 0) AS month_revenue,
+                SUM(CASE WHEN status = "success" THEN 1 ELSE 0 END) AS success_count,
+                SUM(CASE WHEN status IN ("pending", "failed", "refunded") THEN 1 ELSE 0 END) AS issue_count
+             FROM payment_orders'
+        )->fetch() ?: [];
 
         $gwRows = $pdo->query("SELECT setting_key, setting_value FROM cms_settings WHERE setting_group = 'payment'")->fetchAll();
         $gateway = [];
@@ -20,8 +30,15 @@ class ShowcasePaymentController
 
         jsonResponse([
             'success' => true,
+            'summary' => [
+                'total_revenue' => (float) ($summaryRow['total_revenue'] ?? 0),
+                'month_revenue' => (float) ($summaryRow['month_revenue'] ?? 0),
+                'success_count' => (int) ($summaryRow['success_count'] ?? 0),
+                'issue_count' => (int) ($summaryRow['issue_count'] ?? 0),
+            ],
             'orders' => $orders,
             'coupons' => $coupons,
+            'plans' => $plans,
             'gateway' => $gateway,
         ]);
     }

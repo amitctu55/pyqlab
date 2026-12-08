@@ -47,6 +47,19 @@ function requireAdminAuth(): array
     return $sessionUser;
 }
 
+function require_admin_page(?string $permission = null): array
+{
+    $user = requireAdminAuth();
+    if ($permission !== null && ($user['role_slug'] ?? '') !== 'super_admin') {
+        $perms = $user['permissions'] ?? [];
+        if (!in_array($permission, $perms, true)) {
+            http_response_code(403);
+            exit('Forbidden: missing permission ' . htmlspecialchars($permission, ENT_QUOTES, 'UTF-8'));
+        }
+    }
+    return $user;
+}
+
 function requireStudentAuth(): array
 {
     if (!empty($_SESSION['student'])) {

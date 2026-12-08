@@ -7,13 +7,25 @@ require_once __DIR__ . '/includes/admin_header.php';
 $paperId = (int) ($_GET['paper_id'] ?? 0);
 $justImported = !empty($_GET['imported']);
 
-// Handle one-click Publish Paper POST
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'publish_paper' && $paperId > 0) {
+// Handle one-click Publish Paper POST or Simulator Controls POST
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $paperId > 0) {
     $csrf = (string) ($_POST['csrf_token'] ?? '');
-    if (!empty($_SESSION['csrf_token']) && hash_equals($_SESSION['csrf_token'], $csrf) && hasAdminPerm($sessionUser, 'questions.publish')) {
-        $pdo->prepare("UPDATE exam_papers SET status = 'published' WHERE id = ?")->execute([$paperId]);
-        $pdo->prepare("UPDATE questions SET status = 'published' WHERE paper_id = ?")->execute([$paperId]);
-        $publishSuccess = true;
+    $postAction = (string) ($_POST['action'] ?? '');
+    if (!empty($_SESSION['csrf_token']) && hash_equals($_SESSION['csrf_token'], $csrf)) {
+        if ($postAction === 'publish_paper' && hasAdminPerm($sessionUser, 'questions.publish')) {
+            $pdo->prepare("UPDATE exam_papers SET status = 'published' WHERE id = ?")->execute([$paperId]);
+            $pdo->prepare("UPDATE questions SET status = 'published' WHERE paper_id = ?")->execute([$paperId]);
+            $publishSuccess = true;
+        } elseif ($postAction === 'save_simulator_controls' && hasAdminPerm($sessionUser, 'tests.view')) {
+            $disablePalette = !empty($_POST['disable_question_palette']) ? 1 : 0;
+            $allowPause = !empty($_POST['allow_test_pause']) ? 1 : 0;
+            $maxPauses = max(0, (int) ($_POST['max_pauses'] ?? 0));
+            $pdo->prepare('UPDATE exam_papers SET disable_question_palette = ?, allow_test_pause = ?, max_pauses = ? WHERE id = ?')
+                ->execute([$disablePalette, $allowPause, $maxPauses, $paperId]);
+            $pdo->prepare('UPDATE tests t JOIN exam_papers ep ON ep.test_id = t.id SET t.disable_question_palette = ?, t.allow_test_pause = ?, t.max_pauses = ? WHERE ep.id = ?')
+                ->execute([$disablePalette, $allowPause, $maxPauses, $paperId]);
+            $controlsSaved = true;
+        }
     }
 }
 
@@ -68,6 +80,12 @@ if ($paperId > 0) {
     </div>
   <?php endif; ?>
 
+  <?php if (!empty($controlsSaved)): ?>
+    <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-sm font-bold">
+      Simulator controls (Question Palette &amp; Pause settings) saved!
+    </div>
+  <?php endif; ?>
+
   <!-- Paper Selector -->
   <?php if (!empty($papers)): ?>
     <form method="GET" class="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap items-center gap-3">
@@ -109,6 +127,29 @@ if ($paperId > 0) {
         <a href="../exam-simulator.php?paper_id=<?= (int) $activePaper['id'] ?>" target="_blank" class="px-4 py-2.5 rounded-xl bg-saffron hover:bg-orange-600 text-white text-xs font-bold shadow">Preview CBT Test &rarr;</a>
       </div>
     </div>
+
+    <!-- Admin Simulator Controls: Question Palette & Pause/Resume -->
+    <form method="POST" class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-wrap items-center justify-between gap-4 text-xs">
+      <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken ?? '', ENT_QUOTES, 'UTF-8') ?>">
+      <input type="hidden" name="action" value="save_simulator_controls">
+      <div class="flex flex-wrap items-center gap-5">
+        <label class="inline-flex items-center gap-2 font-bold text-navy cursor-pointer">
+          <input type="checkbox" name="disable_question_palette" value="1" <?= !empty($activePaper['disable_question_palette']) ? 'checked' : '' ?> class="w-4 h-4 rounded border-slate-300 text-saffron focus:ring-saffron">
+          <span>Disable Question Palette (Sequential Mode)</span>
+        </label>
+        <label class="inline-flex items-center gap-2 font-bold text-navy cursor-pointer">
+          <input type="checkbox" name="allow_test_pause" value="1" <?= !isset($activePaper['allow_test_pause']) || !empty($activePaper['allow_test_pause']) ? 'checked' : '' ?> class="w-4 h-4 rounded border-slate-300 text-saffron focus:ring-saffron">
+          <span>Allow Test Pause / Resume</span>
+        </label>
+        <label class="inline-flex items-center gap-2 font-bold text-slate-600">
+          <span>Max Pauses (0 = Unlimited):</span>
+          <input type="number" name="max_pauses" min="0" max="50" value="<?= (int) ($activePaper['max_pauses'] ?? 0) ?>" class="w-16 border border-slate-200 rounded-lg px-2 py-1 text-navy font-bold">
+        </label>
+      </div>
+      <button type="submit" class="px-4 py-2 rounded-xl bg-navy hover:bg-emerald-900 text-white font-bold transition">
+        Save Simulator Controls
+      </button>
+    </form>
 
     <!-- Ordered Questions #1..#N -->
     <div class="space-y-3">

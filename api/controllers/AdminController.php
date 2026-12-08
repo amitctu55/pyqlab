@@ -143,10 +143,35 @@ class AdminController
             'INSERT INTO users (role_id, full_name, email, phone, password_hash, status) VALUES (?, ?, ?, ?, ?, "active")'
         );
         $stmt->execute([$roleId, $fullName, $email, $phone ?: null, password_hash($password, PASSWORD_BCRYPT)]);
-        $newId = (int) $pdo->lastInsertId();
+        $id = (int) $pdo->lastInsertId();
+        logAudit($pdo, (int) $user['id'], 'staff.created', 'user', (string) $id, ['email' => $email, 'role_id' => $roleId]);
+        jsonResponse(['success' => true, 'id' => $id], 201);
+    }
 
-        logAudit($pdo, (int) $user['id'], 'rbac.staff_created', 'user', (string) $newId, ['email' => $email, 'role_id' => $roleId]);
-        jsonResponse(['success' => true, 'user_id' => $newId], 201);
+    public static function updateStaff(PDO $pdo, array $user): void
+    {
+        AuthMiddleware::requirePermission($user, 'rbac.edit');
+        $body = getJsonBody();
+        $id = (int) ($body['id'] ?? 0);
+        $fullName = trim((string) ($body['full_name'] ?? ''));
+        $email = strtolower(trim((string) ($body['email'] ?? '')));
+        $phone = trim((string) ($body['phone'] ?? ''));
+        $roleId = (int) ($body['role_id'] ?? 0);
+
+        if ($id <= 0 || $fullName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || $roleId <= 0) {
+            errorResponse('Valid user ID, full name, email, and role are required.', 422);
+        }
+
+        $dup = $pdo->prepare('SELECT id FROM users WHERE email = ? AND id != ?');
+        $dup->execute([$email, $id]);
+        if ($dup->fetch()) {
+            errorResponse('Email is already in use by another account.', 409);
+        }
+
+        $pdo->prepare('UPDATE users SET full_name = ?, email = ?, phone = ?, role_id = ? WHERE id = ?')
+            ->execute([$fullName, $email, $phone ?: null, $roleId, $id]);
+        logAudit($pdo, (int) $user['id'], 'staff.updated', 'user', (string) $id, ['role_id' => $roleId]);
+        jsonResponse(['success' => true]);
     }
 
     public static function toggleStaffStatus(PDO $pdo, array $user): void
@@ -198,7 +223,13 @@ class AdminController
     public static function taxonomy(PDO $pdo, array $user): void
     {
         AuthMiddleware::requirePermission($user, 'taxonomy.view');
-        $exams = $pdo->query('SELECT * FROM exams ORDER BY sort_order, id')->fetchAll();
+        $exams = $pdo->query(
+            'SELECT e.*,
+                    (SELECT COUNT(*) FROM questions q WHERE q.exam_id = e.id) AS question_count,
+                    (SELECT COUNT(*) FROM tests t WHERE t.exam_id = e.id) AS test_count
+             FROM exams e
+             ORDER BY e.sort_order, e.id'
+        )->fetchAll();
         $stages = $pdo->query('SELECT * FROM exam_stages ORDER BY exam_id, sort_order')->fetchAll();
         $subjects = $pdo->query('SELECT * FROM subjects ORDER BY id')->fetchAll();
         $topics = $pdo->query(
@@ -221,6 +252,7 @@ class AdminController
     {
         AuthMiddleware::requirePermission($user, 'taxonomy.create');
         $body = getJsonBody();
+        $id = (int) ($body['id'] ?? 0);
         $name = trim((string) ($body['name'] ?? ''));
         $code = strtoupper(trim((string) ($body['code'] ?? '')));
         $yearRange = trim((string) ($body['year_range'] ?? '2011-2026'));
@@ -228,47 +260,130 @@ class AdminController
         if ($name === '' || $code === '') {
             errorResponse('Exam name and code are required.', 422);
         }
+        if ($id > 0) {
+            $stmt = $pdo->prepare('UPDATE exams SET name = ?, code = ?, year_range = ?, default_negative_ratio = ? WHERE id = ?');
+            $stmt->execute([$name, $code, $yearRange ?: '2011-2026', $negRatio, $id]);
+            logAudit($pdo, (int) $user['id'], 'taxonomy.exam_updated', 'exam', (string) $id, ['code' => $code]);
+            jsonResponse(['success' => true, 'id' => $id, 'updated' => true]);
+        }
         $stmt = $pdo->prepare('INSERT INTO exams (name, code, year_range, default_negative_ratio) VALUES (?, ?, ?, ?)');
-        $stmt->execute([$name, $code, $yearRange, $negRatio]);
-        $id = (int) $pdo->lastInsertId();
-        logAudit($pdo, (int) $user['id'], 'taxonomy.exam_created', 'exam', (string) $id, ['code' => $code]);
-        jsonResponse(['success' => true, 'id' => $id], 201);
+        $stmt->execute([$name, $code, $yearRange ?: '2011-2026', $negRatio]);
+        $newId = (int) $pdo->lastInsertId();
+        logAudit($pdo, (int) $user['id'], 'taxonomy.exam_created', 'exam', (string) $newId, ['code' => $code]);
+        jsonResponse(['success' => true, 'id' => $newId], 201);
+    }
+
+    public static function deleteExam(PDO $pdo, array $user): void
+    {
+        AuthMiddleware::requirePermission($user, 'taxonomy.create');
+        $body = getJsonBody();
+        $id = (int) ($body['id'] ?? 0);
+        if ($id <= 0) {
+            errorResponse('Exam ID is required.', 422);
+        }
+        $qStmt = $pdo->prepare('SELECT COUNT(*) FROM questions WHERE exam_id = ?');
+        $qStmt->execute([$id]);
+        $qCount = (int) $qStmt->fetchColumn();
+        $tStmt = $pdo->prepare('SELECT COUNT(*) FROM tests WHERE exam_id = ?');
+        $tStmt->execute([$id]);
+        $tCount = (int) $tStmt->fetchColumn();
+        if ($qCount > 0 || $tCount > 0) {
+            errorResponse("Cannot delete exam: {$qCount} questions and {$tCount} tests are still linked to it.", 422);
+        }
+        $pdo->prepare('DELETE FROM exams WHERE id = ?')->execute([$id]);
+        logAudit($pdo, (int) $user['id'], 'taxonomy.exam_deleted', 'exam', (string) $id);
+        jsonResponse(['success' => true]);
     }
 
     public static function createSubject(PDO $pdo, array $user): void
     {
         AuthMiddleware::requirePermission($user, 'taxonomy.create');
         $body = getJsonBody();
+        $id = (int) ($body['id'] ?? 0);
         $name = trim((string) ($body['name'] ?? ''));
         $nameHi = trim((string) ($body['name_hi'] ?? ''));
         if ($name === '') {
             errorResponse('Subject name is required.', 422);
         }
+        if ($id > 0) {
+            $stmt = $pdo->prepare('UPDATE subjects SET name = ?, name_hi = ?, slug = ? WHERE id = ?');
+            $stmt->execute([$name, $nameHi ?: null, slugify($name), $id]);
+            logAudit($pdo, (int) $user['id'], 'taxonomy.subject_updated', 'subject', (string) $id, ['name' => $name]);
+            jsonResponse(['success' => true, 'id' => $id, 'updated' => true]);
+        }
         $stmt = $pdo->prepare('INSERT INTO subjects (name, name_hi, slug) VALUES (?, ?, ?)');
         $stmt->execute([$name, $nameHi ?: null, slugify($name)]);
-        $id = (int) $pdo->lastInsertId();
-        logAudit($pdo, (int) $user['id'], 'taxonomy.subject_created', 'subject', (string) $id, ['name' => $name]);
-        jsonResponse(['success' => true, 'id' => $id], 201);
+        $newId = (int) $pdo->lastInsertId();
+        logAudit($pdo, (int) $user['id'], 'taxonomy.subject_created', 'subject', (string) $newId, ['name' => $name]);
+        jsonResponse(['success' => true, 'id' => $newId], 201);
+    }
+
+    public static function deleteSubject(PDO $pdo, array $user): void
+    {
+        AuthMiddleware::requirePermission($user, 'taxonomy.create');
+        $body = getJsonBody();
+        $id = (int) ($body['id'] ?? 0);
+        if ($id <= 0) {
+            errorResponse('Subject ID is required.', 422);
+        }
+        $qStmt = $pdo->prepare('SELECT COUNT(*) FROM questions WHERE subject_id = ?');
+        $qStmt->execute([$id]);
+        $qCount = (int) $qStmt->fetchColumn();
+        if ($qCount > 0) {
+            errorResponse("Cannot delete subject: {$qCount} questions are still linked to it.", 422);
+        }
+        $pdo->prepare('DELETE FROM subjects WHERE id = ?')->execute([$id]);
+        logAudit($pdo, (int) $user['id'], 'taxonomy.subject_deleted', 'subject', (string) $id);
+        jsonResponse(['success' => true]);
     }
 
     public static function createTopic(PDO $pdo, array $user): void
     {
         AuthMiddleware::requirePermission($user, 'taxonomy.create');
         $body = getJsonBody();
+        $id = (int) ($body['id'] ?? 0);
         $subjectId = (int) ($body['subject_id'] ?? 0);
         $name = trim((string) ($body['name'] ?? ''));
         $nameHi = trim((string) ($body['name_hi'] ?? ''));
         $level = in_array(($body['level'] ?? 'topic'), ['unit', 'topic', 'subtopic'], true) ? $body['level'] : 'topic';
-        $parentId = !empty($body['parent_id']) ? (int) $body['parent_id'] : null;
+        $parentId = ($level !== 'unit' && !empty($body['parent_id'])) ? (int) $body['parent_id'] : null;
 
         if ($subjectId <= 0 || $name === '') {
             errorResponse('Subject and topic name are required.', 422);
         }
+        if ($id > 0) {
+            if ($parentId === $id) {
+                $parentId = null;
+            }
+            $stmt = $pdo->prepare('UPDATE topics SET subject_id = ?, parent_id = ?, name = ?, name_hi = ?, slug = ?, level = ? WHERE id = ?');
+            $stmt->execute([$subjectId, $parentId, $name, $nameHi ?: null, slugify($name), $level, $id]);
+            logAudit($pdo, (int) $user['id'], 'taxonomy.topic_updated', 'topic', (string) $id, ['name' => $name]);
+            jsonResponse(['success' => true, 'id' => $id, 'updated' => true]);
+        }
         $stmt = $pdo->prepare('INSERT INTO topics (subject_id, parent_id, name, name_hi, slug, level) VALUES (?, ?, ?, ?, ?, ?)');
         $stmt->execute([$subjectId, $parentId, $name, $nameHi ?: null, slugify($name), $level]);
-        $id = (int) $pdo->lastInsertId();
-        logAudit($pdo, (int) $user['id'], 'taxonomy.topic_created', 'topic', (string) $id, ['name' => $name]);
-        jsonResponse(['success' => true, 'id' => $id], 201);
+        $newId = (int) $pdo->lastInsertId();
+        logAudit($pdo, (int) $user['id'], 'taxonomy.topic_created', 'topic', (string) $newId, ['name' => $name]);
+        jsonResponse(['success' => true, 'id' => $newId], 201);
+    }
+
+    public static function deleteTopic(PDO $pdo, array $user): void
+    {
+        AuthMiddleware::requirePermission($user, 'taxonomy.create');
+        $body = getJsonBody();
+        $id = (int) ($body['id'] ?? 0);
+        if ($id <= 0) {
+            errorResponse('Topic ID is required.', 422);
+        }
+        $qStmt = $pdo->prepare('SELECT COUNT(*) FROM questions WHERE topic_id = ?');
+        $qStmt->execute([$id]);
+        $qCount = (int) $qStmt->fetchColumn();
+        if ($qCount > 0) {
+            errorResponse("Cannot delete unit/topic: {$qCount} questions are still linked to it.", 422);
+        }
+        $pdo->prepare('DELETE FROM topics WHERE id = ?')->execute([$id]);
+        logAudit($pdo, (int) $user['id'], 'taxonomy.topic_deleted', 'topic', (string) $id);
+        jsonResponse(['success' => true]);
     }
 
     public static function questions(PDO $pdo, array $user): void
@@ -648,57 +763,98 @@ class AdminController
         jsonResponse(['success' => true, 'tests' => $tests]);
     }
 
+    public static function getTest(PDO $pdo, array $user): void
+    {
+        AuthMiddleware::requirePermission($user, 'tests.view');
+        $id = (int) ($_GET['id'] ?? 0);
+        if ($id <= 0) {
+            errorResponse('Valid test id required.', 422);
+        }
+        $stmt = $pdo->prepare('SELECT * FROM tests WHERE id = ? LIMIT 1');
+        $stmt->execute([$id]);
+        $test = $stmt->fetch();
+        if (!$test) {
+            errorResponse('Test not found.', 404);
+        }
+        $qStmt = $pdo->prepare('SELECT question_id FROM test_questions WHERE test_id = ? ORDER BY sort_order ASC, id ASC');
+        $qStmt->execute([$id]);
+        $test['question_ids'] = array_map('intval', $qStmt->fetchAll(PDO::FETCH_COLUMN));
+        jsonResponse(['success' => true, 'test' => $test]);
+    }
+
     public static function saveTest(PDO $pdo, array $user): void
     {
         AuthMiddleware::requirePermission($user, 'tests.create');
         $body = getJsonBody();
+        $editId = (int) ($body['id'] ?? 0);
         $title = trim((string) ($body['title'] ?? ''));
         $examId = (int) ($body['exam_id'] ?? 0);
         $subjectId = !empty($body['subject_id']) ? (int) $body['subject_id'] : null;
         $testType = in_array(($body['test_type'] ?? 'year_wise'), ['year_wise', 'topic_wise', 'mock'], true) ? $body['test_type'] : 'year_wise';
         $examYear = !empty($body['exam_year']) ? (int) $body['exam_year'] : null;
         $duration = max(5, (int) ($body['duration_minutes'] ?? 30));
-        $negRatio = (float) ($body['negative_marking_ratio'] ?? 0.333);
+        $negRatio = max(0.0, (float) ($body['negative_marking_ratio'] ?? 0.333));
         $accessType = in_array(($body['access_type'] ?? 'free'), ['free', 'paid'], true) ? $body['access_type'] : 'free';
-        $questionIds = array_map('intval', $body['question_ids'] ?? []);
+        $disablePalette = !empty($body['disable_question_palette']) ? 1 : 0;
+        $allowPause = isset($body['allow_test_pause']) ? (!empty($body['allow_test_pause']) ? 1 : 0) : 1;
+        $questionIds = array_values(array_unique(array_filter(array_map('intval', $body['question_ids'] ?? []), static fn (int $q): bool => $q > 0)));
 
         if ($title === '' || $examId <= 0 || empty($questionIds)) {
             errorResponse('Title, Exam, and at least one Question are required.', 422);
         }
 
         $canPublish = ($user['role_slug'] === 'super_admin') || in_array('tests.publish', $user['permissions'], true);
-        $status = ($canPublish && ($body['publish_now'] ?? false)) ? 'published' : 'draft';
+        $requestedStatus = (string) ($body['status'] ?? (($body['publish_now'] ?? false) ? 'published' : 'draft'));
+        $status = ($canPublish && $requestedStatus === 'published') ? 'published' : 'draft';
 
         // Compute total marks from selected questions
         $placeholders = implode(',', array_fill(0, count($questionIds), '?'));
         $mStmt = $pdo->prepare("SELECT SUM(marks) FROM questions WHERE id IN ($placeholders)");
         $mStmt->execute($questionIds);
         $totalMarks = (float) $mStmt->fetchColumn();
+        $computedMarks = $totalMarks ?: (count($questionIds) * 2);
 
         $pdo->beginTransaction();
-        $stmt = $pdo->prepare(
-            'INSERT INTO tests (title, title_hi, slug, description, test_type, exam_id, subject_id, exam_year,
-             duration_minutes, total_marks, negative_marking_ratio, access_type, status, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        );
-        $slug = slugify($title) . '-' . substr((string) time(), -4);
-        $stmt->execute([
-            $title,
-            $body['title_hi'] ?? null,
-            $slug,
-            $body['description'] ?? null,
-            $testType,
-            $examId,
-            $subjectId,
-            $examYear,
-            $duration,
-            $totalMarks ?: (count($questionIds) * 2),
-            $negRatio,
-            $accessType,
-            $status,
-            (int) $user['id'],
-        ]);
-        $testId = (int) $pdo->lastInsertId();
+        if ($editId > 0) {
+            $stmt = $pdo->prepare(
+                'UPDATE tests SET title=?, test_type=?, exam_id=?, subject_id=?, exam_year=?,
+                 duration_minutes=?, total_marks=?, negative_marking_ratio=?, access_type=?, status=?,
+                 disable_question_palette=?, allow_test_pause=? WHERE id=?'
+            );
+            $stmt->execute([
+                $title, $testType, $examId, $subjectId, $examYear,
+                $duration, $computedMarks, $negRatio, $accessType, $status,
+                $disablePalette, $allowPause, $editId,
+            ]);
+            $testId = $editId;
+            $pdo->prepare('DELETE FROM test_questions WHERE test_id = ?')->execute([$testId]);
+        } else {
+            $stmt = $pdo->prepare(
+                'INSERT INTO tests (title, title_hi, slug, description, test_type, exam_id, subject_id, exam_year,
+                 duration_minutes, total_marks, negative_marking_ratio, access_type, status, disable_question_palette, allow_test_pause, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+            $slug = slugify($title) . '-' . substr((string) time(), -4);
+            $stmt->execute([
+                $title,
+                $body['title_hi'] ?? null,
+                $slug,
+                $body['description'] ?? null,
+                $testType,
+                $examId,
+                $subjectId,
+                $examYear,
+                $duration,
+                $computedMarks,
+                $negRatio,
+                $accessType,
+                $status,
+                $disablePalette,
+                $allowPause,
+                (int) $user['id'],
+            ]);
+            $testId = (int) $pdo->lastInsertId();
+        }
 
         $tqStmt = $pdo->prepare('INSERT INTO test_questions (test_id, question_id, sort_order) VALUES (?, ?, ?)');
         foreach ($questionIds as $idx => $qid) {
@@ -706,8 +862,8 @@ class AdminController
         }
         $pdo->commit();
 
-        logAudit($pdo, (int) $user['id'], 'test.created', 'test', (string) $testId, ['title' => $title, 'questions' => count($questionIds)]);
-        jsonResponse(['success' => true, 'test_id' => $testId, 'status' => $status], 201);
+        logAudit($pdo, (int) $user['id'], $editId > 0 ? 'test.updated' : 'test.created', 'test', (string) $testId, ['title' => $title, 'questions' => count($questionIds)]);
+        jsonResponse(['success' => true, 'test_id' => $testId, 'status' => $status], $editId > 0 ? 200 : 201);
     }
 
     public static function publishTest(PDO $pdo, array $user): void
@@ -724,18 +880,45 @@ class AdminController
         jsonResponse(['success' => true]);
     }
 
+    public static function deleteTest(PDO $pdo, array $user): void
+    {
+        AuthMiddleware::requirePermission($user, 'tests.create');
+        $body = getJsonBody();
+        $testId = (int) ($body['test_id'] ?? 0);
+        if ($testId <= 0) {
+            errorResponse('Valid test_id required.', 422);
+        }
+        $pdo->prepare('UPDATE exam_papers SET test_id = NULL WHERE test_id = ?')->execute([$testId]);
+        $pdo->prepare('DELETE FROM tests WHERE id = ?')->execute([$testId]);
+        logAudit($pdo, (int) $user['id'], 'test.deleted', 'test', (string) $testId);
+        jsonResponse(['success' => true]);
+    }
+
     public static function reports(PDO $pdo, array $user): void
     {
         AuthMiddleware::requirePermission($user, 'reports.view');
+        $exams = $pdo->query('SELECT id, code, name FROM exams ORDER BY sort_order, id')->fetchAll();
         $rows = $pdo->query(
-            'SELECT qr.*, q.question_en, q.exam_year, e.code AS exam_code, u.full_name AS student_name
+            'SELECT qr.*,
+                    q.question_en, q.question_hi, q.options_en, q.options_hi, q.correct_option,
+                    q.explanation_en, q.explanation_hi, q.exam_year, q.exam_id,
+                    e.code AS exam_code, e.name AS exam_name,
+                    s.name AS subject_name,
+                    u.full_name AS student_name, u.email AS student_email,
+                    t.title AS test_title,
+                    ru.full_name AS resolved_by_name,
+                    (SELECT COUNT(*) FROM question_reports qr2 WHERE qr2.question_id = qr.question_id) AS question_report_count
              FROM question_reports qr
              JOIN questions q ON q.id = qr.question_id
              JOIN exams e ON e.id = q.exam_id
+             LEFT JOIN subjects s ON s.id = q.subject_id
              JOIN users u ON u.id = qr.user_id
+             LEFT JOIN test_attempts ta ON ta.id = qr.attempt_id
+             LEFT JOIN tests t ON t.id = ta.test_id
+             LEFT JOIN users ru ON ru.id = qr.resolved_by
              ORDER BY FIELD(qr.status, "open", "under_review", "resolved", "dismissed"), qr.id DESC'
         )->fetchAll();
-        jsonResponse(['success' => true, 'reports' => $rows]);
+        jsonResponse(['success' => true, 'reports' => $rows, 'exams' => $exams]);
     }
 
     public static function resolveReport(PDO $pdo, array $user): void
@@ -745,54 +928,235 @@ class AdminController
         $id = (int) ($body['id'] ?? 0);
         $status = in_array(($body['status'] ?? ''), ['under_review', 'resolved', 'dismissed'], true) ? $body['status'] : '';
         $note = trim((string) ($body['resolution_note'] ?? ''));
+        $notifyStudent = !empty($body['notify_student']);
+        $recalculate = !empty($body['recalculate_scores']);
         if ($id <= 0 || $status === '') {
             errorResponse('Valid report id and status required.', 422);
         }
+
         $pdo->prepare('UPDATE question_reports SET status = ?, resolved_by = ?, resolution_note = ? WHERE id = ?')
             ->execute([$status, (int) $user['id'], $note ?: null, $id]);
-        logAudit($pdo, (int) $user['id'], 'report.resolved', 'question_report', (string) $id, ['status' => $status]);
-        jsonResponse(['success' => true]);
+
+        $recalculatedAttempts = 0;
+        if ($recalculate && $status === 'resolved') {
+            $qStmt = $pdo->prepare(
+                'SELECT q.id, q.correct_option, q.marks, q.negative_marks
+                 FROM question_reports qr
+                 JOIN questions q ON q.id = qr.question_id
+                 WHERE qr.id = ?'
+            );
+            $qStmt->execute([$id]);
+            $qRow = $qStmt->fetch();
+            if ($qRow) {
+                $qid = (int) $qRow['id'];
+                $correctOpt = strtoupper((string) $qRow['correct_option']);
+                $marks = (float) $qRow['marks'];
+                $neg = (float) $qRow['negative_marks'];
+
+                $saStmt = $pdo->prepare(
+                    'SELECT sa.id, sa.attempt_id, sa.selected_option
+                     FROM student_answers sa
+                     JOIN test_attempts ta ON ta.id = sa.attempt_id
+                     WHERE sa.question_id = ? AND ta.status IN ("submitted", "auto_submitted")'
+                );
+                $saStmt->execute([$qid]);
+                $affectedAttempts = [];
+                $updSa = $pdo->prepare('UPDATE student_answers SET is_correct = ?, marks_awarded = ? WHERE id = ?');
+
+                foreach ($saStmt->fetchAll() as $sa) {
+                    $sel = strtoupper((string) ($sa['selected_option'] ?? ''));
+                    if ($sel === '') {
+                        $updSa->execute([null, 0.00, (int) $sa['id']]);
+                    } elseif ($sel === $correctOpt) {
+                        $updSa->execute([1, $marks, (int) $sa['id']]);
+                    } else {
+                        $updSa->execute([0, -$neg, (int) $sa['id']]);
+                    }
+                    $affectedAttempts[(int) $sa['attempt_id']] = true;
+                }
+
+                $sumStmt = $pdo->prepare(
+                    'SELECT COALESCE(SUM(marks_awarded), 0) AS total_score,
+                            SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) AS c_cnt,
+                            SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END) AS i_cnt
+                     FROM student_answers WHERE attempt_id = ?'
+                );
+                $updAtt = $pdo->prepare(
+                    'UPDATE test_attempts SET score = ?, correct_count = ?, incorrect_count = ?, accuracy_pct = ? WHERE id = ?'
+                );
+                foreach (array_keys($affectedAttempts) as $attId) {
+                    $sumStmt->execute([$attId]);
+                    $agg = $sumStmt->fetch();
+                    $c = (int) ($agg['c_cnt'] ?? 0);
+                    $i = (int) ($agg['i_cnt'] ?? 0);
+                    $acc = ($c + $i) > 0 ? round(($c / ($c + $i)) * 100, 2) : 0.00;
+                    $updAtt->execute([(float) ($agg['total_score'] ?? 0), $c, $i, $acc, $attId]);
+                    $recalculatedAttempts++;
+                }
+            }
+        }
+
+        logAudit($pdo, (int) $user['id'], 'report.resolved', 'question_report', (string) $id, [
+            'status' => $status,
+            'notify_student' => $notifyStudent,
+            'recalculated_attempts' => $recalculatedAttempts,
+        ]);
+        jsonResponse([
+            'success' => true,
+            'recalculated_attempts' => $recalculatedAttempts,
+            'notified' => $notifyStudent,
+        ]);
     }
 
     public static function analytics(PDO $pdo, array $user): void
     {
         AuthMiddleware::requirePermission($user, 'analytics.view');
 
-        $attempts = $pdo->query(
-            'SELECT ta.id, ta.score, ta.correct_count, ta.incorrect_count, ta.accuracy_pct, ta.air_rank, ta.submitted_at,
-                    u.full_name AS student_name, t.title AS test_title, e.code AS exam_code
+        $examId = (int) ($_GET['exam_id'] ?? 0);
+        $testId = (int) ($_GET['test_id'] ?? 0);
+        $dateRange = trim((string) ($_GET['date_range'] ?? 'all'));
+        $hideAdmin = !empty($_GET['hide_admin']);
+
+        $where = ['ta.status IN ("submitted", "auto_submitted")'];
+        $params = [];
+        if ($examId > 0) {
+            $where[] = 't.exam_id = ?';
+            $params[] = $examId;
+        }
+        if ($testId > 0) {
+            $where[] = 'ta.test_id = ?';
+            $params[] = $testId;
+        }
+        if ($hideAdmin) {
+            $where[] = 'r.slug = "student"';
+        }
+        if (in_array($dateRange, ['7d', '30d', '90d'], true)) {
+            $days = (int) rtrim($dateRange, 'd');
+            $where[] = "ta.submitted_at >= DATE_SUB(NOW(), INTERVAL {$days} DAY)";
+        }
+        $whereSql = implode(' AND ', $where);
+
+        $attStmt = $pdo->prepare(
+            "SELECT ta.id, ta.test_id, ta.score, ta.correct_count, ta.incorrect_count, ta.unattempted_count,
+                    ta.accuracy_pct, ta.air_rank, ta.submitted_at,
+                    u.full_name AS student_name, r.name AS role_name, r.slug AS role_slug,
+                    t.title AS test_title, t.exam_id, e.code AS exam_code
              FROM test_attempts ta
              JOIN users u ON u.id = ta.user_id
+             JOIN roles r ON r.id = u.role_id
              JOIN tests t ON t.id = ta.test_id
              JOIN exams e ON e.id = t.exam_id
-             WHERE ta.status IN ("submitted", "auto_submitted")
-             ORDER BY ta.id DESC LIMIT 50'
-        )->fetchAll();
+             WHERE {$whereSql}
+             ORDER BY ta.id DESC LIMIT 100"
+        );
+        $attStmt->execute($params);
+        $attempts = $attStmt->fetchAll();
 
-        $hardQuestions = $pdo->query(
-            'SELECT q.id, LEFT(q.question_en, 110) AS snippet, e.code AS exam_code, q.exam_year,
-                    COUNT(sa.id) AS total_responses,
-                    SUM(CASE WHEN sa.is_correct = 1 THEN 1 ELSE 0 END) AS correct_responses
-             FROM questions q
-             JOIN exams e ON e.id = q.exam_id
-             JOIN student_answers sa ON sa.question_id = q.id
-             WHERE sa.selected_option IS NOT NULL
-             GROUP BY q.id
-             ORDER BY (SUM(CASE WHEN sa.is_correct = 1 THEN 1 ELSE 0 END) / COUNT(sa.id)) ASC
-             LIMIT 10'
-        )->fetchAll();
+        $kpiStmt = $pdo->prepare(
+            "SELECT COUNT(ta.id) AS total_attempts,
+                    COALESCE(ROUND(AVG(ta.accuracy_pct), 1), 0) AS avg_accuracy,
+                    COUNT(DISTINCT ta.user_id) AS active_students
+             FROM test_attempts ta
+             JOIN users u ON u.id = ta.user_id
+             JOIN roles r ON r.id = u.role_id
+             JOIN tests t ON t.id = ta.test_id
+             WHERE {$whereSql}"
+        );
+        $kpiStmt->execute($params);
+        $kpiRow = $kpiStmt->fetch() ?: ['total_attempts' => 0, 'avg_accuracy' => 0, 'active_students' => 0];
 
-        $examAccuracy = $pdo->query(
-            'SELECT e.code AS exam_code, COUNT(ta.id) AS attempt_count, COALESCE(ROUND(AVG(ta.accuracy_pct), 1), 0) AS avg_accuracy
+        $eaWhere = ['ta.status IN ("submitted", "auto_submitted")'];
+        $eaParams = [];
+        if ($hideAdmin) {
+            $eaWhere[] = 'r.slug = "student"';
+        }
+        if (in_array($dateRange, ['7d', '30d', '90d'], true)) {
+            $days = (int) rtrim($dateRange, 'd');
+            $eaWhere[] = "ta.submitted_at >= DATE_SUB(NOW(), INTERVAL {$days} DAY)";
+        }
+        $eaWhereSql = implode(' AND ', $eaWhere);
+
+        $eaStmt = $pdo->prepare(
+            "SELECT e.id, e.code AS exam_code, COUNT(ta.id) AS attempt_count,
+                    COALESCE(ROUND(AVG(ta.accuracy_pct), 1), 0) AS avg_accuracy
              FROM exams e
              LEFT JOIN tests t ON t.exam_id = e.id
-             LEFT JOIN test_attempts ta ON ta.test_id = t.id AND ta.status IN ("submitted", "auto_submitted")
+             LEFT JOIN test_attempts ta ON ta.test_id = t.id
+             LEFT JOIN users u ON u.id = ta.user_id
+             LEFT JOIN roles r ON r.id = u.role_id AND {$eaWhereSql}
+             WHERE (ta.id IS NULL OR ({$eaWhereSql}))
              GROUP BY e.id
-             ORDER BY e.sort_order'
-        )->fetchAll();
+             ORDER BY e.sort_order, e.id"
+        );
+        $eaStmt->execute(array_merge($eaParams, $eaParams));
+        $examAccuracy = $eaStmt->fetchAll();
+
+        $topExam = '—';
+        $bestAcc = -1;
+        foreach ($examAccuracy as $ea) {
+            if ((int) $ea['attempt_count'] > 0 && (float) $ea['avg_accuracy'] > $bestAcc) {
+                $bestAcc = (float) $ea['avg_accuracy'];
+                $topExam = $ea['exam_code'] . ' (' . $ea['avg_accuracy'] . '%)';
+            }
+        }
+
+        // Most-missed PYQs: only genuinely low-accuracy questions (< 50% accuracy), never 100% correct
+        $hqWhere = ['sa.selected_option IS NOT NULL', 'ta.status IN ("submitted", "auto_submitted")'];
+        $hqParams = [];
+        if ($examId > 0) {
+            $hqWhere[] = 'q.exam_id = ?';
+            $hqParams[] = $examId;
+        }
+        if ($testId > 0) {
+            $hqWhere[] = 'ta.test_id = ?';
+            $hqParams[] = $testId;
+        }
+        if ($hideAdmin) {
+            $hqWhere[] = 'r.slug = "student"';
+        }
+        $hqWhereSql = implode(' AND ', $hqWhere);
+
+        $hqSql = "SELECT q.id, LEFT(q.question_en, 130) AS snippet, e.code AS exam_code, q.exam_year,
+                         s.name AS subject_name,
+                         COUNT(sa.id) AS total_responses,
+                         SUM(CASE WHEN sa.is_correct = 1 THEN 1 ELSE 0 END) AS correct_responses,
+                         ROUND((SUM(CASE WHEN sa.is_correct = 1 THEN 1 ELSE 0 END) / COUNT(sa.id)) * 100, 1) AS accuracy_pct
+                  FROM questions q
+                  JOIN exams e ON e.id = q.exam_id
+                  LEFT JOIN subjects s ON s.id = q.subject_id
+                  JOIN student_answers sa ON sa.question_id = q.id
+                  JOIN test_attempts ta ON ta.id = sa.attempt_id
+                  JOIN users u ON u.id = ta.user_id
+                  JOIN roles r ON r.id = u.role_id
+                  WHERE {$hqWhereSql}
+                  GROUP BY q.id
+                  HAVING COUNT(sa.id) >= 2 AND (SUM(CASE WHEN sa.is_correct = 1 THEN 1 ELSE 0 END) / COUNT(sa.id)) < 0.50
+                  ORDER BY accuracy_pct ASC, total_responses DESC
+                  LIMIT 10";
+        $hqStmt = $pdo->prepare($hqSql);
+        $hqStmt->execute($hqParams);
+        $hardQuestions = $hqStmt->fetchAll();
+
+        if (!$hardQuestions) {
+            $hqFallbackSql = str_replace('HAVING COUNT(sa.id) >= 2 AND ', 'HAVING ', $hqSql);
+            $hqFbStmt = $pdo->prepare($hqFallbackSql);
+            $hqFbStmt->execute($hqParams);
+            $hardQuestions = $hqFbStmt->fetchAll();
+        }
+
+        $exams = $pdo->query('SELECT id, code, name FROM exams ORDER BY sort_order, id')->fetchAll();
+        $tests = $pdo->query('SELECT id, title, exam_id FROM tests ORDER BY id DESC LIMIT 100')->fetchAll();
 
         jsonResponse([
             'success' => true,
+            'kpis' => [
+                'total_attempts' => (int) $kpiRow['total_attempts'],
+                'avg_accuracy' => (float) $kpiRow['avg_accuracy'],
+                'active_students' => (int) $kpiRow['active_students'],
+                'top_exam' => $topExam,
+            ],
+            'exams' => $exams,
+            'tests' => $tests,
             'attempts' => $attempts,
             'hard_questions' => $hardQuestions,
             'exam_accuracy' => $examAccuracy,
@@ -825,10 +1189,16 @@ class AdminController
     public static function getPasses(PDO $pdo, array $user): void
     {
         AuthMiddleware::requirePermission($user, 'dashboard.view');
-        $plans = $pdo->query('SELECT * FROM pass_plans ORDER BY sort_order ASC, id ASC')->fetchAll();
+        $plans = $pdo->query(
+            'SELECT p.*,
+                    (SELECT COUNT(*) FROM subscriptions s WHERE s.plan_id = p.id AND s.status = "active") AS active_subscribers
+             FROM pass_plans p
+             ORDER BY p.sort_order ASC, p.id ASC'
+        )->fetchAll();
         foreach ($plans as &$p) {
             $p['features'] = json_decode((string) ($p['features_json'] ?? '[]'), true) ?: [];
         }
+        $exams = $pdo->query('SELECT id, code, name FROM exams ORDER BY sort_order, id')->fetchAll();
         $subCourses = $pdo->query('SELECT * FROM sub_course_pricing ORDER BY FIELD(exam_category, "UPSC","UPPSC","BPSC","UGC NET"), id ASC')->fetchAll();
         $subs = $pdo->query(
             'SELECT s.*, u.full_name, u.email, p.name AS plan_name
@@ -837,7 +1207,7 @@ class AdminController
              JOIN pass_plans p ON p.id = s.plan_id
              ORDER BY s.id DESC LIMIT 50'
         )->fetchAll();
-        jsonResponse(['success' => true, 'plans' => $plans, 'sub_courses' => $subCourses, 'subscriptions' => $subs]);
+        jsonResponse(['success' => true, 'plans' => $plans, 'exams' => $exams, 'sub_courses' => $subCourses, 'subscriptions' => $subs]);
     }
 
     public static function savePassPlan(PDO $pdo, array $user): void
@@ -991,6 +1361,7 @@ class AdminController
         $fullName = trim((string) ($body['full_name'] ?? ''));
         $email = strtolower(trim((string) ($body['email'] ?? '')));
         $phone = trim((string) ($body['phone'] ?? ''));
+        $currentPassword = (string) ($body['current_password'] ?? '');
         $newPassword = (string) ($body['new_password'] ?? '');
 
         if ($fullName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -1006,6 +1377,14 @@ class AdminController
         if ($newPassword !== '') {
             if (strlen($newPassword) < 6) {
                 errorResponse('New password must be at least 6 characters.', 422);
+            }
+            if ($currentPassword !== '') {
+                $pwdStmt = $pdo->prepare('SELECT password_hash FROM users WHERE id = ?');
+                $pwdStmt->execute([(int) $user['id']]);
+                $hash = (string) ($pwdStmt->fetchColumn() ?: '');
+                if ($hash !== '' && !password_verify($currentPassword, $hash)) {
+                    errorResponse('Current password is incorrect.', 422);
+                }
             }
             $pdo->prepare('UPDATE users SET full_name=?, email=?, phone=?, password_hash=? WHERE id=?')
                 ->execute([$fullName, $email, $phone ?: null, password_hash($newPassword, PASSWORD_BCRYPT), (int) $user['id']]);

@@ -47,7 +47,7 @@
     const res = await fetch(`../api/admin_actions.php?action=${encodeURIComponent(action)}${q}`, {
       method: options.method || 'GET',
       headers,
-      body: options.body ? JSON.stringify(options.body) : undefined,
+      body: options.body ? (typeof options.body === 'string' ? options.body : JSON.stringify(options.body)) : undefined,
     });
     const data = await res.json().catch(() => ({ success: false, error: 'Invalid server response' }));
     if (!res.ok || data.success === false) {

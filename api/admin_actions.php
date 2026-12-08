@@ -33,8 +33,11 @@ try {
         case 'dashboard': AdminController::dashboard($pdo, $user); break;
         case 'taxonomy': AdminController::taxonomy($pdo, $user); break;
         case 'taxonomy/exam': AdminController::createExam($pdo, $user); break;
+        case 'taxonomy/exam/delete': AdminController::deleteExam($pdo, $user); break;
         case 'taxonomy/subject': AdminController::createSubject($pdo, $user); break;
+        case 'taxonomy/subject/delete': AdminController::deleteSubject($pdo, $user); break;
         case 'taxonomy/topic': AdminController::createTopic($pdo, $user); break;
+        case 'taxonomy/topic/delete': AdminController::deleteTopic($pdo, $user); break;
 
         case 'questions': AdminController::questions($pdo, $user); break;
         case 'questions/get': AdminController::getQuestion($pdo, $user); break;
@@ -45,8 +48,10 @@ try {
         case 'questions/bulk-import': AdminController::bulkImportQuestions($pdo, $user); break;
 
         case 'tests': AdminController::tests($pdo, $user); break;
+        case 'tests/get': AdminController::getTest($pdo, $user); break;
         case 'tests/save': AdminController::saveTest($pdo, $user); break;
         case 'tests/publish': AdminController::publishTest($pdo, $user); break;
+        case 'tests/delete': AdminController::deleteTest($pdo, $user); break;
 
         case 'reports': AdminController::reports($pdo, $user); break;
         case 'reports/resolve': AdminController::resolveReport($pdo, $user); break;
@@ -57,6 +62,7 @@ try {
         case 'rbac/role': AdminController::saveRole($pdo, $user); break;
         case 'rbac/permissions': AdminController::saveRolePermissions($pdo, $user); break;
         case 'staff': AdminController::createStaff($pdo, $user); break;
+        case 'staff/update': AdminController::updateStaff($pdo, $user); break;
         case 'staff/status': AdminController::toggleStaffStatus($pdo, $user); break;
         case 'staff/reset-password': AdminController::resetStaffPassword($pdo, $user); break;
 

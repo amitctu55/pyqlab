@@ -1,9 +1,10 @@
-  <!-- 7. Deep Midnight Navy Footer -->
+  <?php if (!isset($cmsEnabled) || $cmsEnabled('show_footer_section')): ?>
+  <!-- Deep Midnight Navy Footer -->
   <footer id="contact-us" class="bg-[#081833] text-white mt-auto py-12 lg:py-16">
     <div class="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8">
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10">
 
-        <!-- Col 1: Inverted Brand Logo + 2-Line Muted Tagline -->
+        <!-- Col 1: Brand -->
         <div class="space-y-3">
           <a href="index.php" class="inline-flex items-center gap-2.5">
             <span class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0F2952] via-[#0284C7] to-[#1EC8F5] text-white font-extrabold text-sm flex items-center justify-center tracking-tight">
@@ -18,30 +19,31 @@
           </p>
         </div>
 
-        <!-- Col 2: Course Bundles -->
+        <!-- Col 2: Exam Archives -->
         <div>
-          <h4 class="text-sm font-bold text-white mb-3">Course Bundles</h4>
+          <h4 class="text-sm font-bold text-white mb-3">Exam Archives</h4>
           <ul class="space-y-2 text-xs text-[#94A3B8]">
-            <li><a href="index.php#courses" class="hover:text-white smooth-200">UPSC Module</a></li>
-            <li><a href="index.php#courses" class="hover:text-white smooth-200">UPPSC Bundle</a></li>
-            <li><a href="index.php#courses" class="hover:text-white smooth-200">BPSC Prelims</a></li>
-            <li><a href="index.php#courses" class="hover:text-white smooth-200">UGC NET Humanities</a></li>
+            <li><a href="courses.php?exam=UPSC" class="hover:text-white smooth-200">UPSC CSE &amp; CSAT</a></li>
+            <li><a href="courses.php?exam=UPPSC" class="hover:text-white smooth-200">UPPSC GS &amp; RO/ARO</a></li>
+            <li><a href="courses.php?exam=BPSC" class="hover:text-white smooth-200">BPSC Prelims</a></li>
+            <li><a href="courses.php?exam=UGC+NET" class="hover:text-white smooth-200">UGC NET Humanities</a></li>
           </ul>
         </div>
 
-        <!-- Col 3: Practice -->
+        <!-- Col 3: Platform -->
         <div>
-          <h4 class="text-sm font-bold text-white mb-3">Practice</h4>
+          <h4 class="text-sm font-bold text-white mb-3">Platform</h4>
           <ul class="space-y-2 text-xs text-[#94A3B8]">
-            <li><a href="index.php#passPlansSection" class="hover:text-white smooth-200">Year-Wise Test Series</a></li>
-            <li><a href="index.php#courses" class="hover:text-white smooth-200">Previous Year Papers</a></li>
-            <li><a href="index.php#mentors" class="hover:text-white smooth-200">Mentor Guidance Lab</a></li>
+            <li><a href="test-series.php" class="hover:text-white smooth-200">Live Test Series</a></li>
+            <li><a href="pyqs.php" class="hover:text-white smooth-200">Bilingual PYQ Bank</a></li>
+            <li><a href="our-stories.php" class="hover:text-white smooth-200">Toppers &amp; Stories</a></li>
+            <li><a href="techniques.php" class="hover:text-white smooth-200">Mentor Techniques &amp; FAQs</a></li>
           </ul>
         </div>
 
         <!-- Col 4: Languages & Contact -->
         <div class="space-y-3">
-          <h4 class="text-sm font-bold text-white mb-3">Languages</h4>
+          <h4 class="text-sm font-bold text-white mb-3">Languages &amp; Support</h4>
           <p class="text-xs text-[#94A3B8] leading-relaxed">
             English, हिंदी (Hindi), বাংলা, मराठी, தமிழ், తెలుగు, ಕನ್ನಡ, ગુજરાતી
           </p>
@@ -58,9 +60,84 @@
       </div>
     </div>
   </footer>
+  <?php endif; ?>
+
+  <!-- Shared Auth Gate Modal (Student / Admin Login & Sign Up) -->
+  <div id="authModal" class="hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full border border-[#E2E8F0] shadow-xl overflow-hidden">
+      <div class="p-5 border-b border-[#E2E8F0] flex items-center justify-between bg-[#F8FAFC]">
+        <div>
+          <h3 class="text-base font-extrabold text-[#0F172A]" id="authModalTitle">Sign In to PYQLAB</h3>
+          <p class="text-xs text-[#475569]">Student Portal &amp; Staff RBAC Access</p>
+        </div>
+        <button type="button" onclick="closeAuthModal()" class="w-8 h-8 rounded-lg bg-white border border-[#E2E8F0] text-[#0F172A] font-bold">&times;</button>
+      </div>
+      <div class="p-6">
+        <div id="loginTabs" class="grid grid-cols-2 bg-[#F1F5F9] p-1 rounded-xl mb-4 border border-[#E2E8F0]">
+          <button type="button" id="tabStudent" onclick="setLoginType('student')"
+            class="py-2 rounded-lg text-xs font-bold bg-white text-[#0F172A] border border-[#E2E8F0] smooth-200">
+            Student Login
+          </button>
+          <button type="button" id="tabStaff" onclick="setLoginType('staff')"
+            class="py-2 rounded-lg text-xs font-bold text-[#475569] hover:text-[#0F172A] smooth-200">
+            Admin / Staff Login
+          </button>
+        </div>
+
+        <form id="loginForm" class="space-y-3.5">
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1">Email or Mobile</label>
+            <input type="text" id="loginIdentifier" required placeholder="student@pyqlab.in"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm text-[#0F172A]">
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1">Password</label>
+            <input type="password" id="loginPassword" required placeholder="••••••••"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm text-[#0F172A]">
+          </div>
+          <button type="submit" id="loginSubmitBtn" class="w-full py-3 rounded-xl accent-bg text-white font-bold text-sm">
+            Sign In
+          </button>
+        </form>
+
+        <form id="registerForm" class="hidden space-y-3">
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1">Full Name</label>
+            <input type="text" id="regName" required placeholder="Aarav Sharma"
+              class="w-full px-3.5 py-2 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm text-[#0F172A]">
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1">Email Address</label>
+            <input type="email" id="regEmail" required placeholder="you@example.com"
+              class="w-full px-3.5 py-2 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm text-[#0F172A]">
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1">Create Password (min 6 chars)</label>
+            <input type="password" id="regPassword" required minlength="6" placeholder="••••••••"
+              class="w-full px-3.5 py-2 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm text-[#0F172A]">
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1">Confirm Password</label>
+            <input type="password" id="regConfirmPassword" required minlength="6" placeholder="••••••••"
+              class="w-full px-3.5 py-2 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm text-[#0F172A]">
+          </div>
+          <div id="regInlineAlert" class="hidden rounded-xl px-3 py-2 text-xs font-semibold"></div>
+          <button type="submit" id="regSubmitBtn" class="w-full py-3 rounded-xl accent-bg text-white font-bold text-sm">
+            Create Free Account
+          </button>
+        </form>
+
+        <div class="mt-4 pt-3 border-t border-[#E2E8F0] text-center text-xs text-[#475569]">
+          <span id="authToggleLabel">New to PYQLAB?</span>
+          <button type="button" id="authToggleBtn" onclick="toggleRegister()" class="font-bold accent-text ml-1">Sign Up Free</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script src="assets/js/api.js"></script>
   <script>
+    // Theme Switcher
     const VALID_THEMES = ['sky', 'indigo', 'rose', 'emerald'];
     function applyAccentTheme(theme) {
       if (!VALID_THEMES.includes(theme)) theme = 'sky';
@@ -75,6 +152,22 @@
     });
     applyAccentTheme(localStorage.getItem('pyqlab_accent_theme') || 'sky');
 
+    // Bilingual EN / HI Toggle
+    function getPublicLang() {
+      return localStorage.getItem('pyqlab_lang') === 'hi' ? 'hi' : 'en';
+    }
+    function applyPublicLang(lang) {
+      localStorage.setItem('pyqlab_lang', lang);
+      const btn = document.getElementById('langToggleBtn');
+      if (btn) btn.textContent = lang === 'hi' ? 'हिंदी / EN' : 'EN / हिं';
+      window.dispatchEvent(new CustomEvent('pyqlab:langchange', { detail: { lang } }));
+    }
+    function togglePublicLang() {
+      applyPublicLang(getPublicLang() === 'en' ? 'hi' : 'en');
+    }
+    applyPublicLang(getPublicLang());
+
+    // Mobile Navigation Drawer
     const mobileMenuBtn = document.getElementById('mobileMenuBtn');
     const mobileNavDrawer = document.getElementById('mobileNavDrawer');
     const hamburgerIcon = document.getElementById('hamburgerIcon');
@@ -82,9 +175,9 @@
     mobileMenuBtn?.addEventListener('click', () => {
       const expanded = mobileMenuBtn.getAttribute('aria-expanded') === 'true';
       mobileMenuBtn.setAttribute('aria-expanded', String(!expanded));
-      mobileNavDrawer.classList.toggle('hidden', expanded);
-      hamburgerIcon.classList.toggle('hidden', !expanded);
-      closeIcon.classList.toggle('hidden', expanded);
+      mobileNavDrawer?.classList.toggle('hidden', expanded);
+      hamburgerIcon?.classList.toggle('hidden', !expanded);
+      closeIcon?.classList.toggle('hidden', expanded);
     });
     document.querySelectorAll('.mobile-nav-link').forEach(link => {
       link.addEventListener('click', () => {
@@ -93,6 +186,153 @@
         hamburgerIcon?.classList.remove('hidden');
         closeIcon?.classList.add('hidden');
       });
+    });
+
+    // Global Search
+    let searchTimer = null;
+    const globalSearchInput = document.getElementById('globalSearchInput');
+    const searchDropdown = document.getElementById('searchDropdown');
+    globalSearchInput?.addEventListener('input', (e) => {
+      clearTimeout(searchTimer);
+      const q = e.target.value.trim();
+      if (q.length < 2) { searchDropdown?.classList.add('hidden'); return; }
+      searchTimer = setTimeout(async () => {
+        try {
+          const data = await apiFetch('public/search', { query: 'q=' + encodeURIComponent(q) });
+          const items = [
+            ...(data.tests || []).map(t => `<a href="exam-simulator.php?test_id=${t.id}" class="block px-3.5 py-2.5 hover:bg-[#F8FAFC] border-b border-[#E2E8F0] text-xs"><strong class="text-[#0F172A]">${escapeHtml(t.title)}</strong><div class="text-[11px] accent-text font-semibold">${escapeHtml(t.exam_code)} • Test</div></a>`),
+            ...(data.questions || []).map(qn => `<a href="pyqs.php?q=${encodeURIComponent(q)}" class="block px-3.5 py-2.5 hover:bg-[#F8FAFC] border-b border-[#E2E8F0] text-xs"><div class="text-[#0F172A] truncate">${escapeHtml(qn.question_en)}</div><div class="text-[11px] text-[#475569]">${escapeHtml(qn.exam_code)} ${qn.exam_year} • PYQ</div></a>`),
+          ];
+          if (searchDropdown) {
+            searchDropdown.innerHTML = items.length ? items.join('') : '<div class="px-3.5 py-3 text-xs text-[#94A3B8]">No matching PYQs or tests found.</div>';
+            searchDropdown.classList.remove('hidden');
+          }
+        } catch {}
+      }, 260);
+    });
+    document.addEventListener('click', (e) => {
+      if (searchDropdown && !e.target.closest('#globalSearchInput') && !e.target.closest('#searchDropdown')) {
+        searchDropdown.classList.add('hidden');
+      }
+    });
+
+    // Shared AJAX Add to Cart
+    async function addToCartAjax(itemType, itemId) {
+      const fd = new FormData();
+      fd.append('item_type', itemType);
+      fd.append('item_id', String(itemId));
+      fd.append('action_mode', 'add');
+      fd.append('ajax', '1');
+      try {
+        const res = await fetch('cart_action.php', { method: 'POST', body: fd, headers: { 'Accept': 'application/json' } });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Could not add to cart');
+        const navCnt = document.getElementById('navCartCount');
+        if (navCnt) navCnt.textContent = String(data.count);
+        const mobCnt = document.getElementById('mobileCartCount');
+        if (mobCnt) mobCnt.textContent = String(data.count);
+        showToast(data.message || 'Added to cart!');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    // Shared Auth Modal Logic
+    let loginType = 'student';
+    let isRegisterMode = false;
+
+    function openAuthModal(type = 'student') {
+      setLoginType(type);
+      document.getElementById('authModal')?.classList.remove('hidden');
+    }
+    function closeAuthModal() {
+      document.getElementById('authModal')?.classList.add('hidden');
+    }
+    function setLoginType(type) {
+      loginType = type;
+      if (isRegisterMode) toggleRegister();
+      const ts = document.getElementById('tabStudent');
+      const tf = document.getElementById('tabStaff');
+      if (ts) ts.className = type === 'student'
+        ? 'py-2 rounded-lg text-xs font-bold bg-white text-[#0F172A] border border-[#E2E8F0] smooth-200'
+        : 'py-2 rounded-lg text-xs font-bold text-[#475569] hover:text-[#0F172A] smooth-200';
+      if (tf) tf.className = type === 'staff'
+        ? 'py-2 rounded-lg text-xs font-bold bg-white text-[#0F172A] border border-[#E2E8F0] smooth-200'
+        : 'py-2 rounded-lg text-xs font-bold text-[#475569] hover:text-[#0F172A] smooth-200';
+      const idInp = document.getElementById('loginIdentifier');
+      if (idInp) idInp.placeholder = type === 'staff' ? 'admin@pyqlab.in' : 'student@pyqlab.in';
+    }
+    function toggleRegister() {
+      isRegisterMode = !isRegisterMode;
+      document.getElementById('loginForm')?.classList.toggle('hidden', isRegisterMode);
+      document.getElementById('registerForm')?.classList.toggle('hidden', !isRegisterMode);
+      document.getElementById('loginTabs')?.classList.toggle('hidden', isRegisterMode);
+      const lbl = document.getElementById('authToggleLabel');
+      const btn = document.getElementById('authToggleBtn');
+      if (lbl) lbl.textContent = isRegisterMode ? 'Already registered?' : 'New to PYQLAB?';
+      if (btn) btn.textContent = isRegisterMode ? 'Back to Login' : 'Sign Up Free';
+    }
+
+    document.getElementById('loginForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await apiFetch('auth/login', {
+          method: 'POST',
+          body: {
+            identifier: document.getElementById('loginIdentifier').value.trim(),
+            password: document.getElementById('loginPassword').value,
+            login_type: loginType,
+          }
+        });
+        Auth.setSession(res.token, res.user);
+        showToast(`Welcome back, ${res.user.full_name}!`);
+        setTimeout(() => {
+          window.location.href = res.user.role_slug === 'student' ? 'student.php' : 'admin/dashboard.php';
+        }, 300);
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+
+    function showRegAlert(message, isError = true) {
+      const box = document.getElementById('regInlineAlert');
+      if (!box) return;
+      box.textContent = message;
+      box.className = `rounded-xl px-3 py-2 text-xs font-semibold ${isError
+        ? 'bg-red-50 border border-red-200 text-red-700'
+        : 'bg-emerald-50 border border-emerald-200 text-emerald-800'}`;
+    }
+
+    document.getElementById('registerForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fullName = document.getElementById('regName').value.trim();
+      const email = document.getElementById('regEmail').value.trim();
+      const password = document.getElementById('regPassword').value;
+      const confirmPassword = document.getElementById('regConfirmPassword').value;
+      const btn = document.getElementById('regSubmitBtn');
+      document.getElementById('regInlineAlert')?.classList.add('hidden');
+      if (password.length < 6) return showRegAlert('Password must be at least 6 characters.');
+      if (password !== confirmPassword) return showRegAlert('Passwords do not match');
+
+      btn.disabled = true;
+      btn.textContent = 'Creating Account...';
+      try {
+        const response = await fetch('api/register.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ full_name: fullName, email, password, confirm_password: confirmPassword }),
+        });
+        const data = await response.json();
+        if (!response.ok || data.status !== 'success') throw new Error(data.message || data.error || 'Registration failed.');
+        if (data.token && data.user) Auth.setSession(data.token, data.user);
+        showRegAlert(data.message || 'Account created!', false);
+        showToast(data.message || 'Account created!');
+        setTimeout(() => { window.location.href = data.redirect || 'student.php'; }, 450);
+      } catch (err) {
+        showRegAlert(err.message || 'Registration failed.');
+        showToast(err.message || 'Registration failed.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Create Free Account';
+      }
     });
   </script>
 </body>

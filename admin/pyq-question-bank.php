@@ -25,7 +25,7 @@ unset($_SESSION['qb_flash_error'], $_SESSION['qb_flash_success']);
 <script>
   let cachedQuestions = [];
   let bulkPreviewRows = [];
-  let qbState = { statusCounts: { all: 0, published: 0, pending_review: 0, draft: 0, rejected: 0 }, activeStatus: '', searchTimer: null, selectedIds: new Set() };
+  let qbState = { statusCounts: { all: 0, published: 0, pending_review: 0, draft: 0, rejected: 0 }, activeStatus: '', activePaperKey: null, searchTimer: null, selectedIds: new Set() };
 
   (async function initQuestionBank() {
     const tax = await adminFetch('taxonomy');
@@ -60,16 +60,46 @@ unset($_SESSION['qb_flash_error'], $_SESSION['qb_flash_success']);
         </select>
       </div>
 
-      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-        <table class="w-full text-sm text-left">
-          <thead class="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
-            <tr>
-              ${canDelete ? `<th class="p-3 w-10"><input type="checkbox" id="qSelectAll" onchange="toggleSelectAllQ(this.checked)" aria-label="Select all questions" class="w-4 h-4 rounded border-slate-300 text-saffron focus:ring-saffron cursor-pointer"></th>` : ''}
-              <th class="p-3">ID</th><th class="p-3">Exam / Year</th><th class="p-3">Subject / Type</th><th class="p-3">Question (EN / HI)</th><th class="p-3">Status</th><th class="p-3">Actions</th>
-            </tr>
-          </thead>
-          <tbody id="qTableBody" class="divide-y divide-slate-100"><tr><td colspan="${canDelete ? 7 : 6}" class="p-6 text-center text-slate-400">Loading questions...</td></tr></tbody>
-        </table>
+      <!-- 1. Paper List View (Default State) -->
+      <div id="paperListSection" class="space-y-3">
+        <div class="flex items-center justify-between text-xs text-slate-500">
+          <span id="paperCountLabel" class="font-bold text-navy">Loading papers...</span>
+          <span>Click any paper to view, moderate, or bulk-delete its questions</span>
+        </div>
+        <div id="paperListGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div class="col-span-full bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-400 text-sm">Loading papers...</div>
+        </div>
+      </div>
+
+      <!-- 2. Paper Detail / Question List View (On Click) -->
+      <div id="paperDetailSection" class="hidden space-y-4">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-3">
+            <button type="button" onclick="backToPapersList()" class="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-navy text-xs font-bold transition">
+              &larr; Back to All Papers
+            </button>
+            <div>
+              <div class="flex items-center gap-2">
+                <span id="pdExamBadge" class="px-2 py-0.5 rounded bg-navy text-white text-[10px] font-extrabold uppercase"></span>
+                <span id="pdCountBadge" class="text-xs font-semibold text-slate-500"></span>
+              </div>
+              <h2 id="pdTitle" class="text-base sm:text-lg font-extrabold text-navy mt-0.5"></h2>
+            </div>
+          </div>
+          ${canCreate ? `<button type="button" onclick="addQuestionToActivePaper()" class="px-4 py-2 rounded-lg bg-saffron hover:bg-orange-600 text-white text-xs font-bold shadow transition">+ Add PYQ to this Paper</button>` : ''}
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+              <tr>
+                ${canDelete ? `<th class="p-3 w-10"><input type="checkbox" id="qSelectAll" onchange="toggleSelectAllQ(this.checked)" aria-label="Select all questions" class="w-4 h-4 rounded border-slate-300 text-saffron focus:ring-saffron cursor-pointer"></th>` : ''}
+                <th class="p-3">ID</th><th class="p-3">Subject / Type</th><th class="p-3">Question (EN / HI)</th><th class="p-3">Status</th><th class="p-3">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="qTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
       </div>
 
       <div id="qViewModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
@@ -257,6 +287,73 @@ unset($_SESSION['qb_flash_error'], $_SESSION['qb_flash_success']);
     renderQTableRows();
   }
 
+  function getQuestionPaperGroup(q) {
+    if (q.paper_id) {
+      return {
+        key: `paper_${q.paper_id}`,
+        paperId: Number(q.paper_id),
+        examId: Number(q.exam_id),
+        examCode: q.exam_code || 'EXAM',
+        year: Number(q.exam_year || 2024),
+        title: q.paper_title || `${q.exam_code} ${q.exam_year} — General`,
+      };
+    }
+    const subj = q.subject_name || 'General';
+    return {
+      key: `group_${q.exam_code}_${q.exam_year}_${subj}`,
+      paperId: 0,
+      examId: Number(q.exam_id),
+      examCode: q.exam_code || 'EXAM',
+      year: Number(q.exam_year || 2024),
+      title: `${q.exam_code} ${q.exam_year} — ${subj}`,
+    };
+  }
+
+  function buildPaperGroups() {
+    const map = new Map();
+    cachedQuestions.forEach(q => {
+      const g = getQuestionPaperGroup(q);
+      if (!map.has(g.key)) {
+        map.set(g.key, { ...g, questions: [], counts: { published: 0, pending_review: 0, draft: 0, rejected: 0 } });
+      }
+      const entry = map.get(g.key);
+      entry.questions.push(q);
+      if (entry.counts[q.status] !== undefined) entry.counts[q.status]++;
+    });
+    return Array.from(map.values());
+  }
+
+  function openPaperView(paperKey) {
+    qbState.activePaperKey = paperKey;
+    qbState.selectedIds.clear();
+    renderQTableRows();
+  }
+
+  function backToPapersList() {
+    qbState.activePaperKey = null;
+    qbState.selectedIds.clear();
+    renderQTableRows();
+  }
+
+  function addQuestionToActivePaper() {
+    const groups = buildPaperGroups();
+    const active = groups.find(g => g.key === qbState.activePaperKey);
+    openQModal(0);
+    if (active) {
+      document.getElementById('pmExam').value = String(active.examId);
+      document.getElementById('pmYear').value = String(active.year);
+      document.getElementById('pmTitle').value = active.title;
+      if (active.paperId > 0) {
+        document.getElementById('pmPaperId').value = String(active.paperId);
+        const badge = document.getElementById('pmPaperBadge');
+        badge.textContent = `Paper #${active.paperId} • ${active.questions.length} existing`;
+        badge.classList.remove('hidden');
+        pmBaseQuestionNumber = active.questions.length + 1;
+        reindexPaperQuestionCards();
+      }
+    }
+  }
+
   function buildQRowHtml(q) {
     const canPublish = Auth.hasPerm('questions.publish');
     const canEdit = Auth.hasPerm('questions.edit');
@@ -270,8 +367,7 @@ unset($_SESSION['qb_flash_error'], $_SESSION['qb_flash_success']);
       <tr id="qRow_${q.id}" class="hover:bg-slate-50 transition-colors duration-300 ${isChecked ? 'bg-red-50/40' : ''}">
         ${canDelete ? `<td class="p-3 w-10"><input type="checkbox" class="q-row-check w-4 h-4 rounded border-slate-300 text-saffron focus:ring-saffron cursor-pointer" data-qid="${q.id}" ${isChecked ? 'checked' : ''} onchange="toggleSelectQ(${q.id}, this.checked)" aria-label="Select question #${q.id}"></td>` : ''}
         <td class="p-3 font-mono text-xs">#${q.id}</td>
-        <td class="p-3"><span class="font-bold text-navy">${escapeHtml(q.exam_code)}</span><div class="text-xs text-slate-500">${q.exam_year}</div></td>
-        <td class="p-3"><div class="font-semibold">${escapeHtml(q.subject_name)}</div><div class="text-[11px] text-slate-500 uppercase">${escapeHtml(q.question_type)}</div></td>
+        <td class="p-3"><div class="font-semibold">${escapeHtml(q.subject_name || 'General')}</div><div class="text-[11px] text-slate-500 uppercase">${escapeHtml(q.question_type)}</div></td>
         <td class="p-3 max-w-md"><div class="line-clamp-2 text-slate-800 whitespace-pre-line">${escapeHtml(q.question_en)}</div>${q.question_hi ? `<div class="text-xs text-slate-500 line-clamp-1 mt-0.5">${escapeHtml(q.question_hi)}</div>` : ''}</td>
         <td class="p-3"><span class="px-2 py-0.5 rounded-full text-xs font-semibold ${badgeCls}">${escapeHtml(q.status)}</span></td>
         <td class="p-3 space-x-1 whitespace-nowrap text-xs">
@@ -285,11 +381,65 @@ unset($_SESSION['qb_flash_error'], $_SESSION['qb_flash_success']);
     `;
   }
 
+  function getActivePaperQuestions() {
+    const groups = buildPaperGroups();
+    const active = groups.find(g => g.key === qbState.activePaperKey);
+    return active ? active.questions : [];
+  }
+
   function renderQTableRows() {
-    const colspan = Auth.hasPerm('questions.delete') ? 7 : 6;
-    document.getElementById('qTableBody').innerHTML = cachedQuestions.length
-      ? cachedQuestions.map(buildQRowHtml).join('')
-      : `<tr><td colspan="${colspan}" class="p-6 text-center text-slate-500">No PYQs match your filters.</td></tr>`;
+    const groups = buildPaperGroups();
+    const listSec = document.getElementById('paperListSection');
+    const detailSec = document.getElementById('paperDetailSection');
+
+    if (qbState.activePaperKey) {
+      const active = groups.find(g => g.key === qbState.activePaperKey);
+      if (!active) {
+        qbState.activePaperKey = null;
+      } else {
+        listSec.classList.add('hidden');
+        detailSec.classList.remove('hidden');
+        document.getElementById('pdExamBadge').textContent = `${active.examCode} ${active.year}`;
+        document.getElementById('pdCountBadge').textContent = `${active.questions.length} Question(s)`;
+        document.getElementById('pdTitle').textContent = active.title;
+
+        const colspan = Auth.hasPerm('questions.delete') ? 6 : 5;
+        document.getElementById('qTableBody').innerHTML = active.questions.length
+          ? active.questions.map(buildQRowHtml).join('')
+          : `<tr><td colspan="${colspan}" class="p-6 text-center text-slate-500">No PYQs in this paper.</td></tr>`;
+        syncBulkDeleteUI();
+        return;
+      }
+    }
+
+    // Default Paper List View
+    detailSec.classList.add('hidden');
+    listSec.classList.remove('hidden');
+    document.getElementById('paperCountLabel').textContent = `${groups.length} Paper(s) • ${cachedQuestions.length} Total Questions`;
+    document.getElementById('paperListGrid').innerHTML = groups.length
+      ? groups.map(g => `
+        <div onclick="openPaperView('${escapeHtml(g.key)}')"
+          class="bg-white rounded-2xl border border-slate-200 hover:border-saffron p-5 shadow-sm hover:shadow-md transition cursor-pointer flex flex-col justify-between space-y-4">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2.5 py-0.5 rounded-lg bg-navy text-white text-[11px] font-extrabold uppercase">${escapeHtml(g.examCode)} ${g.year}</span>
+              <span class="text-xs font-bold text-slate-500">${g.questions.length} Questions</span>
+            </div>
+            <h3 class="text-base font-extrabold text-navy leading-snug">${escapeHtml(g.title)}</h3>
+            <div class="flex flex-wrap gap-1.5 text-[10px] font-bold pt-1">
+              <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">${g.counts.published} Published</span>
+              <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">${g.counts.pending_review} Pending</span>
+              <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${g.counts.draft} Draft</span>
+              ${g.counts.rejected ? `<span class="px-2 py-0.5 rounded-full bg-red-100 text-red-700">${g.counts.rejected} Rejected</span>` : ''}
+            </div>
+          </div>
+          <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-saffron">
+            <span>Open Paper &amp; Moderate</span>
+            <span>&rarr;</span>
+          </div>
+        </div>
+      `).join('')
+      : '<div class="col-span-full bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-500 text-sm">No papers or PYQs match your filters.</div>';
     syncBulkDeleteUI();
   }
 
@@ -304,7 +454,8 @@ unset($_SESSION['qb_flash_error'], $_SESSION['qb_flash_success']);
 
   function toggleSelectAllQ(checked) {
     qbState.selectedIds.clear();
-    if (checked) cachedQuestions.forEach(q => qbState.selectedIds.add(Number(q.id)));
+    const visible = getActivePaperQuestions();
+    if (checked) visible.forEach(q => qbState.selectedIds.add(Number(q.id)));
     document.querySelectorAll('.q-row-check').forEach(cb => {
       cb.checked = checked;
       const rowEl = document.getElementById(`qRow_${cb.dataset.qid}`);
@@ -323,7 +474,7 @@ unset($_SESSION['qb_flash_error'], $_SESSION['qb_flash_success']);
       btn.classList.toggle('hidden', selectedCount === 0);
     }
     if (selectAll) {
-      const total = cachedQuestions.length;
+      const total = getActivePaperQuestions().length;
       selectAll.checked = total > 0 && selectedCount === total;
       selectAll.indeterminate = selectedCount > 0 && selectedCount < total;
     }

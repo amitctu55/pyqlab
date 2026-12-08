@@ -28,9 +28,14 @@
       <button onclick="setLang('hi')" id="btnLangHi" class="px-2.5 py-1 rounded-md font-semibold text-slate-300">हिंदी</button>
     </div>
 
-    <!-- Live Countdown Timer -->
-    <div class="bg-slate-900 border border-slate-700 px-3 py-1 rounded-lg font-mono text-sm font-bold text-amber-400" id="cbtTimer">
-      00:00
+    <!-- Live Countdown Timer + Pause Test Button -->
+    <div class="flex items-center gap-2">
+      <div class="bg-slate-900 border border-slate-700 px-3 py-1 rounded-lg font-mono text-sm font-bold text-amber-400" id="cbtTimer">
+        00:00
+      </div>
+      <button type="button" id="pauseBtn" onclick="pauseTest()" class="hidden px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold transition">
+        Pause Test
+      </button>
     </div>
   </div>
 </header>
@@ -38,7 +43,7 @@
 <!-- Main CBT Split Layout -->
 <div class="max-w-7xl mx-auto p-4 grid lg:grid-cols-12 gap-5 min-h-[calc(100vh-3.5rem)]">
   <!-- Left: Question Display Area -->
-  <div class="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between p-5 sm:p-7">
+  <div id="questionPanel" class="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between p-5 sm:p-7 transition-all">
     <div>
       <!-- Question Meta Bar -->
       <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-200 text-xs">
@@ -83,9 +88,9 @@
     </div>
   </div>
 
-  <!-- Right: Color-Coded Question Palette -->
+  <!-- Right: Color-Coded Question Palette OR Sequential Progress Summary -->
   <aside class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between">
-    <div>
+    <div id="paletteFullBox">
       <h3 class="font-bold text-navy text-sm mb-3">Question Palette</h3>
 
       <!-- Legend -->
@@ -104,12 +109,54 @@
       <div id="paletteGrid" class="grid grid-cols-5 sm:grid-cols-6 gap-2"></div>
     </div>
 
+    <div id="sequentialSummaryBox" class="hidden space-y-4">
+      <div>
+        <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-extrabold uppercase">Sequential Mode</span>
+        <h3 class="font-bold text-navy text-sm mt-2">Progress Summary</h3>
+        <p class="text-xs text-slate-500 mt-0.5">Question Palette jumping is disabled by the admin for this test.</p>
+      </div>
+      <div class="grid grid-cols-2 gap-3 text-xs">
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="text-slate-500 font-semibold">Current</div>
+          <div id="seqCurrentLabel" class="text-lg font-black text-navy mt-0.5">1 / 0</div>
+        </div>
+        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+          <div class="text-emerald-700 font-semibold">Answered</div>
+          <div id="seqAnsweredLabel" class="text-lg font-black text-emerald-800 mt-0.5">0</div>
+        </div>
+      </div>
+    </div>
+
     <div class="pt-5 border-t border-slate-200 mt-6">
       <button onclick="submitTest(false)" class="w-full py-3 rounded-xl bg-saffron hover:bg-amber-600 text-white font-bold text-sm shadow transition">
         Submit Test &amp; View AIR
       </button>
     </div>
   </aside>
+</div>
+
+<!-- Test Paused Overlay -->
+<div id="pauseOverlay" class="hidden fixed inset-0 z-40 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="bg-white rounded-3xl max-w-md w-full p-7 text-center shadow-2xl border border-slate-200 space-y-4">
+    <div class="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 font-black text-2xl flex items-center justify-center mx-auto">⏸</div>
+    <div>
+      <h2 class="text-xl font-extrabold text-navy">Test Paused</h2>
+      <p class="text-xs text-slate-500 mt-1">Questions are hidden while your timer is frozen in the database.</p>
+    </div>
+    <div class="grid grid-cols-2 gap-3 text-xs bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+      <div>
+        <div class="text-slate-500 font-semibold">Remaining Time</div>
+        <div id="pauseRemainingLabel" class="text-lg font-black text-navy font-mono mt-0.5">00:00</div>
+      </div>
+      <div>
+        <div class="text-slate-500 font-semibold">Pauses Used</div>
+        <div id="pauseCountLabel" class="text-lg font-black text-saffron mt-0.5">0</div>
+      </div>
+    </div>
+    <button type="button" id="resumeBtn" onclick="resumeTest()" class="w-full py-3 rounded-xl bg-saffron hover:bg-orange-600 text-white font-extrabold text-sm shadow transition">
+      Resume Test &rarr;
+    </button>
+  </div>
 </div>
 
 <!-- Report Question Modal -->
@@ -146,6 +193,9 @@
   let lang = 'en';
   let secondsRemaining = 900;
   let timerInterval = null;
+  let heartbeatInterval = null;
+  let isPaused = false;
+  let pauseCount = 0;
   let questionStartTs = Date.now();
 
   function renderEmptyState(message = 'No questions available for this test') {
@@ -182,6 +232,17 @@
 
       document.getElementById('cbtExamBadge').textContent = testMeta.exam_code || 'PYQ';
       document.getElementById('cbtTestTitle').textContent = testMeta.title || 'Mock Test';
+
+      // Configure Question Palette visibility
+      const paletteDisabled = Number(testMeta.disable_question_palette || 0) === 1;
+      document.getElementById('paletteFullBox').classList.toggle('hidden', paletteDisabled);
+      document.getElementById('sequentialSummaryBox').classList.toggle('hidden', !paletteDisabled);
+
+      // Configure Pause button visibility
+      const allowPause = Number(testMeta.allow_test_pause ?? 1) === 1;
+      document.getElementById('pauseBtn').classList.toggle('hidden', !allowPause);
+      pauseCount = Number(res.attempt?.pause_count || 0);
+
       setLang(lang, false);
 
       if (!questions || questions.length === 0) {
@@ -189,28 +250,114 @@
         return;
       }
 
+      if (secondsRemaining <= 0) {
+        await submitTest(true);
+        return;
+      }
+
       if (questions[0]?.palette_state === 'not_visited') {
         questions[0].palette_state = 'not_answered';
       }
       renderQuestion();
-      startTimer();
+
+      if (res.attempt?.timer_status === 'paused') {
+        showPauseOverlay(true);
+      } else {
+        startTimer();
+      }
     } catch (err) {
       renderEmptyState(err.message || 'No questions available for this test');
       showToast(err.message, 'error');
     }
   }
 
+  async function timerAction(action) {
+    if (!attemptId) return null;
+    const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+    const token = Auth.getToken();
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(`api/attempt_timer.php?action=${encodeURIComponent(action)}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ attempt_id: attemptId })
+    });
+    const raw = await res.text();
+    const data = JSON.parse(raw);
+    if (!res.ok || !data.success) throw new Error(data.error || 'Timer sync failed');
+    secondsRemaining = Number(data.remaining_seconds ?? secondsRemaining);
+    pauseCount = Number(data.pause_count ?? pauseCount);
+    updateTimerDisplay();
+    if (data.auto_submit) {
+      clearTimers();
+      submitTest(true);
+    }
+    return data;
+  }
+
+  function clearTimers() {
+    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+    if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
+  }
+
   function startTimer() {
+    clearTimers();
+    isPaused = false;
     updateTimerDisplay();
     timerInterval = setInterval(() => {
+      if (isPaused) return;
       secondsRemaining--;
       updateTimerDisplay();
       if (secondsRemaining <= 0) {
-        clearInterval(timerInterval);
+        clearTimers();
         submitTest(true);
       }
     }, 1000);
+    heartbeatInterval = setInterval(() => {
+      if (!isPaused && attemptId) timerAction('sync').catch(() => {});
+    }, 20000);
   }
+
+  function showPauseOverlay(paused) {
+    isPaused = paused;
+    document.getElementById('questionPanel').classList.toggle('blur-md', paused);
+    document.getElementById('questionPanel').classList.toggle('pointer-events-none', paused);
+    document.getElementById('pauseOverlay').classList.toggle('hidden', !paused);
+    if (paused) {
+      clearTimers();
+      document.getElementById('pauseRemainingLabel').textContent = document.getElementById('cbtTimer').textContent;
+      const maxP = Number(testMeta?.max_pauses || 0);
+      document.getElementById('pauseCountLabel').textContent = maxP > 0 ? `${pauseCount} / ${maxP}` : String(pauseCount);
+    }
+  }
+
+  async function pauseTest() {
+    try {
+      await timerAction('pause');
+      showPauseOverlay(true);
+    } catch (err) {
+      showToast(err.message || 'Cannot pause test', 'error');
+    }
+  }
+
+  async function resumeTest() {
+    const btn = document.getElementById('resumeBtn');
+    btn.disabled = true;
+    try {
+      await timerAction('resume');
+      showPauseOverlay(false);
+      startTimer();
+    } catch (err) {
+      showToast(err.message || 'Cannot resume test', 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  window.addEventListener('beforeunload', () => {
+    if (!isPaused && attemptId && navigator.sendBeacon) {
+      navigator.sendBeacon('api/attempt_timer.php?action=sync', new Blob([JSON.stringify({ attempt_id: attemptId })], { type: 'application/json' }));
+    }
+  });
 
   function updateTimerDisplay() {
     const mins = Math.floor(Math.max(0, secondsRemaining) / 60);
@@ -264,6 +411,11 @@
     }).join('');
 
     renderPalette();
+    if (Number(testMeta?.disable_question_palette || 0) === 1) {
+      document.getElementById('seqCurrentLabel').textContent = `${currentIdx + 1} / ${questions.length}`;
+      const ansCount = questions.filter(x => x.selected_option).length;
+      document.getElementById('seqAnsweredLabel').textContent = String(ansCount);
+    }
   }
 
   function renderPalette() {

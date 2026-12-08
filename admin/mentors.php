@@ -1,216 +1,322 @@
 <?php
+declare(strict_types=1);
+
 require_once __DIR__ . '/../includes/auth_guard.php';
+$adminUser = require_admin_page('cms.view');
 $pageTitle = 'Mentor System — PYQLAB Admin';
+$activeNav = 'mentors.php';
 require_once __DIR__ . '/includes/admin_header.php';
 ?>
-<div class="space-y-6">
-  <div class="flex flex-wrap items-center justify-between gap-4">
-    <div>
-      <h1 class="text-2xl font-extrabold text-navy">Mentor System &amp; Sessions</h1>
-      <p class="text-xs text-slate-600">Manage mentors, reassign student mentorship requests, and track session history.</p>
-    </div>
-    <div class="flex flex-wrap gap-2 text-xs">
-      <a href="../mentor.php" target="_blank" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-navy font-bold hover:bg-slate-50">Open Mentor Portal &rarr;</a>
-      <a href="../api/admin_mentors.php?action=export_csv" class="px-4 py-2 rounded-lg bg-navy text-white font-bold hover:bg-emerald-900">Export CSV</a>
-      <button type="button" onclick="openMentorCrudModal()" class="px-4 py-2 rounded-lg bg-saffron hover:bg-orange-600 text-white font-bold shadow">+ Add Mentor</button>
-    </div>
+
+<div class="mb-6 flex flex-wrap items-center justify-between gap-4">
+  <div>
+    <h1 class="text-2xl font-extrabold text-navy">Mentor System &amp; Sessions</h1>
+    <p class="mt-0.5 text-sm text-slate-600">Manage mentors, assign student mentorship requests, and track session statuses.</p>
   </div>
-
-  <!-- KPI Summary Strip -->
-  <div class="grid grid-cols-2 lg:grid-cols-4 gap-4" id="amKpis"></div>
-
-  <!-- Mentors CRUD Directory -->
-  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-    <h2 class="text-base font-extrabold text-navy">Mentors Directory</h2>
-    <div id="amMentorsGrid" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
-  </div>
-
-  <!-- All Mentorship Requests & History -->
-  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <h2 class="text-base font-extrabold text-navy">All Mentorship Requests &amp; History</h2>
-      <div class="flex flex-wrap gap-2 text-xs">
-        <select id="amFilterStatus" onchange="renderAdminRequests()" class="border rounded-lg p-2 bg-white">
-          <option value="">All Status</option>
-          <option value="Pending Approval">Pending Approval</option>
-          <option value="Scheduled">Scheduled</option>
-          <option value="Completed">Completed</option>
-          <option value="Cancelled">Cancelled</option>
-        </select>
-        <select id="amFilterExam" onchange="renderAdminRequests()" class="border rounded-lg p-2 bg-white">
-          <option value="">All Exams</option>
-          <option value="UPSC">UPSC</option>
-          <option value="UPPSC">UPPSC</option>
-          <option value="BPSC">BPSC</option>
-          <option value="UGC NET">UGC NET</option>
-        </select>
-      </div>
-    </div>
-    <div class="overflow-x-auto">
-      <table class="w-full text-xs text-left">
-        <thead class="bg-slate-50 border-b border-slate-200 uppercase text-slate-500">
-          <tr>
-            <th class="p-3">ID</th>
-            <th class="p-3">Student</th>
-            <th class="p-3">Exam / Mode</th>
-            <th class="p-3">Assigned Mentor</th>
-            <th class="p-3">Slot &amp; Query</th>
-            <th class="p-3">Status</th>
-          </tr>
-        </thead>
-        <tbody id="amReqTableBody" class="divide-y divide-slate-100"></tbody>
-      </table>
-    </div>
+  <div class="flex flex-wrap items-center gap-2 text-xs">
+    <a href="../mentor.php" target="_blank" class="rounded-xl border border-slate-200 bg-white px-3.5 py-2 font-bold text-navy hover:bg-slate-50">Open Mentor Portal &rarr;</a>
+    <a href="../api/admin_mentors.php?action=export_csv" class="rounded-xl bg-navy px-3.5 py-2 font-bold text-white hover:bg-emerald-900">Export CSV</a>
+    <button type="button" onclick="openMentorModal()" class="rounded-xl bg-saffron px-4 py-2 font-bold text-white shadow-xs hover:bg-orange-600">+ Add Mentor</button>
   </div>
 </div>
 
-<!-- Mentor Add/Edit Modal -->
-<div id="amModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-  <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-3 shadow-2xl text-sm">
-    <div class="flex justify-between items-center border-b pb-2">
-      <h3 class="font-extrabold text-navy" id="amModalTitle">Add Mentor</h3>
-      <button type="button" onclick="document.getElementById('amModal').classList.add('hidden')" class="text-xl font-bold">&times;</button>
+<!-- KPI Summary Strip -->
+<div id="mentor-kpis" class="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4"></div>
+
+<!-- Tabs -->
+<div class="mb-5 flex items-center gap-2 border-b border-slate-200 pb-3">
+  <button id="tab-mentors" type="button" onclick="switchMentorTab('mentors')" class="rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white">Mentors Directory</button>
+  <button id="tab-requests" type="button" onclick="switchMentorTab('requests')" class="rounded-xl bg-white px-4 py-2 text-xs font-bold text-slate-600 ring-1 ring-slate-200 hover:text-navy">Mentorship Requests / Sessions</button>
+</div>
+
+<!-- Tab 1: Mentors Directory -->
+<section id="panel-mentors" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"></section>
+
+<!-- Tab 2: Mentorship Requests / Sessions -->
+<section id="panel-requests" class="hidden overflow-hidden rounded-2xl border border-emerald-950/10 bg-white shadow-sm">
+  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 text-xs">
+    <input id="req-search" type="text" placeholder="Search student or topic..." oninput="renderRequests()"
+      class="w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-navy sm:w-64" />
+    <div class="flex flex-wrap gap-2">
+      <select id="req-status" onchange="renderRequests()" class="rounded-xl border border-slate-200 bg-white px-3 py-2">
+        <option value="">All Statuses</option>
+        <option value="Pending Approval">Pending</option>
+        <option value="Scheduled">Scheduled</option>
+        <option value="Completed">Completed</option>
+        <option value="Cancelled">Cancelled</option>
+      </select>
+      <select id="req-exam" onchange="renderRequests()" class="rounded-xl border border-slate-200 bg-white px-3 py-2">
+        <option value="">All Exams</option>
+        <option value="UPSC">UPSC</option>
+        <option value="UPPSC">UPPSC</option>
+        <option value="BPSC">BPSC</option>
+        <option value="UGC NET">UGC NET</option>
+      </select>
     </div>
-    <form id="amForm" class="space-y-3">
-      <input type="hidden" id="amId" value="0">
-      <input id="amName" required placeholder="Full Name" class="w-full border rounded-lg p-2">
-      <input id="amBio" required placeholder="Credentials / Bio" class="w-full border rounded-lg p-2">
-      <input id="amExams" required value="UPSC,UPPSC" placeholder="Exams CSV (e.g. UPSC,UPPSC)" class="w-full border rounded-lg p-2">
-      <input id="amSubjects" required value="Prelims Strategy,Answer Writing" placeholder="Domains CSV" class="w-full border rounded-lg p-2">
-      <div class="grid grid-cols-2 gap-2">
-        <input type="number" id="amExp" value="5" min="1" placeholder="Years Exp" class="border rounded-lg p-2">
-        <select id="amSlot" class="border rounded-lg p-2 bg-white">
-          <option value="Available">Available</option>
-          <option value="Limited Slots">Limited Slots</option>
-          <option value="Busy">Busy</option>
-        </select>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-xs">
+      <thead class="border-b border-slate-200 bg-slate-50 text-[11px] font-extrabold uppercase text-slate-500">
+        <tr>
+          <th class="px-4 py-3">Student</th>
+          <th class="px-4 py-3">Topic / Exam</th>
+          <th class="px-4 py-3">Assigned Mentor</th>
+          <th class="px-4 py-3">Scheduled Date / Time</th>
+          <th class="px-4 py-3">Status</th>
+        </tr>
+      </thead>
+      <tbody id="req-tbody" class="divide-y divide-slate-100"></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- Add / Edit Mentor Modal -->
+<div id="mentor-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+  <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+    <div class="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+      <h3 id="mentor-modal-title" class="text-lg font-extrabold text-navy">Add Mentor</h3>
+      <button type="button" onclick="closeMentorModal()" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100">&times;</button>
+    </div>
+    <form id="mentor-form" class="space-y-3 text-xs">
+      <input type="hidden" id="m-id" value="0" />
+      <div>
+        <label class="mb-1 block font-bold text-slate-700">Full Name *</label>
+        <input id="m-name" required placeholder="e.g. Dr. Raghavendra Kulkarni" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
       </div>
-      <button type="submit" class="w-full py-2.5 rounded-lg bg-saffron text-white font-bold">Save Mentor</button>
+      <div>
+        <label class="mb-1 block font-bold text-slate-700">Credentials / Bio *</label>
+        <input id="m-bio" required placeholder="e.g. Ex-IAS Mentor, 12+ yrs UPSC GS" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+      </div>
+      <div>
+        <label class="mb-1 block font-bold text-slate-700">Exam Expertise (CSV) *</label>
+        <input id="m-exams" required value="UPSC,UPPSC" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+      </div>
+      <div>
+        <label class="mb-1 block font-bold text-slate-700">Subject Expertise (CSV) *</label>
+        <input id="m-subjects" required value="History,Polity,Answer Writing" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="mb-1 block font-bold text-slate-700">Experience (Years)</label>
+          <input id="m-exp" type="number" min="1" value="5" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="mb-1 block font-bold text-slate-700">Availability</label>
+          <select id="m-slot" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+            <option value="Available">Available</option>
+            <option value="Limited Slots">Limited Slots</option>
+            <option value="Busy">Busy</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeMentorModal()" class="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600">Cancel</button>
+        <button type="submit" class="rounded-xl bg-saffron px-5 py-2 font-bold text-white hover:bg-orange-600">Save Mentor</button>
+      </div>
     </form>
   </div>
 </div>
 
-<?php require_once __DIR__ . '/includes/admin_footer.php'; ?>
 <script>
-  let amMentors = [];
-  let amRequests = [];
+let mentorState = { mentors: [], requests: [], kpis: {} };
 
-  async function loadAdminMentors() {
-    const res = await fetch('../api/admin_mentors.php?action=overview').then(r => r.json());
-    amMentors = res.mentors || [];
-    amRequests = res.requests || [];
-    const k = res.kpis || {};
-    document.getElementById('amKpis').innerHTML = [
-      ['Total Mentors', k.total_mentors ?? 0],
-      ['Pending Requests', k.pending_requests ?? 0],
-      ['Upcoming Sessions', k.upcoming_sessions ?? 0],
-      ['Completed Sessions', k.completed_sessions ?? 0],
-    ].map(([lbl, val]) => `
-      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-        <div class="text-[11px] font-bold uppercase text-slate-500">${lbl}</div>
-        <div class="text-2xl font-black text-navy mt-1">${val}</div>
-      </div>
-    `).join('');
+function switchMentorTab(tab) {
+  document.getElementById('panel-mentors').classList.toggle('hidden', tab !== 'mentors');
+  document.getElementById('panel-requests').classList.toggle('hidden', tab !== 'requests');
+  document.getElementById('tab-mentors').className = tab === 'mentors'
+    ? 'rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white'
+    : 'rounded-xl bg-white px-4 py-2 text-xs font-bold text-slate-600 ring-1 ring-slate-200';
+  document.getElementById('tab-requests').className = tab === 'requests'
+    ? 'rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white'
+    : 'rounded-xl bg-white px-4 py-2 text-xs font-bold text-slate-600 ring-1 ring-slate-200';
+}
 
-    document.getElementById('amMentorsGrid').innerHTML = amMentors.map(m => `
-      <div class="border border-slate-200 rounded-xl p-4 bg-slate-50 flex flex-col justify-between space-y-2 text-xs">
+async function loadMentors() {
+  const res = await fetch('../api/admin_mentors.php?action=overview').then(r => r.json());
+  mentorState.mentors = res.mentors || [];
+  mentorState.requests = res.requests || [];
+  mentorState.kpis = res.kpis || {};
+  renderKpis();
+  renderMentors();
+  renderRequests();
+}
+
+function renderKpis() {
+  const k = mentorState.kpis;
+  const items = [
+    ['Total Mentors', k.total_mentors ?? mentorState.mentors.length, 'text-navy'],
+    ['Active Requests', k.total_requests ?? mentorState.requests.length, 'text-saffron'],
+    ['Pending Approval', k.pending_count ?? 0, 'text-amber-700'],
+    ['Completed Sessions', k.completed_count ?? 0, 'text-emerald-700'],
+  ];
+  document.getElementById('mentor-kpis').innerHTML = items.map(([label, val, cls]) => `
+    <div class="rounded-2xl border border-emerald-950/10 bg-white p-4 shadow-xs">
+      <div class="text-[11px] font-bold uppercase tracking-wide text-slate-500">${label}</div>
+      <div class="mt-1 text-2xl font-black ${cls}">${val}</div>
+    </div>
+  `).join('');
+}
+
+function initials(name) {
+  return (name || 'M').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+}
+
+function renderMentors() {
+  const container = document.getElementById('panel-mentors');
+  if (!mentorState.mentors.length) {
+    container.innerHTML = '<div class="col-span-full rounded-2xl border border-slate-200 bg-white p-10 text-center text-xs text-slate-400">No mentors added yet.</div>';
+    return;
+  }
+  container.innerHTML = mentorState.mentors.map(m => {
+    const active = Number(m.is_active) === 1;
+    const reqCount = mentorState.requests.filter(r => Number(r.mentor_id) === Number(m.id)).length;
+    const availLabel = !active ? 'Inactive' : (m.slot_status || 'Available');
+    const availCls = !active ? 'bg-slate-100 text-slate-500' : (availLabel === 'Busy' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700');
+    return `
+      <div class="flex flex-col justify-between rounded-2xl border border-emerald-950/10 bg-white p-5 shadow-xs">
         <div>
-          <div class="flex items-center justify-between gap-1">
-            <span class="font-extrabold text-navy">${escapeHtml(m.full_name)}</span>
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${Number(m.is_active) ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}">${Number(m.is_active) ? 'Active' : 'Inactive'}</span>
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center gap-3">
+              <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-sm font-black text-navy">${escapeHtml(initials(m.full_name))}</span>
+              <div>
+                <h3 class="text-sm font-extrabold text-navy">${escapeHtml(m.full_name)}</h3>
+                <div class="text-[11px] text-slate-500">${escapeHtml(m.experience_years || 5)} yrs exp &bull; ${reqCount} students</div>
+              </div>
+            </div>
+            <span class="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${availCls}">${escapeHtml(availLabel)}</span>
           </div>
-          <div class="text-slate-500 mt-1">${escapeHtml(m.title_bio)}</div>
-          <div class="text-[11px] font-semibold text-navy mt-1">${escapeHtml(m.exams_csv)} • ${escapeHtml(m.slot_status)}</div>
+          <p class="mt-3 text-xs text-slate-600">${escapeHtml(m.title_bio || '')}</p>
+          <div class="mt-3 flex flex-wrap gap-1.5 text-[10px] font-bold">
+            <span class="rounded-md bg-emerald-50 px-2 py-0.5 text-navy">${escapeHtml(m.exams_csv || '')}</span>
+            <span class="rounded-md bg-orange-50 px-2 py-0.5 text-saffron">${escapeHtml(m.subjects_csv || '')}</span>
+          </div>
         </div>
-        <div class="flex gap-2 pt-2 border-t border-slate-200">
-          <button type="button" onclick="openMentorCrudModal(${m.id})" class="px-2.5 py-1 rounded bg-white border border-slate-300 font-bold">Edit</button>
-          <button type="button" onclick="toggleMentorStatus(${m.id})" class="px-2.5 py-1 rounded bg-slate-200 font-bold">${Number(m.is_active) ? 'Deactivate' : 'Activate'}</button>
+        <div class="mt-4 flex items-center justify-end gap-2 border-t border-slate-100 pt-3 text-xs">
+          <button type="button" onclick="openMentorModal(${Number(m.id)})" class="rounded-lg bg-slate-100 px-3 py-1 font-bold text-navy hover:bg-emerald-50">Edit</button>
+          <button type="button" onclick="toggleMentor(${Number(m.id)})" class="rounded-lg px-3 py-1 font-bold ${active ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-700'}">${active ? 'Deactivate' : 'Activate'}</button>
         </div>
-      </div>
-    `).join('');
+      </div>`;
+  }).join('');
+}
 
-    renderAdminRequests();
-  }
+function renderRequests() {
+  const q = (document.getElementById('req-search').value || '').trim().toLowerCase();
+  const st = document.getElementById('req-status').value;
+  const ex = document.getElementById('req-exam').value;
 
-  function renderAdminRequests() {
-    const st = document.getElementById('amFilterStatus').value;
-    const ex = document.getElementById('amFilterExam').value;
-    const rows = amRequests.filter(r => (!st || r.status === st) && (!ex || r.target_exam === ex));
-
-    document.getElementById('amReqTableBody').innerHTML = rows.map(r => `
-      <tr>
-        <td class="p-3 font-mono">#${r.id}</td>
-        <td class="p-3"><div class="font-bold text-navy">${escapeHtml(r.student_name)}</div><div class="text-slate-500">${escapeHtml(r.student_email)}</div></td>
-        <td class="p-3"><div class="font-bold">${escapeHtml(r.target_exam)}</div><div class="text-slate-500">${escapeHtml(r.session_type)}</div></td>
-        <td class="p-3">
-          <select onchange="reassignMentor(${r.id}, this.value)" class="border rounded-lg p-1.5 bg-white">
-            ${amMentors.map(m => `<option value="${m.id}" ${Number(m.id) === Number(r.mentor_id) ? 'selected' : ''}>${escapeHtml(m.full_name)}</option>`).join('')}
-          </select>
-        </td>
-        <td class="p-3 max-w-xs"><div class="font-semibold">${escapeHtml(r.preferred_slot)}</div><div class="text-slate-500 line-clamp-2">${escapeHtml(r.topic_summary)}</div></td>
-        <td class="p-3">
-          <select onchange="forceStatus(${r.id}, this.value)" class="border rounded-lg p-1.5 bg-white font-bold">
-            ${['Pending Approval', 'Scheduled', 'Completed', 'Cancelled'].map(s => `<option value="${s}" ${r.status === s ? 'selected' : ''}>${s}</option>`).join('')}
-          </select>
-        </td>
-      </tr>
-    `).join('') || '<tr><td colspan="6" class="p-6 text-center text-slate-400">No mentorship requests match your filters.</td></tr>';
-  }
-
-  function openMentorCrudModal(id = 0) {
-    document.getElementById('amId').value = String(id);
-    document.getElementById('amModalTitle').textContent = id ? 'Edit Mentor' : 'Add Mentor';
-    if (id) {
-      const m = amMentors.find(x => Number(x.id) === id);
-      if (m) {
-        amName.value = m.full_name; amBio.value = m.title_bio;
-        amExams.value = m.exams_csv; amSubjects.value = m.subjects_csv;
-        amExp.value = m.experience_years; amSlot.value = m.slot_status;
-      }
-    } else {
-      document.getElementById('amForm').reset();
+  const rows = mentorState.requests.filter(r => {
+    if (st && r.status !== st) return false;
+    if (ex && r.exam_target !== ex) return false;
+    if (q) {
+      const hay = [r.student_name, r.student_email || '', r.topic_query || '', r.exam_target || ''].join(' ').toLowerCase();
+      if (!hay.includes(q)) return false;
     }
-    document.getElementById('amModal').classList.remove('hidden');
-  }
-
-  document.getElementById('amForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const res = await fetch('../api/admin_mentors.php?action=save_mentor', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        id: Number(amId.value), full_name: amName.value, title_bio: amBio.value,
-        exams_csv: amExams.value, subjects_csv: amSubjects.value,
-        experience_years: Number(amExp.value), slot_status: amSlot.value
-      })
-    }).then(r => r.json());
-    if (res.success) {
-      document.getElementById('amModal').classList.add('hidden');
-      showToast(res.message);
-      loadAdminMentors();
-    } else showToast(res.error || 'Error', 'error');
+    return true;
   });
 
-  async function toggleMentorStatus(id) {
-    const res = await fetch('../api/admin_mentors.php?action=toggle_mentor', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id })
-    }).then(r => r.json());
-    if (res.success) { showToast(res.message); loadAdminMentors(); }
+  const tbody = document.getElementById('req-tbody');
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-10 text-center text-xs text-slate-400">No mentorship requests match your filters.</td></tr>';
+    return;
   }
 
-  async function reassignMentor(request_id, mentor_id) {
-    const res = await fetch('../api/admin_mentors.php?action=assign_mentor', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request_id, mentor_id: Number(mentor_id) })
-    }).then(r => r.json());
-    if (res.success) showToast(res.message);
-  }
+  tbody.innerHTML = rows.map(r => `
+    <tr class="hover:bg-slate-50/70">
+      <td class="px-4 py-3">
+        <div class="font-bold text-navy">${escapeHtml(r.student_name)}</div>
+        <div class="text-[11px] text-slate-400">${escapeHtml(r.student_email || '')}</div>
+      </td>
+      <td class="px-4 py-3">
+        <span class="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-navy">${escapeHtml(r.exam_target || 'General')}</span>
+        <div class="mt-1 max-w-xs truncate text-slate-600">${escapeHtml(r.topic_query || '—')}</div>
+      </td>
+      <td class="px-4 py-3">
+        <select onchange="assignMentor(${Number(r.id)}, this.value)" class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold">
+          ${mentorState.mentors.map(m => `<option value="${m.id}" ${Number(m.id) === Number(r.mentor_id) ? 'selected' : ''}>${escapeHtml(m.full_name)}</option>`).join('')}
+        </select>
+      </td>
+      <td class="px-4 py-3 text-slate-600">${escapeHtml(r.preferred_slot || 'Flexible')}</td>
+      <td class="px-4 py-3">
+        <select onchange="updateReqStatus(${Number(r.id)}, this.value)" class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold">
+          ${['Pending Approval', 'Scheduled', 'Completed', 'Cancelled'].map(s => `<option value="${s}" ${r.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+        </select>
+      </td>
+    </tr>
+  `).join('');
+}
 
-  async function forceStatus(request_id, status) {
-    const res = await fetch('../api/admin_mentors.php?action=update_request_status', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request_id, status })
-    }).then(r => r.json());
-    if (res.success) { showToast(res.message); loadAdminMentors(); }
-  }
+function openMentorModal(id = 0) {
+  const m = id ? mentorState.mentors.find(x => Number(x.id) === Number(id)) : null;
+  document.getElementById('mentor-modal-title').textContent = m ? 'Edit Mentor' : 'Add Mentor';
+  document.getElementById('m-id').value = m ? m.id : 0;
+  document.getElementById('m-name').value = m ? m.full_name : '';
+  document.getElementById('m-bio').value = m ? (m.title_bio || '') : '';
+  document.getElementById('m-exams').value = m ? (m.exams_csv || '') : 'UPSC,UPPSC';
+  document.getElementById('m-subjects').value = m ? (m.subjects_csv || '') : 'Prelims Strategy,Answer Writing';
+  document.getElementById('m-exp').value = m ? (m.experience_years || 5) : 5;
+  document.getElementById('m-slot').value = m ? (m.slot_status || 'Available') : 'Available';
+  const el = document.getElementById('mentor-modal');
+  el.classList.remove('hidden');
+  el.classList.add('flex');
+}
 
-  loadAdminMentors();
+function closeMentorModal() {
+  const el = document.getElementById('mentor-modal');
+  el.classList.add('hidden');
+  el.classList.remove('flex');
+}
+
+document.getElementById('mentor-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const res = await fetch('../api/admin_mentors.php?action=save_mentor', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id: Number(document.getElementById('m-id').value || 0),
+      full_name: document.getElementById('m-name').value.trim(),
+      title_bio: document.getElementById('m-bio').value.trim(),
+      exams_csv: document.getElementById('m-exams').value.trim(),
+      subjects_csv: document.getElementById('m-subjects').value.trim(),
+      experience_years: Number(document.getElementById('m-exp').value || 5),
+      slot_status: document.getElementById('m-slot').value,
+    }),
+  }).then(r => r.json());
+  if (!res.success) return showToast(res.error || 'Failed to save mentor', true);
+  closeMentorModal();
+  showToast('Mentor saved');
+  await loadMentors();
+});
+
+async function toggleMentor(id) {
+  await fetch('../api/admin_mentors.php?action=toggle_mentor', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+  });
+  showToast('Mentor status updated');
+  await loadMentors();
+}
+
+async function assignMentor(requestId, mentorId) {
+  await fetch('../api/admin_mentors.php?action=assign_mentor', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ request_id: requestId, mentor_id: Number(mentorId) }),
+  });
+  showToast('Mentor assigned');
+  await loadMentors();
+}
+
+async function updateReqStatus(requestId, status) {
+  await fetch('../api/admin_mentors.php?action=update_request_status', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ request_id: requestId, status }),
+  });
+  showToast(`Request marked ${status}`);
+  await loadMentors();
+}
+
+document.addEventListener('DOMContentLoaded', loadMentors);
 </script>
+<?php require_once __DIR__ . '/includes/admin_footer.php'; ?>

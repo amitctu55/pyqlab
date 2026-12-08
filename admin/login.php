@@ -1,11 +1,9 @@
 <?php
 declare(strict_types=1);
 
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
-}
+require_once __DIR__ . '/../includes/auth_guard.php';
 
-if (!empty($_SESSION['user_id']) && ($_SESSION['role_slug'] ?? '') !== 'student') {
+if ($sessionUser && ($sessionUser['status'] ?? '') === 'active' && ($sessionUser['role_slug'] ?? '') !== 'student') {
     header('Location: dashboard.php');
     exit;
 }
@@ -57,9 +55,9 @@ if (!empty($_SESSION['user_id']) && ($_SESSION['role_slug'] ?? '') !== 'student'
   <script>window.PYQLAB_BASE_PREFIX = '../';</script>
   <script src="../assets/js/api.js"></script>
   <script>
-    const existing = Auth.getUser();
-    if (existing && Auth.getToken() && existing.role_slug !== 'student') {
-      window.location.href = 'dashboard.php';
+    // If PHP rendered login.php, there is no active server session; clear any stale client token to prevent redirect loops.
+    if (window.Auth) {
+      Auth.clear();
     }
 
     document.getElementById('adminLoginForm').addEventListener('submit', async (e) => {

@@ -1,30 +1,60 @@
-name: Deploy PYQLAB to Production
+name: PYQLAB CI/CD Pipeline (FTP)
 
 on:
-  workflow_run:
-    workflows: [ "PYQLAB CI & Docker Image" ]
-    types: [ completed ]
+  push:
+    branches: [ main ]
+  pull_request:
     branches: [ main ]
   workflow_dispatch:
 
 jobs:
-  deploy:
-    name: Deploy via SSH & Docker Compose
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+  ci:
+    name: PHP 8.2 Syntax & Lint Check
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy Docker container on remote server
-        uses: appleboy/ssh-action@v1.0.3
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
         with:
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: ${{ secrets.DEPLOY_PORT || 22 }}
-          script: |
-            set -e
-            cd ${{ secrets.DEPLOY_PATH || '/opt/pyqlab' }}
-            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-            git pull origin main
-            docker compose pull app
-            docker compose up -d --remove-orphans
-            docker image prune -f
+          php-version: '8.2'
+          extensions: pdo_mysql, mbstring, gd
+
+      - name: Lint all PHP files
+        run: |
+          find . -type f -name "*.php" -print0 | xargs -0 -n1 php -l
+
+  deploy:
+    name: Deploy to web.cloudonfire.com via FTP
+    needs: ci
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Normalize FTP target directory
+        id: ftp_dir
+        run: |
+          RAW_DIR="${{ secrets.FTP_SERVER_DIR || vars.FTP_SERVER_DIR || './' }}"
+          RAW_DIR="${RAW_DIR%/}/"
+          echo "dir=${RAW_DIR}" >> "$GITHUB_OUTPUT"
+
+      - name: Sync files via FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: web.cloudonfire.com
+          username: anoop_pyqlab.in
+          password: ${{ secrets.FTP_PASSWORD }}
+          port: 21
+          server-dir: ${{ steps.ftp_dir.outputs.dir }}
+          exclude: |
+            **/.git*
+            **/.git*/**
+            .github/**
+            database/**
+            Dockerfile*
+            docker-compose*.yml
+            uploads/**
+            **/*.log

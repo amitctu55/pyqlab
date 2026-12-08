@@ -15,6 +15,7 @@ $navItems = [
     ['file' => 'academic-taxonomy.php', 'label' => 'Academic Taxonomy', 'perm' => 'taxonomy.view'],
     ['file' => 'question-disputes.php', 'label' => 'Question Disputes', 'perm' => 'reports.view'],
     ['file' => 'result-analytics.php', 'label' => 'Result Analytics', 'perm' => 'analytics.view'],
+    ['file' => 'users-students.php', 'label' => 'Users & Students', 'perm' => 'rbac.view'],
     ['file' => 'rbac-staff.php', 'label' => 'RBAC & Staff', 'perm' => 'rbac.view'],
     ['file' => 'pyqlab-pass-plans.php', 'label' => 'PYQLAB Pass Plans', 'perm' => 'rbac.view'],
     ['file' => 'payments-transactions.php', 'label' => 'Payments & Transactions', 'perm' => 'rbac.view'],
