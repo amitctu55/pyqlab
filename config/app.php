@@ -12,7 +12,7 @@ return [
     'db' => [
         'host' => $overrides['db']['host'] ?? (getenv('DB_HOST') ?: '127.0.0.1'),
         'port' => $overrides['db']['port'] ?? (getenv('DB_PORT') ?: '3306'),
-        'name' => $overrides['db']['name'] ?? (getenv('DB_NAME') ?: 'pyq_ai'),
+        'name' => $overrides['db']['name'] ?? (getenv('DB_NAME') ?: 'upchar5510_pyqlab'),
         'user' => $overrides['db']['user'] ?? (getenv('DB_USER') ?: 'root'),
         'pass' => $overrides['db']['pass'] ?? (getenv('DB_PASS') ?: ''),
         'charset' => 'utf8mb4',
