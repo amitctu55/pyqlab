@@ -10,3 +10,5 @@ uploads/*
 Thumbs.db
 *.log
 .env
+
+config/env.prod.php

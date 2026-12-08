@@ -34,6 +34,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Generate production config from GitHub Secrets
+        env:
+          DB_HOST: ${{ secrets.DB_HOST || 'localhost' }}
+          DB_PORT: ${{ secrets.DB_PORT || '3306' }}
+          DB_NAME: ${{ secrets.DB_NAME || 'upchar5510_pyqlab' }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASS: ${{ secrets.DB_PASS }}
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL || '' }}
+          PYQ_JWT_SECRET: ${{ secrets.PYQ_JWT_SECRET || 'pyqlab_prod_jwt_secret_2026' }}
+        run: |
+          php -r '
+            $cfg = [
+              "base_url" => getenv("APP_BASE_URL"),
+              "jwt_secret" => getenv("PYQ_JWT_SECRET"),
+              "db" => [
+                "host" => getenv("DB_HOST"),
+                "port" => getenv("DB_PORT"),
+                "name" => getenv("DB_NAME"),
+                "user" => getenv("DB_USER"),
+                "pass" => getenv("DB_PASS"),
+              ],
+            ];
+            file_put_contents("config/env.prod.php", "<?php\nreturn " . var_export($cfg, true) . ";\n");
+          '
+
       - name: Normalize FTP target directory
         id: ftp_dir
         run: |
