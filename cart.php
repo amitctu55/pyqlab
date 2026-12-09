@@ -197,7 +197,7 @@ try {
         </div>
         <h2 class="text-xl font-extrabold text-[#0F172A]">Your study cart is empty</h2>
         <p class="text-sm text-[#64748B] max-w-md mx-auto mt-2">
-          Add individual exam archives (UPSC, UPPSC, BPSC, UGC NET) or unlock everything with an all-access PYQLAB Pass Plan.
+          Add individual exam courses (UPSC, UPPSC, BPSC, UGC NET) or unlock everything with an all-access PYQLAB Pass Plan.
         </p>
         <div class="flex flex-wrap justify-center gap-3 mt-6">
           <a href="index.php#courses" class="px-5 py-2.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-bold shadow-xs transition">
@@ -220,11 +220,11 @@ try {
             <div class="bg-white rounded-2xl border border-[#E2E8F0] p-5 flex flex-wrap items-center justify-between gap-4 shadow-xs hover:border-[#BAE6FD] transition">
               <div class="min-w-0 flex-1">
                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide <?= $it['item_type'] === 'pass' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-[#E0F2FE] text-[#0284C7]' ?>">
-                  <?= $it['item_type'] === 'pass' ? 'PYQLAB All-Access Pass' : 'Sub-Course PYQ Archive' ?>
+                  <?= $it['item_type'] === 'pass' ? 'PYQLAB All-Access Pass' : 'Sub-Course PYQ Pack' ?>
                 </span>
                 <h3 class="text-base font-extrabold text-[#0F172A] mt-1.5"><?= htmlspecialchars($it['item_title'], ENT_QUOTES, 'UTF-8') ?></h3>
                 <p class="text-xs text-[#64748B] mt-0.5">
-                  <?= $it['item_type'] === 'pass' ? 'Unlocks all exams, CBT mock tests &amp; AIR analytics' : 'Includes 2011–2026 bilingual (EN/HI) papers &amp; explanations' ?>
+                  <?= $it['item_type'] === 'pass' ? 'Unlocks all exams, mock tests &amp; AIR analytics' : 'Includes 2011–2026 bilingual (EN/HI) papers &amp; explanations' ?>
                 </p>
               </div>
 
@@ -260,7 +260,7 @@ try {
                 <div class="text-sm font-extrabold text-[#0F172A] mt-0.5">
                   <?= htmlspecialchars($upsellPlan['name'], ENT_QUOTES, 'UTF-8') ?> — ₹<?= number_format((float) $upsellPlan['price_inr'], 0) ?>
                 </div>
-                <div class="text-xs text-[#475569]">Unlock every UPSC, UPPSC, BPSC &amp; UGC NET archive with one pass.</div>
+                <div class="text-xs text-[#475569]">Unlock every UPSC, UPPSC, BPSC &amp; UGC NET course with one pass.</div>
               </div>
               <form action="cart_action.php" method="POST">
                 <input type="hidden" name="item_type" value="pass">

@@ -52,7 +52,7 @@ try {
   <!-- Header & Filters -->
   <div class="flex flex-wrap items-end justify-between gap-4">
     <div>
-      <div class="text-[11px] font-bold uppercase tracking-[0.06em] accent-text">CBT MOCK ENGINE &amp; SCHEDULES</div>
+      <div class="text-[11px] font-bold uppercase tracking-[0.06em] accent-text">MOCK TEST ENGINE &amp; SCHEDULES</div>
       <h1 class="text-3xl sm:text-4xl font-extrabold text-[#0F172A] mt-1">Live Test Series &amp; Demo Tests</h1>
       <p class="text-sm sm:text-base text-[#475569] mt-1">Attempt timed bilingual tests with real negative marking, question palette, and All-India Rank.</p>
     </div>
@@ -98,7 +98,7 @@ try {
   <!-- Published Mock & PYQ Tests -->
   <section class="bg-white rounded-3xl border border-[#E2E8F0] p-6 sm:p-8 card-elevation">
     <div class="flex items-center justify-between mb-6">
-      <h2 class="text-xl font-extrabold text-[#0F172A]">Available CBT Tests (<?= count($tests) ?>)</h2>
+      <h2 class="text-xl font-extrabold text-[#0F172A]">Available Mock Tests (<?= count($tests) ?>)</h2>
       <span class="text-xs text-[#64748B]">Real-time timer &amp; instant AIR scorecard</span>
     </div>
 
@@ -133,7 +133,7 @@ try {
               <?php if ($isFree || $loggedUser): ?>
                 <a href="exam-simulator.php?test_id=<?= (int) $t['id'] ?>"
                    class="w-full py-2.5 rounded-xl accent-bg text-white text-center text-xs font-bold">
-                  Start CBT Test &rarr;
+                  Start Test &rarr;
                 </a>
               <?php else: ?>
                 <a href="courses.php#passPlansSection"

@@ -254,7 +254,7 @@ foreach ($rawBookmarks as $b) {
       container.innerHTML = `
         <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
           <div class="text-sm font-extrabold text-[#0F3D2E]">No bookmarked questions found</div>
-          <p class="text-xs text-slate-500">Star questions during a CBT test or inside Detailed Solutions to build your revision deck.</p>
+          <p class="text-xs text-slate-500">Star questions during a test or inside Detailed Solutions to build your revision deck.</p>
         </div>
       `;
       return;

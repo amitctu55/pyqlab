@@ -15,13 +15,13 @@
             </span>
           </a>
           <p class="text-xs text-[#94A3B8] leading-relaxed max-w-xs">
-            High-trust bilingual PYQ practice, real CBT mock tests, and personal mentorship for India's top civil services &amp; NET exams.
+            High-trust bilingual PYQ practice, real mock tests, and personal mentorship for India's top civil services &amp; NET exams.
           </p>
         </div>
 
-        <!-- Col 2: Exam Archives -->
+        <!-- Col 2: Exam Categories -->
         <div>
-          <h4 class="text-sm font-bold text-white mb-3">Exam Archives</h4>
+          <h4 class="text-sm font-bold text-white mb-3">Exam Categories</h4>
           <ul class="space-y-2 text-xs text-[#94A3B8]">
             <li><a href="courses.php?exam=UPSC" class="hover:text-white smooth-200">UPSC CSE &amp; CSAT</a></li>
             <li><a href="courses.php?exam=UPPSC" class="hover:text-white smooth-200">UPPSC GS &amp; RO/ARO</a></li>
@@ -35,7 +35,6 @@
           <h4 class="text-sm font-bold text-white mb-3">Platform</h4>
           <ul class="space-y-2 text-xs text-[#94A3B8]">
             <li><a href="test-series.php" class="hover:text-white smooth-200">Live Test Series</a></li>
-            <li><a href="pyqs.php" class="hover:text-white smooth-200">Bilingual PYQ Bank</a></li>
             <li><a href="our-stories.php" class="hover:text-white smooth-200">Toppers &amp; Stories</a></li>
             <li><a href="techniques.php" class="hover:text-white smooth-200">Mentor Techniques &amp; FAQs</a></li>
           </ul>
@@ -129,7 +128,7 @@
 
         <div class="mt-4 pt-3 border-t border-[#E2E8F0] text-center text-xs text-[#475569]">
           <span id="authToggleLabel">New to PYQLAB?</span>
-          <button type="button" id="authToggleBtn" onclick="toggleRegister()" class="font-bold accent-text ml-1">Sign Up Free</button>
+          <button type="button" id="authToggleBtn" onclick="toggleRegister()" class="font-bold accent-text ml-1">Sign Up</button>
         </div>
       </div>
     </div>
@@ -201,7 +200,6 @@
           const data = await apiFetch('public/search', { query: 'q=' + encodeURIComponent(q) });
           const items = [
             ...(data.tests || []).map(t => `<a href="exam-simulator.php?test_id=${t.id}" class="block px-3.5 py-2.5 hover:bg-[#F8FAFC] border-b border-[#E2E8F0] text-xs"><strong class="text-[#0F172A]">${escapeHtml(t.title)}</strong><div class="text-[11px] accent-text font-semibold">${escapeHtml(t.exam_code)} • Test</div></a>`),
-            ...(data.questions || []).map(qn => `<a href="pyqs.php?q=${encodeURIComponent(q)}" class="block px-3.5 py-2.5 hover:bg-[#F8FAFC] border-b border-[#E2E8F0] text-xs"><div class="text-[#0F172A] truncate">${escapeHtml(qn.question_en)}</div><div class="text-[11px] text-[#475569]">${escapeHtml(qn.exam_code)} ${qn.exam_year} • PYQ</div></a>`),
           ];
           if (searchDropdown) {
             searchDropdown.innerHTML = items.length ? items.join('') : '<div class="px-3.5 py-3 text-xs text-[#94A3B8]">No matching PYQs or tests found.</div>';
@@ -270,7 +268,7 @@
       const lbl = document.getElementById('authToggleLabel');
       const btn = document.getElementById('authToggleBtn');
       if (lbl) lbl.textContent = isRegisterMode ? 'Already registered?' : 'New to PYQLAB?';
-      if (btn) btn.textContent = isRegisterMode ? 'Back to Login' : 'Sign Up Free';
+      if (btn) btn.textContent = isRegisterMode ? 'Back to Login' : 'Sign Up';
     }
 
     document.getElementById('loginForm')?.addEventListener('submit', async (e) => {

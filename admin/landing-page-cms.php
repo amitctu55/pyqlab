@@ -178,23 +178,31 @@ const VISIBILITY_SECTIONS = [
 
 let cmsState = { settings: {}, exams: [], faqs: [], dirty: false };
 
+function isCmsChecked(raw) {
+  if (raw === undefined || raw === null) return true;
+  return !['0', 'false', 'off', 'no', ''].includes(String(raw).trim().toLowerCase());
+}
+
 function renderVisibilityToggles() {
   document.getElementById('visibility-grid').innerHTML = VISIBILITY_SECTIONS.map(([key, label, desc]) => {
-    const checked = (cmsState.settings[key] ?? '1') !== '0';
+    const checked = isCmsChecked(cmsState.settings[key]);
     return `
       <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 hover:border-emerald-700/30">
         <div>
           <div class="font-extrabold text-navy">${escapeHtml(label)}</div>
           <div class="text-[11px] text-slate-500">${escapeHtml(desc)}</div>
         </div>
-        <input type="checkbox" data-cms-toggle="${key}" ${checked ? 'checked' : ''} onchange="markCmsDirty()"
+        <input type="checkbox" data-cms-toggle="${key}" ${checked ? 'checked' : ''} onchange="cmsState.settings['${key}'] = this.checked ? '1' : '0'; markCmsDirty()"
           class="cms-toggle h-5 w-5 rounded border-slate-300 text-navy focus:ring-navy" />
       </label>`;
   }).join('');
 }
 
 function toggleAllVisibility(enabled) {
-  document.querySelectorAll('.cms-toggle').forEach(cb => { cb.checked = enabled; });
+  document.querySelectorAll('.cms-toggle').forEach(cb => {
+    cb.checked = !!enabled;
+    cmsState.settings[cb.dataset.cmsToggle] = enabled ? '1' : '0';
+  });
   markCmsDirty();
 }
 
@@ -267,11 +275,14 @@ async function saveCmsSettings() {
   document.querySelectorAll('.cms-input').forEach(inp => {
     settings[inp.dataset.cmsKey] = inp.value;
   });
-  document.querySelectorAll('.cms-toggle').forEach(cb => {
-    settings[cb.dataset.cmsToggle] = cb.checked ? '1' : '0';
+  VISIBILITY_SECTIONS.forEach(([key]) => {
+    const cb = document.querySelector(`[data-cms-toggle="${key}"]`);
+    const enabled = cb ? cb.checked : isCmsChecked(cmsState.settings[key]);
+    settings[key] = enabled ? '1' : '0';
   });
   try {
     await adminFetch('cms/save', { method: 'POST', body: JSON.stringify({ settings }) });
+    cmsState.settings = { ...cmsState.settings, ...settings };
     cmsState.dirty = false;
     document.getElementById('cms-dirty-label').textContent = 'All CMS settings saved.';
     showToast('Landing Page CMS saved!');

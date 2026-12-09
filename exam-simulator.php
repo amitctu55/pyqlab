@@ -1,565 +1,719 @@
+<?php
+declare(strict_types=1);
+
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
+
+require_once __DIR__ . '/config/db.php';
+require_once __DIR__ . '/check_access.php';
+
+$userId = !empty($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0;
+
+// Inline AJAX auto-save progress endpoint (?ajax_save=1)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['ajax_save'] ?? '') === '1') {
+    header('Content-Type: application/json; charset=utf-8');
+    if ($userId <= 0) {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'error' => 'Session expired.']);
+        exit;
+    }
+    $body = json_decode((string) file_get_contents('php://input'), true) ?: $_POST;
+    $attId = (int) ($body['attempt_id'] ?? 0);
+    $remSec = max(0, (int) ($body['time_remaining_seconds'] ?? 0));
+    $answers = is_array($body['answers'] ?? null) ? $body['answers'] : [];
+
+    if ($attId <= 0) {
+        http_response_code(422);
+        echo json_encode(['success' => false, 'error' => 'Invalid attempt_id.']);
+        exit;
+    }
+
+    try {
+        $chk = $pdo->prepare('SELECT id, status FROM test_attempts WHERE id = ? AND user_id = ? LIMIT 1');
+        $chk->execute([$attId, $userId]);
+        $att = $chk->fetch();
+        if (!$att || $att['status'] !== 'in_progress') {
+            echo json_encode(['success' => false, 'error' => 'Attempt already closed.']);
+            exit;
+        }
+
+        $pdo->prepare('UPDATE test_attempts SET time_remaining_seconds = ?, last_tick_at = NOW() WHERE id = ?')
+            ->execute([$remSec, $attId]);
+
+        $selStmt = $pdo->prepare('SELECT id FROM student_answers WHERE attempt_id = ? AND question_id = ? LIMIT 1');
+        $insStmt = $pdo->prepare('INSERT INTO student_answers (attempt_id, question_id, selected_option, palette_state) VALUES (?, ?, ?, ?)');
+        $updStmt = $pdo->prepare('UPDATE student_answers SET selected_option = ?, palette_state = ? WHERE id = ?');
+
+        foreach ($answers as $qIdRaw => $optRaw) {
+            $qId = (int) $qIdRaw;
+            if ($qId <= 0) {
+                continue;
+            }
+            $opt = strtoupper(trim((string) $optRaw));
+            $optVal = in_array($opt, ['A', 'B', 'C', 'D'], true) ? $opt : null;
+            $palState = $optVal !== null ? 'answered' : 'not_answered';
+
+            $selStmt->execute([$attId, $qId]);
+            $existingId = $selStmt->fetchColumn();
+            if ($existingId) {
+                $updStmt->execute([$optVal, $palState, (int) $existingId]);
+            } else {
+                $insStmt->execute([$attId, $qId, $optVal, $palState]);
+            }
+        }
+
+        echo json_encode(['success' => true]);
+    } catch (Throwable $e) {
+        http_response_code(500);
+        echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+    }
+    exit;
+}
+
+if ($userId <= 0) {
+    $_SESSION['redirect_after_login'] = $_SERVER['REQUEST_URI'] ?? 'student.php';
+    header('Location: login.php');
+    exit;
+}
+
+$uStmt = $pdo->prepare(
+    'SELECT u.id, u.full_name, u.preferred_lang, COALESCE(r.slug, "student") AS role_slug
+     FROM users u
+     LEFT JOIN roles r ON r.id = u.role_id
+     WHERE u.id = ? LIMIT 1'
+);
+$uStmt->execute([$userId]);
+$authUser = $uStmt->fetch();
+if (!$authUser) {
+    header('Location: login.php');
+    exit;
+}
+$roleSlug = (string) ($authUser['role_slug'] ?? 'student');
+$isStaff = $roleSlug !== 'student';
+
+$paperId = !empty($_GET['paper_id']) ? (int) $_GET['paper_id'] : 0;
+$testId = $paperId > 0
+    ? (!empty($_GET['test_id']) ? (int) $_GET['test_id'] : 0)
+    : (!empty($_GET['test_id']) ? (int) $_GET['test_id'] : 1);
+
+// Fetch paper / test metadata
+$paper = null;
+$test = null;
+$examId = 0;
+$examCode = 'EXAM';
+$paperTitle = 'PYQLAB Exam Paper';
+$durationMinutes = 120;
+$defaultMarks = 2.00;
+$defaultNegMarks = 0.66;
+$isFreeTrial = false;
+
+if ($paperId > 0) {
+    $pStmt = $pdo->prepare(
+        'SELECT ep.*, e.code AS exam_code, e.name AS exam_name
+         FROM exam_papers ep
+         JOIN exams e ON e.id = ep.exam_id
+         WHERE ep.id = ? LIMIT 1'
+    );
+    $pStmt->execute([$paperId]);
+    $paper = $pStmt->fetch();
+    if (!$paper || (!$isStaff && $paper['status'] !== 'published')) {
+        $_SESSION['portal_error'] = 'Test paper not found or not published.';
+        header('Location: student.php');
+        exit;
+    }
+    $examId = (int) $paper['exam_id'];
+    $examCode = (string) $paper['exam_code'];
+    $paperTitle = (string) $paper['title'];
+    $durationMinutes = max(1, (int) $paper['duration_minutes']);
+    $defaultMarks = (float) $paper['marks_per_question'];
+    $defaultNegMarks = (float) $paper['negative_marks'];
+    $isFreeTrial = ($paper['access_type'] ?? '') === 'free';
+    $testId = (int) ($paper['test_id'] ?? 0);
+} else {
+    $statusClause = $isStaff ? '' : ' AND t.status = "published"';
+    $tStmt = $pdo->prepare(
+        "SELECT t.*, e.code AS exam_code, e.name AS exam_name
+         FROM tests t
+         JOIN exams e ON e.id = t.exam_id
+         WHERE t.id = ?{$statusClause} LIMIT 1"
+    );
+    $tStmt->execute([$testId]);
+    $test = $tStmt->fetch();
+    if (!$test) {
+        $_SESSION['portal_error'] = 'Test not found or not published.';
+        header('Location: student.php');
+        exit;
+    }
+    $examId = (int) $test['exam_id'];
+    $examCode = (string) $test['exam_code'];
+    $paperTitle = (string) $test['title'];
+    $durationMinutes = max(1, (int) $test['duration_minutes']);
+    $isFreeTrial = ($test['access_type'] ?? '') === 'free';
+}
+
+// 1. Access Control Guard via check_access.php
+if (!$isStaff && !$isFreeTrial) {
+    $access = canUserAccessPaper($pdo, $userId, $paperId, $testId, $roleSlug);
+    if (!$access['allowed']) {
+        // Find matching course for checkout redirect if available
+        $normExam = normalizeExamCode($examCode);
+        $cLookup = $pdo->prepare('SELECT id FROM courses WHERE REPLACE(UPPER(exam_category), "_", " ") = ? AND is_active = 1 ORDER BY id ASC LIMIT 1');
+        $cLookup->execute([$normExam]);
+        $matchedCourseId = (int) ($cLookup->fetchColumn() ?: 0);
+
+        $_SESSION['portal_error'] = $access['reason'];
+        if ($matchedCourseId > 0) {
+            header('Location: checkout.php?type=course&id=' . $matchedCourseId);
+        } else {
+            header('Location: checkout.php');
+        }
+        exit;
+    }
+}
+
+// Ensure a linked `tests` row exists so `test_attempts` & `results.php` always work cleanly
+if ($paperId > 0 && $testId <= 0) {
+    $slug = 'paper-' . $paperId . '-' . preg_replace('/[^a-z0-9]+/i', '-', strtolower($paperTitle));
+    $slug = trim((string) $slug, '-');
+    $negRatio = $defaultMarks > 0 ? round($defaultNegMarks / $defaultMarks, 3) : 0.333;
+    $totalMarks = (float) ($paper['total_questions'] ?? 0) * $defaultMarks;
+
+    $insTest = $pdo->prepare(
+        'INSERT INTO tests (title, slug, test_type, exam_id, exam_year, duration_minutes, total_marks, negative_marking_ratio, access_type, status, created_by)
+         VALUES (?, ?, "year_wise", ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    $insTest->execute([
+        $paperTitle,
+        substr($slug, 0, 150) . '-' . bin2hex(random_bytes(2)),
+        $examId,
+        (int) $paper['exam_year'],
+        $durationMinutes,
+        $totalMarks,
+        $negRatio,
+        $isFreeTrial ? 'free' : 'paid',
+        $paper['status'] === 'published' ? 'published' : 'draft',
+        $userId,
+    ]);
+    $testId = (int) $pdo->lastInsertId();
+    $pdo->prepare('UPDATE exam_papers SET test_id = ? WHERE id = ?')->execute([$testId, $paperId]);
+}
+
+if ($paperId > 0 && $testId > 0) {
+    $pdo->prepare(
+        'INSERT IGNORE INTO test_questions (test_id, question_id, sort_order)
+         SELECT ?, q.id, COALESCE(q.question_order, q.id)
+         FROM questions q
+         WHERE q.paper_id = ?
+         ORDER BY q.question_order ASC, q.id ASC'
+    )->execute([$testId, $paperId]);
+}
+
+// Fetch all questions ordered by question_number / question_order ASC
+if ($paperId > 0) {
+    $qStmt = $pdo->prepare(
+        'SELECT q.id, q.question_order, q.exam_year, q.question_type, q.question_en, q.question_hi,
+                q.options_en, q.options_hi, q.marks, q.negative_marks,
+                COALESCE(s.name, "General") AS subject_name
+         FROM questions q
+         LEFT JOIN subjects s ON s.id = q.subject_id
+         WHERE q.paper_id = ?
+         ORDER BY COALESCE(q.question_order, q.id) ASC, q.id ASC'
+    );
+    $qStmt->execute([$paperId]);
+} else {
+    $qStmt = $pdo->prepare(
+        'SELECT q.id, tq.sort_order AS question_order, q.exam_year, q.question_type, q.question_en, q.question_hi,
+                q.options_en, q.options_hi, q.marks, q.negative_marks,
+                COALESCE(s.name, "General") AS subject_name
+         FROM test_questions tq
+         JOIN questions q ON q.id = tq.question_id
+         LEFT JOIN subjects s ON s.id = q.subject_id
+         WHERE tq.test_id = ?
+         ORDER BY tq.sort_order ASC, q.id ASC'
+    );
+    $qStmt->execute([$testId]);
+}
+$questions = $qStmt->fetchAll();
+
+if (empty($questions)) {
+    $_SESSION['portal_error'] = 'No questions found in this test paper yet.';
+    header('Location: student.php');
+    exit;
+}
+
+// Fetch or create in-progress attempt
+$aStmt = $pdo->prepare(
+    'SELECT *, TIMESTAMPDIFF(SECOND, last_tick_at, NOW()) AS elapsed_since_tick
+     FROM test_attempts
+     WHERE test_id = ? AND user_id = ? AND status = "in_progress"
+     ORDER BY id DESC LIMIT 1'
+);
+$aStmt->execute([$testId, $userId]);
+$attempt = $aStmt->fetch();
+
+if (!$attempt) {
+    $durationSec = $durationMinutes * 60;
+    $insAtt = $pdo->prepare(
+        'INSERT INTO test_attempts (test_id, paper_id, user_id, status, language, time_remaining_seconds, timer_status, last_tick_at)
+         VALUES (?, ?, ?, "in_progress", ?, ?, "running", NOW())'
+    );
+    $insAtt->execute([
+        $testId,
+        $paperId > 0 ? $paperId : null,
+        $userId,
+        ($authUser['preferred_lang'] ?? 'en') === 'hi' ? 'hi' : 'en',
+        $durationSec,
+    ]);
+    $attemptId = (int) $pdo->lastInsertId();
+    $remainingSeconds = $durationSec;
+} else {
+    $attemptId = (int) $attempt['id'];
+    $elapsed = ($attempt['last_tick_at'] !== null && $attempt['elapsed_since_tick'] !== null)
+        ? max(0, (int) $attempt['elapsed_since_tick'])
+        : 0;
+    $remainingSeconds = max(60, (int) $attempt['time_remaining_seconds'] - $elapsed);
+    $pdo->prepare('UPDATE test_attempts SET time_remaining_seconds = ?, last_tick_at = NOW() WHERE id = ?')
+        ->execute([$remainingSeconds, $attemptId]);
+}
+
+// Load saved answers for this attempt
+$savedAnswers = [];
+$saStmt = $pdo->prepare('SELECT question_id, selected_option FROM student_answers WHERE attempt_id = ?');
+$saStmt->execute([$attemptId]);
+foreach ($saStmt->fetchAll() as $sa) {
+    if (!empty($sa['selected_option'])) {
+        $savedAnswers[(int) $sa['question_id']] = strtoupper((string) $sa['selected_option']);
+    }
+}
+
+// Load bookmarked question IDs
+$bookmarkedIds = [];
+try {
+    $bmStmt = $pdo->prepare('SELECT question_id FROM student_bookmarks WHERE user_id = ?');
+    $bmStmt->execute([$userId]);
+    foreach ($bmStmt->fetchAll(PDO::FETCH_COLUMN) as $bQid) {
+        $bookmarkedIds[(int) $bQid] = true;
+    }
+} catch (Throwable) {}
+
+if (empty($_SESSION['exam_csrf'])) {
+    $_SESSION['exam_csrf'] = bin2hex(random_bytes(16));
+}
+$examCsrf = $_SESSION['exam_csrf'];
+$totalQuestions = count($questions);
+$initialAnswered = count($savedAnswers);
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CBT Exam Simulator — PYQLAB</title>
+  <title><?= htmlspecialchars($paperTitle, ENT_QUOTES, 'UTF-8') ?> — PYQLAB</title>
   <link rel="icon" type="image/png" href="assets/images/favicon.png">
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="assets/css/theme.css">
-  <script>
-    tailwind.config = { theme: { extend: { colors: { navy: '#064E3B', parchment: '#F0FDF4', saffron: '#F97316' } } } }
-  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
+    .question-card { scroll-margin-top: 5.5rem; }
+  </style>
 </head>
-<body class="bg-lab-grid text-navy font-sans antialiased select-none">
-<div class="page-watermark" aria-hidden="true"><img src="assets/images/pyqlab-logo.png" alt=""></div>
+<body class="bg-slate-50 text-slate-900 antialiased min-h-screen flex flex-col">
 
-<!-- Top CBT Header -->
-<header class="bg-navy text-white h-14 px-4 sm:px-6 flex items-center justify-between shadow sticky top-0 z-30">
-  <div class="flex items-center gap-3 min-w-0">
-    <span class="px-2 py-0.5 rounded bg-saffron text-white text-xs font-bold shrink-0" id="cbtExamBadge">EXAM</span>
-    <h1 class="font-semibold text-sm sm:text-base truncate" id="cbtTestTitle">Loading Test...</h1>
-  </div>
-
-  <div class="flex items-center gap-3 shrink-0">
-    <!-- Bilingual Switcher -->
-    <div class="flex items-center bg-slate-800 rounded-lg p-0.5 border border-slate-700 text-xs">
-      <button onclick="setLang('en')" id="btnLangEn" class="px-2.5 py-1 rounded-md font-semibold bg-saffron text-white">EN</button>
-      <button onclick="setLang('hi')" id="btnLangHi" class="px-2.5 py-1 rounded-md font-semibold text-slate-300">हिंदी</button>
-    </div>
-
-    <!-- Live Countdown Timer + Pause Test Button -->
-    <div class="flex items-center gap-2">
-      <div class="bg-slate-900 border border-slate-700 px-3 py-1 rounded-lg font-mono text-sm font-bold text-amber-400" id="cbtTimer">
-        00:00
+  <!-- Sticky Top Exam Header (Always Visible While Scrolling) -->
+  <header class="bg-[#0F3D2E] text-white sticky top-0 z-40 shadow-md border-b border-emerald-900">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <!-- Left: Save & Exit + Exam Badge + Title -->
+      <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        <a href="student.php" onclick="saveProgressNow()"
+           class="shrink-0 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold transition">
+          &larr; Save &amp; Exit
+        </a>
+        <span class="hidden sm:inline-block shrink-0 px-2 py-0.5 rounded bg-[#F97316] text-white text-[11px] font-extrabold uppercase">
+          <?= htmlspecialchars($examCode, ENT_QUOTES, 'UTF-8') ?>
+        </span>
+        <h1 class="font-bold text-xs sm:text-sm truncate max-w-[160px] sm:max-w-xs lg:max-w-md" title="<?= htmlspecialchars($paperTitle, ENT_QUOTES, 'UTF-8') ?>">
+          <?= htmlspecialchars($paperTitle, ENT_QUOTES, 'UTF-8') ?>
+        </h1>
       </div>
-      <button type="button" id="pauseBtn" onclick="pauseTest()" class="hidden px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold transition">
-        Pause Test
-      </button>
-    </div>
-  </div>
-</header>
 
-<!-- Main CBT Split Layout -->
-<div class="max-w-7xl mx-auto p-4 grid lg:grid-cols-12 gap-5 min-h-[calc(100vh-3.5rem)]">
-  <!-- Left: Question Display Area -->
-  <div id="questionPanel" class="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between p-5 sm:p-7 transition-all">
-    <div>
-      <!-- Question Meta Bar -->
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-200 text-xs">
-        <div class="flex items-center gap-2">
-          <span class="font-bold text-navy text-sm" id="qNumberLabel">Question 1</span>
-          <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold" id="qMetaTag">History • 2022</span>
-          <span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold uppercase" id="qTypeTag">MCQ</span>
+      <!-- Center: Live Countdown Timer + Progress Pill -->
+      <div class="flex items-center gap-2 shrink-0">
+        <div id="liveTimer" class="bg-slate-950/70 border border-emerald-700/60 px-3 py-1.5 rounded-xl font-mono text-xs sm:text-sm font-extrabold text-amber-300">
+          --:--
         </div>
-        <div class="flex items-center gap-3">
-          <span class="text-emerald-700 font-semibold" id="qMarksLabel">+2.0 / -0.66</span>
-          <button onclick="openReportModal()" class="text-red-600 hover:underline font-semibold flex items-center gap-1">
-            Report Question
-          </button>
+        <div class="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 text-xs font-bold">
+          <span>Answered:</span>
+          <span id="hdrAnsweredCount" class="text-emerald-300 font-extrabold"><?= $initialAnswered ?></span>
+          <span>/ <?= $totalQuestions ?></span>
         </div>
       </div>
 
-      <!-- Question Body -->
-      <div class="py-5">
-        <div id="qText" class="text-base sm:text-[17px] leading-relaxed text-slate-900 font-medium whitespace-pre-line mb-6"></div>
-        <div id="qOptions" class="space-y-3"></div>
+      <!-- Right: Bilingual Language Switcher -->
+      <div class="flex items-center bg-slate-900/60 rounded-xl p-0.5 border border-emerald-800 text-[11px] font-bold shrink-0">
+        <button type="button" onclick="setPaperLang('en')" id="langBtnEn" class="px-2.5 py-1 rounded-lg bg-[#F97316] text-white transition">English</button>
+        <button type="button" onclick="setPaperLang('hi')" id="langBtnHi" class="px-2.5 py-1 rounded-lg text-emerald-100 hover:text-white transition">हिंदी</button>
+        <button type="button" onclick="setPaperLang('both')" id="langBtnBoth" class="hidden sm:inline-block px-2.5 py-1 rounded-lg text-emerald-100 hover:text-white transition">Both</button>
       </div>
     </div>
+  </header>
 
-    <!-- Bottom Action Bar -->
-    <div class="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex flex-wrap gap-2">
-        <button onclick="clearResponse()" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50">
-          Clear Response
-        </button>
-        <button onclick="markForReviewAndNext()" class="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-semibold">
-          Mark for Review &amp; Next
-        </button>
-      </div>
-      <div class="flex gap-2">
-        <button onclick="prevQuestion()" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50">
-          &larr; Prev
-        </button>
-        <button onclick="saveAndNext()" class="px-5 py-2 rounded-lg bg-navy hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold">
-          Save &amp; Next &rarr;
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Right: Color-Coded Question Palette OR Sequential Progress Summary -->
-  <aside class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between">
-    <div id="paletteFullBox">
-      <h3 class="font-bold text-navy text-sm mb-3">Question Palette</h3>
-
-      <!-- Legend -->
-      <div class="grid grid-cols-2 gap-2 text-[11px] text-slate-600 mb-4 pb-4 border-b border-slate-200">
-        <div class="flex items-center gap-1.5"><span class="w-4 h-4 rounded bg-slate-200 border border-slate-300 inline-block"></span> Not Visited</div>
-        <div class="flex items-center gap-1.5"><span class="w-4 h-4 rounded bg-red-500 inline-block"></span> Not Answered</div>
-        <div class="flex items-center gap-1.5"><span class="w-4 h-4 rounded bg-emerald-500 inline-block"></span> Answered</div>
-        <div class="flex items-center gap-1.5"><span class="w-4 h-4 rounded bg-purple-600 inline-block"></span> Marked Review</div>
-        <div class="col-span-2 flex items-center gap-1.5">
-          <span class="w-4 h-4 rounded bg-purple-600 relative inline-block"><span class="w-2 h-2 bg-emerald-400 rounded-full absolute -top-0.5 -right-0.5"></span></span>
-          Answered &amp; Marked for Review
-        </div>
-      </div>
-
-      <!-- Palette Buttons -->
-      <div id="paletteGrid" class="grid grid-cols-5 sm:grid-cols-6 gap-2"></div>
-    </div>
-
-    <div id="sequentialSummaryBox" class="hidden space-y-4">
-      <div>
-        <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-extrabold uppercase">Sequential Mode</span>
-        <h3 class="font-bold text-navy text-sm mt-2">Progress Summary</h3>
-        <p class="text-xs text-slate-500 mt-0.5">Question Palette jumping is disabled by the admin for this test.</p>
-      </div>
-      <div class="grid grid-cols-2 gap-3 text-xs">
-        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
-          <div class="text-slate-500 font-semibold">Current</div>
-          <div id="seqCurrentLabel" class="text-lg font-black text-navy mt-0.5">1 / 0</div>
-        </div>
-        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-          <div class="text-emerald-700 font-semibold">Answered</div>
-          <div id="seqAnsweredLabel" class="text-lg font-black text-emerald-800 mt-0.5">0</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="pt-5 border-t border-slate-200 mt-6">
-      <button onclick="submitTest(false)" class="w-full py-3 rounded-xl bg-saffron hover:bg-amber-600 text-white font-bold text-sm shadow transition">
-        Submit Test &amp; View AIR
-      </button>
-    </div>
-  </aside>
-</div>
-
-<!-- Test Paused Overlay -->
-<div id="pauseOverlay" class="hidden fixed inset-0 z-40 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
-  <div class="bg-white rounded-3xl max-w-md w-full p-7 text-center shadow-2xl border border-slate-200 space-y-4">
-    <div class="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 font-black text-2xl flex items-center justify-center mx-auto">⏸</div>
-    <div>
-      <h2 class="text-xl font-extrabold text-navy">Test Paused</h2>
-      <p class="text-xs text-slate-500 mt-1">Questions are hidden while your timer is frozen in the database.</p>
-    </div>
-    <div class="grid grid-cols-2 gap-3 text-xs bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
-      <div>
-        <div class="text-slate-500 font-semibold">Remaining Time</div>
-        <div id="pauseRemainingLabel" class="text-lg font-black text-navy font-mono mt-0.5">00:00</div>
-      </div>
-      <div>
-        <div class="text-slate-500 font-semibold">Pauses Used</div>
-        <div id="pauseCountLabel" class="text-lg font-black text-saffron mt-0.5">0</div>
-      </div>
-    </div>
-    <button type="button" id="resumeBtn" onclick="resumeTest()" class="w-full py-3 rounded-xl bg-saffron hover:bg-orange-600 text-white font-extrabold text-sm shadow transition">
-      Resume Test &rarr;
+  <!-- Mobile Collapsible Navigator Bar -->
+  <div class="lg:hidden bg-white border-b border-slate-200 px-4 py-2.5 sticky top-16 z-30 flex items-center justify-between">
+    <span class="text-xs font-bold text-slate-700">
+      Progress: <span id="mobAnsweredCount" class="text-[#0F3D2E] font-extrabold"><?= $initialAnswered ?></span> / <?= $totalQuestions ?> Answered
+    </span>
+    <button type="button" onclick="document.getElementById('navigatorDrawer').classList.toggle('hidden')"
+            class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-[#0F3D2E]">
+      Question Navigator ▾
     </button>
   </div>
-</div>
 
-<!-- Report Question Modal -->
-<div id="reportModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-  <div class="bg-white rounded-2xl max-w-md w-full p-6">
-    <div class="flex justify-between items-center mb-3">
-      <h3 class="font-bold text-navy">Report Question Issue</h3>
-      <button onclick="document.getElementById('reportModal').classList.add('hidden')" class="text-slate-400 text-xl">&times;</button>
-    </div>
-    <form id="reportForm" class="space-y-3 text-sm">
-      <select id="repReason" class="w-full border rounded-lg p-2">
-        <option value="wrong_answer_key">Wrong Answer Key</option>
-        <option value="translation_error">Hindi Translation Error</option>
-        <option value="typo_formatting">Typo / Formatting Issue</option>
-        <option value="out_of_syllabus">Out of Syllabus</option>
-      </select>
-      <textarea id="repDetails" rows="3" class="w-full border rounded-lg p-2.5" placeholder="Describe the issue for our SME team..."></textarea>
-      <button type="submit" class="w-full py-2.5 rounded-lg bg-red-600 text-white font-semibold">Submit Report</button>
-    </form>
-  </div>
-</div>
+  <!-- Main Two-Column Scrollable Paper + Floating Navigator -->
+  <div class="max-w-7xl w-full mx-auto px-3 sm:px-6 py-6 grid lg:grid-cols-12 gap-6 items-start flex-1">
 
-<script src="assets/js/api.js"></script>
-<script>
-  if (!Auth.getToken()) window.location.href = 'login.php';
-  const params = new URLSearchParams(window.location.search);
-  const paperId = Number(params.get('paper_id') || 0);
-  let testId = paperId > 0 ? Number(params.get('test_id') || 0) : Number(params.get('test_id') || 1);
-
-  let testMeta = null;
-  let attemptId = null;
-  let questions = [];
-  let currentIdx = 0;
-  let lang = 'en';
-  let secondsRemaining = 900;
-  let timerInterval = null;
-  let heartbeatInterval = null;
-  let isPaused = false;
-  let pauseCount = 0;
-  let questionStartTs = Date.now();
-
-  function renderEmptyState(message = 'No questions available for this test') {
-    document.getElementById('qNumberLabel').textContent = '0 Questions';
-    document.getElementById('qMetaTag').textContent = testMeta?.exam_code || 'PYQLAB';
-    document.getElementById('qTypeTag').textContent = 'EMPTY';
-    document.getElementById('qMarksLabel').textContent = '--';
-    document.getElementById('qText').innerHTML = `
-      <div class="p-8 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-3">
-        <div class="text-lg font-extrabold text-navy">${escapeHtml(message)}</div>
-        <p class="text-sm text-slate-600">This test or paper does not have any published questions attached yet.</p>
-        <div class="pt-2 flex justify-center gap-3">
-          <a href="student.php" class="px-4 py-2 rounded-lg bg-navy text-white text-xs font-bold hover:bg-slate-800">Back to Dashboard</a>
-          <a href="index.php#courses" class="px-4 py-2 rounded-lg border border-slate-300 text-navy text-xs font-bold hover:bg-slate-100">Browse Courses</a>
-        </div>
+    <!-- Left: Continuous Scrollable Question Paper Form -->
+    <main class="lg:col-span-9 space-y-5">
+      <div id="draftNotice" class="hidden bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl px-4 py-2.5 text-xs font-semibold flex items-center justify-between">
+        <span>Draft progress auto-saved.</span>
+        <span id="draftTime" class="text-[11px] text-emerald-600"></span>
       </div>
-    `;
-    document.getElementById('qOptions').innerHTML = '';
-    document.getElementById('paletteGrid').innerHTML = '';
-  }
 
-  async function initCbt() {
-    try {
-      const res = await apiFetch('cbt/start', {
-        method: 'POST',
-        body: { test_id: testId, paper_id: paperId }
-      });
-      testMeta = res.test || {};
-      if (testMeta.id) testId = Number(testMeta.id);
-      attemptId = res.attempt?.id || null;
-      lang = res.attempt?.language || 'en';
-      secondsRemaining = Number(res.attempt?.time_remaining_seconds || (Number(testMeta.duration_minutes || 60) * 60));
-      questions = Array.isArray(res.questions) ? res.questions : [];
+      <form id="examForm" method="POST" action="submit_exam.php" class="space-y-5">
+        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($examCsrf, ENT_QUOTES, 'UTF-8') ?>">
+        <input type="hidden" name="attempt_id" value="<?= $attemptId ?>">
+        <input type="hidden" name="paper_id" value="<?= $paperId ?>">
+        <input type="hidden" name="test_id" value="<?= $testId ?>">
+        <input type="hidden" name="auto_submitted" id="autoSubmittedInput" value="0">
+        <input type="hidden" name="time_remaining_seconds" id="timeRemainingInput" value="<?= $remainingSeconds ?>">
 
-      document.getElementById('cbtExamBadge').textContent = testMeta.exam_code || 'PYQ';
-      document.getElementById('cbtTestTitle').textContent = testMeta.title || 'Mock Test';
+        <?php foreach ($questions as $idx => $q):
+          $qNum = $idx + 1;
+          $qId = (int) $q['id'];
+          $qMarks = (float) ($q['marks'] ?? $defaultMarks);
+          $qNeg = (float) ($q['negative_marks'] ?? $defaultNegMarks);
+          $optsEn = json_decode((string) ($q['options_en'] ?? '{}'), true) ?: [];
+          $optsHi = json_decode((string) ($q['options_hi'] ?? '{}'), true) ?: [];
+          $savedOpt = $savedAnswers[$qId] ?? '';
+          $isBookmarked = !empty($bookmarkedIds[$qId]);
+        ?>
+          <article id="q-card-<?= $qNum ?>" data-qnum="<?= $qNum ?>" data-qid="<?= $qId ?>"
+                   class="question-card bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-6 space-y-4">
+            <!-- Question Meta Bar -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="px-2.5 py-1 rounded-lg bg-[#0F3D2E] text-white text-xs font-extrabold">Q<?= $qNum ?></span>
+                <span class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">
+                  <?= htmlspecialchars((string) $q['subject_name'], ENT_QUOTES, 'UTF-8') ?> • <?= (int) $q['exam_year'] ?>
+                </span>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                  +<?= number_format($qMarks, 2) ?> / -<?= number_format($qNeg, 2) ?>
+                </span>
+              </div>
+              <div class="flex items-center gap-3">
+                <button type="button" onclick="clearQuestion(<?= $qId ?>, <?= $qNum ?>)"
+                        class="text-xs font-semibold text-slate-500 hover:text-red-600 underline transition">
+                  Clear Selection
+                </button>
+                <button type="button" onclick="toggleBookmark(<?= $qId ?>, this)"
+                        title="Bookmark Question"
+                        class="px-2.5 py-1 rounded-lg border text-xs font-bold transition <?= $isBookmarked ? 'bg-amber-50 border-amber-300 text-amber-700' : 'bg-slate-50 border-slate-200 text-slate-500 hover:text-amber-600' ?>">
+                  <?= $isBookmarked ? '★ Saved' : '☆ Save' ?>
+                </button>
+              </div>
+            </div>
 
-      // Configure Question Palette visibility
-      const paletteDisabled = Number(testMeta.disable_question_palette || 0) === 1;
-      document.getElementById('paletteFullBox').classList.toggle('hidden', paletteDisabled);
-      document.getElementById('sequentialSummaryBox').classList.toggle('hidden', !paletteDisabled);
+            <!-- Bilingual Question Stem -->
+            <div class="space-y-2">
+              <div class="q-en text-sm sm:text-[15.5px] leading-relaxed font-semibold text-slate-900 whitespace-pre-line">
+                <?= htmlspecialchars((string) $q['question_en'], ENT_QUOTES, 'UTF-8') ?>
+              </div>
+              <div class="q-hi hidden text-sm sm:text-[15.5px] leading-relaxed font-semibold text-slate-800 whitespace-pre-line bg-amber-50/40 rounded-xl p-3 border border-amber-100">
+                <?= !empty($q['question_hi'])
+                    ? htmlspecialchars((string) $q['question_hi'], ENT_QUOTES, 'UTF-8')
+                    : '<span class="text-xs text-slate-400 italic">Hindi translation not available for this question.</span>' ?>
+              </div>
+            </div>
 
-      // Configure Pause button visibility
-      const allowPause = Number(testMeta.allow_test_pause ?? 1) === 1;
-      document.getElementById('pauseBtn').classList.toggle('hidden', !allowPause);
-      pauseCount = Number(res.attempt?.pause_count || 0);
+            <!-- Clickable Option Cards (A, B, C, D) -->
+            <div class="space-y-2.5 pt-1">
+              <?php foreach (['A', 'B', 'C', 'D'] as $optKey):
+                $enOpt = (string) ($optsEn[$optKey] ?? '');
+                $hiOpt = (string) ($optsHi[$optKey] ?? '');
+                $isChecked = ($savedOpt === $optKey);
+              ?>
+                <label class="option-label flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition <?= $isChecked ? 'border-[#0F3D2E] bg-emerald-50/70' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50' ?>">
+                  <input type="radio"
+                         name="answers[<?= $qId ?>]"
+                         value="<?= $optKey ?>"
+                         <?= $isChecked ? 'checked' : '' ?>
+                         onchange="onOptionChange(<?= $qId ?>, <?= $qNum ?>)"
+                         class="mt-0.5 h-4 w-4 text-[#0F3D2E] focus:ring-[#0F3D2E] shrink-0">
+                  <div class="text-xs sm:text-sm leading-snug flex-1">
+                    <span class="font-extrabold text-[#0F3D2E] mr-1.5"><?= $optKey ?>.</span>
+                    <span class="q-en text-slate-800 font-medium"><?= htmlspecialchars($enOpt, ENT_QUOTES, 'UTF-8') ?></span>
+                    <?php if ($hiOpt !== ''): ?>
+                      <span class="q-hi hidden block mt-1 text-slate-700 font-medium"><?= htmlspecialchars($hiOpt, ENT_QUOTES, 'UTF-8') ?></span>
+                    <?php endif; ?>
+                  </div>
+                </label>
+              <?php endforeach; ?>
+            </div>
+          </article>
+        <?php endforeach; ?>
 
-      setLang(lang, false);
+        <!-- End of Paper Summary & Final Submit Box (Strictly After Last Question) -->
+        <section class="bg-white rounded-3xl border-2 border-[#0F3D2E] shadow-md p-6 sm:p-8 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+            <div>
+              <div class="text-[11px] font-extrabold uppercase tracking-wider text-[#F97316]">End of Question Paper</div>
+              <h2 class="text-xl font-extrabold text-[#0F3D2E] mt-0.5">Ready to Submit Your Complete Paper?</h2>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 text-xs font-bold">
+              <span class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">Total Questions: <?= $totalQuestions ?></span>
+              <span class="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800">Attempted: <span id="sumAttempted"><?= $initialAnswered ?></span></span>
+              <span class="px-3 py-1.5 rounded-xl bg-amber-100 text-amber-800">Unattempted: <span id="sumUnattempted"><?= $totalQuestions - $initialAnswered ?></span></span>
+            </div>
+          </div>
 
-      if (!questions || questions.length === 0) {
-        renderEmptyState('No questions available for this test');
+          <label class="flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer">
+            <input type="checkbox" id="confirmSubmitCheck" class="h-4 w-4 rounded text-[#0F3D2E] focus:ring-[#0F3D2E]" required>
+            <span>I have reviewed my answers and confirm I want to submit the complete paper for evaluation.</span>
+          </label>
+
+          <button type="submit" id="finalSubmitBtn"
+                  class="w-full py-4 rounded-2xl bg-[#F97316] hover:bg-orange-600 text-white font-extrabold text-sm sm:text-base shadow-md transition">
+            Submit Complete Paper &amp; View Result Analysis &rarr;
+          </button>
+        </section>
+      </form>
+    </main>
+
+    <!-- Right: Compact Floating Question Navigator -->
+    <aside id="navigatorDrawer" class="hidden lg:block lg:col-span-3 lg:sticky lg:top-20 bg-white rounded-2xl border border-slate-200 shadow-xs p-4 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="text-xs font-extrabold uppercase tracking-wider text-[#0F3D2E]">Question Navigator</h3>
+        <span class="text-[11px] font-bold text-slate-500"><span id="navAnsweredCount"><?= $initialAnswered ?></span>/<?= $totalQuestions ?></span>
+      </div>
+
+      <div class="flex items-center gap-3 text-[11px] text-slate-600 font-semibold">
+        <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-emerald-500 inline-block"></span> Answered</span>
+        <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-slate-200 border border-slate-300 inline-block"></span> Pending</span>
+      </div>
+
+      <div id="paletteGrid" class="grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-5 gap-1.5 max-h-[60vh] overflow-y-auto pr-1">
+        <?php foreach ($questions as $idx => $q):
+          $qNum = $idx + 1;
+          $qId = (int) $q['id'];
+          $isAns = !empty($savedAnswers[$qId]);
+        ?>
+          <button type="button"
+                  id="nav-pill-<?= $qNum ?>"
+                  onclick="jumpToQuestion(<?= $qNum ?>)"
+                  class="h-8 rounded-lg text-xs font-extrabold border transition <?= $isAns ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200' ?>">
+            <?= $qNum ?>
+          </button>
+        <?php endforeach; ?>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    const attemptId = <?= $attemptId ?>;
+    const paperId = <?= $paperId ?>;
+    const totalQuestions = <?= $totalQuestions ?>;
+    const draftKey = `pyqlab_draft_${attemptId}`;
+    let remainingSeconds = <?= $remainingSeconds ?>;
+    let isSubmitting = false;
+
+    // 1. Live Countdown Timer + Auto-Submit at 00:00
+    function formatTimer(sec) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function tickTimer() {
+      const el = document.getElementById('liveTimer');
+      if (el) el.textContent = formatTimer(remainingSeconds);
+      const hid = document.getElementById('timeRemainingInput');
+      if (hid) hid.value = String(remainingSeconds);
+
+      if (remainingSeconds <= 0 && !isSubmitting) {
+        isSubmitting = true;
+        document.getElementById('autoSubmittedInput').value = '1';
+        const chk = document.getElementById('confirmSubmitCheck');
+        if (chk) chk.required = false;
+        localStorage.removeItem(draftKey);
+        document.getElementById('examForm').submit();
         return;
       }
-
-      if (secondsRemaining <= 0) {
-        await submitTest(true);
-        return;
-      }
-
-      if (questions[0]?.palette_state === 'not_visited') {
-        questions[0].palette_state = 'not_answered';
-      }
-      renderQuestion();
-
-      if (res.attempt?.timer_status === 'paused') {
-        showPauseOverlay(true);
-      } else {
-        startTimer();
-      }
-    } catch (err) {
-      renderEmptyState(err.message || 'No questions available for this test');
-      showToast(err.message, 'error');
+      remainingSeconds = Math.max(0, remainingSeconds - 1);
     }
-  }
+    tickTimer();
+    setInterval(tickTimer, 1000);
 
-  async function timerAction(action) {
-    if (!attemptId) return null;
-    const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
-    const token = Auth.getToken();
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    const res = await fetch(`api/attempt_timer.php?action=${encodeURIComponent(action)}`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ attempt_id: attemptId })
-    });
-    const raw = await res.text();
-    const data = JSON.parse(raw);
-    if (!res.ok || !data.success) throw new Error(data.error || 'Timer sync failed');
-    secondsRemaining = Number(data.remaining_seconds ?? secondsRemaining);
-    pauseCount = Number(data.pause_count ?? pauseCount);
-    updateTimerDisplay();
-    if (data.auto_submit) {
-      clearTimers();
-      submitTest(true);
-    }
-    return data;
-  }
+    // 2. Bilingual Switcher (English | हिंदी | Both) without losing selections
+    function setPaperLang(mode) {
+      const showEn = mode === 'en' || mode === 'both';
+      const showHi = mode === 'hi' || mode === 'both';
+      document.querySelectorAll('.q-en').forEach(el => el.classList.toggle('hidden', !showEn));
+      document.querySelectorAll('.q-hi').forEach(el => el.classList.toggle('hidden', !showHi));
 
-  function clearTimers() {
-    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
-    if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
-  }
-
-  function startTimer() {
-    clearTimers();
-    isPaused = false;
-    updateTimerDisplay();
-    timerInterval = setInterval(() => {
-      if (isPaused) return;
-      secondsRemaining--;
-      updateTimerDisplay();
-      if (secondsRemaining <= 0) {
-        clearTimers();
-        submitTest(true);
-      }
-    }, 1000);
-    heartbeatInterval = setInterval(() => {
-      if (!isPaused && attemptId) timerAction('sync').catch(() => {});
-    }, 20000);
-  }
-
-  function showPauseOverlay(paused) {
-    isPaused = paused;
-    document.getElementById('questionPanel').classList.toggle('blur-md', paused);
-    document.getElementById('questionPanel').classList.toggle('pointer-events-none', paused);
-    document.getElementById('pauseOverlay').classList.toggle('hidden', !paused);
-    if (paused) {
-      clearTimers();
-      document.getElementById('pauseRemainingLabel').textContent = document.getElementById('cbtTimer').textContent;
-      const maxP = Number(testMeta?.max_pauses || 0);
-      document.getElementById('pauseCountLabel').textContent = maxP > 0 ? `${pauseCount} / ${maxP}` : String(pauseCount);
-    }
-  }
-
-  async function pauseTest() {
-    try {
-      await timerAction('pause');
-      showPauseOverlay(true);
-    } catch (err) {
-      showToast(err.message || 'Cannot pause test', 'error');
-    }
-  }
-
-  async function resumeTest() {
-    const btn = document.getElementById('resumeBtn');
-    btn.disabled = true;
-    try {
-      await timerAction('resume');
-      showPauseOverlay(false);
-      startTimer();
-    } catch (err) {
-      showToast(err.message || 'Cannot resume test', 'error');
-    } finally {
-      btn.disabled = false;
-    }
-  }
-
-  window.addEventListener('beforeunload', () => {
-    if (!isPaused && attemptId && navigator.sendBeacon) {
-      navigator.sendBeacon('api/attempt_timer.php?action=sync', new Blob([JSON.stringify({ attempt_id: attemptId })], { type: 'application/json' }));
-    }
-  });
-
-  function updateTimerDisplay() {
-    const mins = Math.floor(Math.max(0, secondsRemaining) / 60);
-    const secs = Math.max(0, secondsRemaining) % 60;
-    document.getElementById('cbtTimer').textContent =
-      `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  }
-
-  function setLang(newLang, sync = true) {
-    lang = newLang;
-    document.getElementById('btnLangEn').className = lang === 'en' ? 'px-2.5 py-1 rounded-md font-semibold bg-saffron text-white' : 'px-2.5 py-1 rounded-md font-semibold text-slate-300';
-    document.getElementById('btnLangHi').className = lang === 'hi' ? 'px-2.5 py-1 rounded-md font-semibold bg-saffron text-white' : 'px-2.5 py-1 rounded-md font-semibold text-slate-300';
-    if (questions.length) renderQuestion();
-    if (sync && questions.length) autoSaveCurrent();
-  }
-
-  function renderQuestion() {
-    if (!Array.isArray(questions) || questions.length === 0 || !questions[currentIdx]) {
-      renderEmptyState('No questions available for this test');
-      return;
-    }
-    const q = questions[currentIdx];
-    questionStartTs = Date.now();
-    document.getElementById('qNumberLabel').textContent = `Question ${currentIdx + 1} of ${questions.length}`;
-    const subjectLabel = q?.subject_name || 'General';
-    const examLabel = q?.exam_code || testMeta?.exam_code || '';
-    const yearLabel = q?.exam_year || testMeta?.exam_year || '';
-    document.getElementById('qMetaTag').textContent = `${subjectLabel} • ${examLabel} ${yearLabel}`.trim();
-    document.getElementById('qTypeTag').textContent = (q?.question_type || 'mcq').replace('_', ' ');
-
-    const neg = Number(testMeta?.negative_marking_ratio) > 0 ? (Number(q?.marks || 2) * Number(testMeta.negative_marking_ratio)).toFixed(2) : '0.00';
-    document.getElementById('qMarksLabel').textContent = `+${q?.marks ?? 2} / -${neg}`;
-
-    const qText = (lang === 'hi' && q?.question_hi) ? q.question_hi : (q?.question_en || '');
-    document.getElementById('qText').textContent = qText;
-
-    const opts = ((lang === 'hi' && q?.options_hi) ? q.options_hi : q?.options_en) || {};
-    document.getElementById('qOptions').innerHTML = ['A', 'B', 'C', 'D'].map(key => {
-      const checked = q.selected_option === key;
-      return `
-        <label onclick="selectOption('${key}')"
-          class="flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition ${checked
-            ? 'border-saffron bg-amber-50/70 ring-1 ring-saffron'
-            : 'border-slate-200 hover:border-slate-400 bg-white'}">
-          <span class="w-6 h-6 rounded-full border flex items-center justify-center text-xs font-bold shrink-0 ${checked
-            ? 'bg-saffron text-white border-saffron'
-            : 'border-slate-300 text-slate-600'}">${key}</span>
-          <span class="text-sm sm:text-base text-slate-800">${escapeHtml(opts[key] || '')}</span>
-        </label>
-      `;
-    }).join('');
-
-    renderPalette();
-    if (Number(testMeta?.disable_question_palette || 0) === 1) {
-      document.getElementById('seqCurrentLabel').textContent = `${currentIdx + 1} / ${questions.length}`;
-      const ansCount = questions.filter(x => x.selected_option).length;
-      document.getElementById('seqAnsweredLabel').textContent = String(ansCount);
-    }
-  }
-
-  function renderPalette() {
-    document.getElementById('paletteGrid').innerHTML = questions.map((q, idx) => {
-      let cls = 'bg-slate-200 text-slate-700 border-slate-300';
-      if (q.palette_state === 'not_answered') cls = 'bg-red-500 text-white border-red-600';
-      if (q.palette_state === 'answered') cls = 'bg-emerald-500 text-white border-emerald-600';
-      if (q.palette_state === 'marked_review') cls = 'bg-purple-600 text-white border-purple-700';
-      if (q.palette_state === 'answered_marked') cls = 'bg-purple-600 text-white border-purple-700';
-      const activeRing = idx === currentIdx ? 'ring-2 ring-offset-2 ring-navy' : '';
-      const badge = q.palette_state === 'answered_marked'
-        ? '<span class="w-2.5 h-2.5 bg-emerald-400 border border-white rounded-full absolute -top-1 -right-1"></span>' : '';
-
-      return `
-        <button onclick="jumpTo(${idx})" class="relative h-9 rounded-lg border font-bold text-xs ${cls} ${activeRing}">
-          ${idx + 1}
-          ${badge}
-        </button>
-      `;
-    }).join('');
-  }
-
-  function recordTimeSpent() {
-    const elapsed = Math.round((Date.now() - questionStartTs) / 1000);
-    questions[currentIdx].time_spent_seconds = (questions[currentIdx].time_spent_seconds || 0) + elapsed;
-    questionStartTs = Date.now();
-  }
-
-  function selectOption(opt) {
-    const q = questions[currentIdx];
-    q.selected_option = opt;
-    q.palette_state = (q.palette_state === 'marked_review' || q.palette_state === 'answered_marked')
-      ? 'answered_marked' : 'answered';
-    renderQuestion();
-    autoSaveCurrent();
-  }
-
-  function clearResponse() {
-    const q = questions[currentIdx];
-    q.selected_option = null;
-    q.palette_state = 'not_answered';
-    renderQuestion();
-    autoSaveCurrent();
-  }
-
-  function markForReviewAndNext() {
-    const q = questions[currentIdx];
-    q.palette_state = q.selected_option ? 'answered_marked' : 'marked_review';
-    autoSaveCurrent();
-    if (currentIdx < questions.length - 1) jumpTo(currentIdx + 1);
-    else renderPalette();
-  }
-
-  function saveAndNext() {
-    const q = questions[currentIdx];
-    if (!q.selected_option && q.palette_state === 'not_visited') q.palette_state = 'not_answered';
-    autoSaveCurrent();
-    if (currentIdx < questions.length - 1) jumpTo(currentIdx + 1);
-    else renderPalette();
-  }
-
-  function prevQuestion() {
-    if (currentIdx > 0) jumpTo(currentIdx - 1);
-  }
-
-  function jumpTo(idx) {
-    recordTimeSpent();
-    currentIdx = idx;
-    if (questions[currentIdx].palette_state === 'not_visited') {
-      questions[currentIdx].palette_state = 'not_answered';
-    }
-    renderQuestion();
-  }
-
-  function autoSaveCurrent() {
-    recordTimeSpent();
-    const q = questions[currentIdx];
-    localStorage.setItem(`cbt_backup_${attemptId}`, JSON.stringify(questions.map(x => ({
-      id: x.id, selected_option: x.selected_option, palette_state: x.palette_state, time_spent_seconds: x.time_spent_seconds
-    }))));
-
-    apiFetch('cbt/save-answer', {
-      method: 'POST',
-      body: {
-        attempt_id: attemptId,
-        question_id: q.id,
-        selected_option: q.selected_option,
-        palette_state: q.palette_state,
-        time_spent_seconds: q.time_spent_seconds,
-        time_remaining_seconds: secondsRemaining,
-        language: lang,
-      }
-    }).catch(() => {});
-  }
-
-  async function submitTest(autoSubmitted) {
-    if (!autoSubmitted && !confirm('Are you sure you want to submit this test?')) return;
-    clearInterval(timerInterval);
-    recordTimeSpent();
-
-    const answersMap = {};
-    questions.forEach(q => {
-      answersMap[q.id] = {
-        selected_option: q.selected_option,
-        palette_state: q.palette_state,
-        time_spent_seconds: q.time_spent_seconds,
-      };
-    });
-
-    try {
-      const res = await apiFetch('cbt/submit', {
-        method: 'POST',
-        body: { attempt_id: attemptId, auto_submitted: autoSubmitted, answers: answersMap }
+      const btns = { en: 'langBtnEn', hi: 'langBtnHi', both: 'langBtnBoth' };
+      Object.entries(btns).forEach(([k, id]) => {
+        const b = document.getElementById(id);
+        if (!b) return;
+        const active = k === mode;
+        b.className = (k === 'both' ? 'hidden sm:inline-block ' : '') +
+          'px-2.5 py-1 rounded-lg transition ' +
+          (active ? 'bg-[#F97316] text-white' : 'text-emerald-100 hover:text-white');
       });
-      localStorage.removeItem(`cbt_backup_${attemptId}`);
-      window.location.href = `results.php?attempt_id=${res.attempt_id}`;
-    } catch (err) {
-      showToast(err.message, 'error');
     }
-  }
 
-  function openReportModal() {
-    document.getElementById('reportModal').classList.remove('hidden');
-  }
+    // 3. Collect Answers, Update Counts & Navigator Pills
+    function collectAnswers() {
+      const map = {};
+      document.querySelectorAll('#examForm input[type="radio"]:checked').forEach(r => {
+        const m = r.name.match(/^answers\[(\d+)\]$/);
+        if (m) map[m[1]] = r.value;
+      });
+      return map;
+    }
 
-  document.getElementById('reportForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try {
-      await apiFetch('student/report-question', {
-        method: 'POST',
-        body: {
-          question_id: questions[currentIdx].id,
-          attempt_id: attemptId,
-          reason: document.getElementById('repReason').value,
-          details: document.getElementById('repDetails').value,
+    function refreshStats() {
+      const ans = collectAnswers();
+      const count = Object.keys(ans).length;
+      ['hdrAnsweredCount', 'mobAnsweredCount', 'navAnsweredCount', 'sumAttempted'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = String(count);
+      });
+      const unEl = document.getElementById('sumUnattempted');
+      if (unEl) unEl.textContent = String(Math.max(0, totalQuestions - count));
+      return ans;
+    }
+
+    function styleOptionCard(qId) {
+      document.querySelectorAll(`input[name="answers[${qId}]"]`).forEach(radio => {
+        const lbl = radio.closest('.option-label');
+        if (!lbl) return;
+        if (radio.checked) {
+          lbl.classList.remove('border-slate-200', 'hover:bg-slate-50');
+          lbl.classList.add('border-[#0F3D2E]', 'bg-emerald-50/70');
+        } else {
+          lbl.classList.remove('border-[#0F3D2E]', 'bg-emerald-50/70');
+          lbl.classList.add('border-slate-200', 'hover:bg-slate-50');
         }
       });
-      document.getElementById('reportModal').classList.add('hidden');
-      document.getElementById('repDetails').value = '';
-      showToast('Question flagged for Moderator review. Thank you!');
-    } catch (err) { showToast(err.message, 'error'); }
-  });
+    }
 
-  initCbt();
-</script>
+    function updateNavPill(qNum, answered) {
+      const pill = document.getElementById(`nav-pill-${qNum}`);
+      if (!pill) return;
+      pill.className = answered
+        ? 'h-8 rounded-lg text-xs font-extrabold border transition bg-emerald-500 text-white border-emerald-600'
+        : 'h-8 rounded-lg text-xs font-extrabold border transition bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200';
+    }
+
+    function onOptionChange(qId, qNum) {
+      styleOptionCard(qId);
+      updateNavPill(qNum, true);
+      const ans = refreshStats();
+      localStorage.setItem(draftKey, JSON.stringify(ans));
+    }
+
+    function clearQuestion(qId, qNum) {
+      document.querySelectorAll(`input[name="answers[${qId}]"]`).forEach(r => { r.checked = false; });
+      styleOptionCard(qId);
+      updateNavPill(qNum, false);
+      const ans = refreshStats();
+      localStorage.setItem(draftKey, JSON.stringify(ans));
+    }
+
+    function jumpToQuestion(qNum) {
+      const card = document.getElementById(`q-card-${qNum}`);
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      if (window.innerWidth < 1024) {
+        document.getElementById('navigatorDrawer')?.classList.add('hidden');
+      }
+    }
+
+    // 4. Restore LocalStorage Draft on Load (without overwriting server-saved answers if empty)
+    (function restoreLocalDraft() {
+      try {
+        const raw = localStorage.getItem(draftKey);
+        if (!raw) return;
+        const draft = JSON.parse(raw);
+        if (!draft || typeof draft !== 'object') return;
+        Object.entries(draft).forEach(([qId, val]) => {
+          const existing = document.querySelector(`input[name="answers[${qId}]"]:checked`);
+          if (!existing && val) {
+            const target = document.querySelector(`input[name="answers[${qId}]"][value="${val}"]`);
+            if (target) {
+              target.checked = true;
+              const card = target.closest('.question-card');
+              const qNum = card ? Number(card.dataset.qnum) : 0;
+              styleOptionCard(qId);
+              if (qNum > 0) updateNavPill(qNum, true);
+            }
+          }
+        });
+        refreshStats();
+      } catch {}
+    })();
+
+    // 5. Periodic Background Auto-Save to MySQL (every 20s)
+    async function saveProgressNow() {
+      if (isSubmitting) return;
+      try {
+        const answers = collectAnswers();
+        localStorage.setItem(draftKey, JSON.stringify(answers));
+        const res = await fetch('exam-simulator.php?ajax_save=1', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ attempt_id: attemptId, time_remaining_seconds: remainingSeconds, answers })
+        });
+        if (res.ok) {
+          const notice = document.getElementById('draftNotice');
+          const timeEl = document.getElementById('draftTime');
+          if (notice && timeEl) {
+            timeEl.textContent = 'Saved at ' + new Date().toLocaleTimeString();
+            notice.classList.remove('hidden');
+          }
+        }
+      } catch {}
+    }
+    setInterval(saveProgressNow, 20000);
+
+    // 6. Bookmark Star Toggle via results.php?ajax_bookmark=1
+    async function toggleBookmark(qId, btn) {
+      try {
+        const res = await fetch('results.php?ajax_bookmark=1', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question_id: qId, paper_id: paperId || null })
+        });
+        const d = await res.json();
+        if (!res.ok || !d.success) return;
+        if (d.bookmarked) {
+          btn.textContent = '★ Saved';
+          btn.className = 'px-2.5 py-1 rounded-lg border text-xs font-bold transition bg-amber-50 border-amber-300 text-amber-700';
+        } else {
+          btn.textContent = '☆ Save';
+          btn.className = 'px-2.5 py-1 rounded-lg border text-xs font-bold transition bg-slate-50 border-slate-200 text-slate-500 hover:text-amber-600';
+        }
+      } catch {}
+    }
+
+    // Clear draft on manual submit
+    document.getElementById('examForm')?.addEventListener('submit', () => {
+      isSubmitting = true;
+      localStorage.removeItem(draftKey);
+    });
+  </script>
 </body>
 </html>

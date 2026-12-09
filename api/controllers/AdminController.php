@@ -1180,7 +1180,12 @@ class AdminController
              ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_by = VALUES(updated_by)'
         );
         foreach ($settings as $key => $val) {
-            $stmt->execute([(string) $key, (string) $val, (int) $user['id']]);
+            if (is_bool($val)) {
+                $strVal = $val ? '1' : '0';
+            } else {
+                $strVal = (string) $val;
+            }
+            $stmt->execute([(string) $key, $strVal, (int) $user['id']]);
         }
         logAudit($pdo, (int) $user['id'], 'cms.updated', 'cms_settings', null, ['keys' => array_keys($settings)]);
         jsonResponse(['success' => true]);

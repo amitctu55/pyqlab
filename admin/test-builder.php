@@ -64,7 +64,7 @@ if ($paperId > 0) {
     </div>
     <div class="flex items-center gap-2">
       <a href="pyq-question-bank.php" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-navy text-xs font-bold hover:bg-slate-50">&larr; Back to Question Bank</a>
-      <a href="test-exam-builder.php" class="px-4 py-2 rounded-lg bg-navy text-white text-xs font-bold hover:bg-emerald-900">All CBT Tests</a>
+      <a href="test-exam-builder.php" class="px-4 py-2 rounded-lg bg-navy text-white text-xs font-bold hover:bg-emerald-900">All Mock Tests</a>
     </div>
   </div>
 
@@ -124,7 +124,7 @@ if ($paperId > 0) {
             <button type="submit" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow">Publish Entire Paper</button>
           </form>
         <?php endif; ?>
-        <a href="../exam-simulator.php?paper_id=<?= (int) $activePaper['id'] ?>" target="_blank" class="px-4 py-2.5 rounded-xl bg-saffron hover:bg-orange-600 text-white text-xs font-bold shadow">Preview CBT Test &rarr;</a>
+        <a href="../exam-simulator.php?paper_id=<?= (int) $activePaper['id'] ?>" target="_blank" class="px-4 py-2.5 rounded-xl bg-saffron hover:bg-orange-600 text-white text-xs font-bold shadow">Preview Test &rarr;</a>
       </div>
     </div>
 

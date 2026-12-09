@@ -10,106 +10,92 @@ $showTargetSwitcher = true;
 require_once __DIR__ . '/includes/student_header.php';
 require_once __DIR__ . '/check_access.php';
 
-// 1. Active Pass / Subscription Check
-$activePass = getActiveUserPass($pdo, $userId);
-if (!$activePass) {
+// 1. Server-Side Access Profile (Active Pass + Course/Exam Subscriptions + Paid Orders)
+$accessProfile = getUserAccessProfile($pdo, $userId);
+$activePass = $accessProfile['active_pass'];
+$hasAllPass = (bool) $accessProfile['has_all_pass'];
+$unlockedExams = $accessProfile['unlocked_exams'];
+$unlockedExamKeys = array_keys($unlockedExams);
+
+$portalError = '';
+if (!empty($_SESSION['portal_error'])) {
+    $portalError = (string) $_SESSION['portal_error'];
+    unset($_SESSION['portal_error']);
+}
+
+// 2. Unlocked Published PYQ Papers from `exam_papers` + standalone `tests`
+$papers = [];
+if ($hasAllPass || !empty($unlockedExamKeys)) {
+    $examFilterSql = '';
+    $examFilterParams = [];
+    if (!$hasAllPass) {
+        $placeholders = implode(',', array_fill(0, count($unlockedExamKeys), '?'));
+        $examFilterSql = " AND REPLACE(UPPER(e.code), '_', ' ') IN ({$placeholders})";
+        $examFilterParams = $unlockedExamKeys;
+    }
+
     try {
-        $subStmt = $pdo->prepare(
-            'SELECT us.expires_at AS valid_until, p.name AS item_name
-             FROM user_subscriptions us
-             JOIN plans p ON p.id = us.plan_id
-             WHERE us.user_id = ? AND us.status = "active" AND (us.expires_at IS NULL OR us.expires_at > NOW())
-             ORDER BY us.id DESC LIMIT 1'
+        $epStmt = $pdo->prepare(
+            "SELECT ep.id, ep.title, ep.exam_year, ep.duration_minutes, ep.marks_per_question, ep.negative_marks,
+                    ep.total_questions, ep.access_type, ep.test_id, e.code AS exam_code
+             FROM exam_papers ep
+             JOIN exams e ON e.id = ep.exam_id
+             WHERE ep.status = \"published\" AND ep.total_questions > 0{$examFilterSql}
+             ORDER BY ep.exam_year DESC, ep.id DESC"
         );
-        $subStmt->execute([$userId]);
-        $subRow = $subStmt->fetch();
-        if ($subRow) {
-            $activePass = $subRow;
+        $epStmt->execute($examFilterParams);
+        foreach ($epStmt->fetchAll() as $ep) {
+            $negRatio = (float) $ep['marks_per_question'] > 0
+                ? round((float) $ep['negative_marks'] / (float) $ep['marks_per_question'], 3)
+                : 0.0;
+            $papers[] = [
+                'paper_id' => (int) $ep['id'],
+                'test_id' => (int) ($ep['test_id'] ?? 0),
+                'title' => (string) $ep['title'],
+                'exam_code' => (string) $ep['exam_code'],
+                'exam_year' => (int) $ep['exam_year'],
+                'question_count' => (int) $ep['total_questions'],
+                'duration_minutes' => (int) $ep['duration_minutes'],
+                'total_marks' => round((float) $ep['total_questions'] * (float) $ep['marks_per_question'], 2),
+                'negative_ratio' => $negRatio,
+                'access_type' => (string) $ep['access_type'],
+            ];
+        }
+    } catch (Throwable) {}
+
+    try {
+        $linkedTestIds = array_filter(array_column($papers, 'test_id'));
+        $tStmt = $pdo->prepare(
+            "SELECT t.id, t.title, t.exam_year, t.duration_minutes, t.total_marks, t.negative_marking_ratio, t.access_type,
+                    e.code AS exam_code, COUNT(tq.id) AS question_count
+             FROM tests t
+             JOIN exams e ON e.id = t.exam_id
+             JOIN test_questions tq ON tq.test_id = t.id
+             WHERE t.status = \"published\"{$examFilterSql}
+             GROUP BY t.id
+             HAVING question_count > 0
+             ORDER BY t.exam_year DESC, t.id DESC"
+        );
+        $tStmt->execute($examFilterParams);
+        foreach ($tStmt->fetchAll() as $tr) {
+            if (in_array((int) $tr['id'], $linkedTestIds, true)) {
+                continue;
+            }
+            $papers[] = [
+                'paper_id' => 0,
+                'test_id' => (int) $tr['id'],
+                'title' => (string) $tr['title'],
+                'exam_code' => (string) $tr['exam_code'],
+                'exam_year' => (int) ($tr['exam_year'] ?? date('Y')),
+                'question_count' => (int) $tr['question_count'],
+                'duration_minutes' => (int) $tr['duration_minutes'],
+                'total_marks' => (float) $tr['total_marks'],
+                'negative_ratio' => (float) $tr['negative_marking_ratio'],
+                'access_type' => (string) $tr['access_type'],
+            ];
         }
     } catch (Throwable) {}
 }
-
-// 2. Courses & Access Map
-$allCourses = $pdo->query(
-    'SELECT id, exam_category, sub_course_name, title, price_inr
-     FROM courses WHERE is_active = 1
-     ORDER BY FIELD(exam_category, "UPSC", "UPPSC", "BPSC", "UGC NET"), id ASC'
-)->fetchAll();
-
-$unlockedExams = [];
-$courseByExam = [];
-foreach ($allCourses as $c) {
-    $examCat = strtoupper((string) $c['exam_category']);
-    if (!isset($courseByExam[$examCat])) {
-        $courseByExam[$examCat] = $c;
-    }
-    $legacyKey = $c['exam_category'] . '::' . $c['sub_course_name'];
-    if ($activePass || hasAccess($pdo, $userId, (int) $c['id'], $legacyKey)) {
-        $unlockedExams[$examCat] = true;
-    }
-}
-
-// 3. Available Published PYQ Papers from `exam_papers` + standalone `tests`
-$papers = [];
-try {
-    $epRows = $pdo->query(
-        'SELECT ep.id, ep.title, ep.exam_year, ep.duration_minutes, ep.marks_per_question, ep.negative_marks,
-                ep.total_questions, ep.access_type, ep.test_id, e.code AS exam_code
-         FROM exam_papers ep
-         JOIN exams e ON e.id = ep.exam_id
-         WHERE ep.status = "published" AND ep.total_questions > 0
-         ORDER BY ep.exam_year DESC, ep.id DESC'
-    )->fetchAll();
-    foreach ($epRows as $ep) {
-        $negRatio = (float) $ep['marks_per_question'] > 0
-            ? round((float) $ep['negative_marks'] / (float) $ep['marks_per_question'], 3)
-            : 0.0;
-        $papers[] = [
-            'paper_id' => (int) $ep['id'],
-            'test_id' => (int) ($ep['test_id'] ?? 0),
-            'title' => (string) $ep['title'],
-            'exam_code' => (string) $ep['exam_code'],
-            'exam_year' => (int) $ep['exam_year'],
-            'question_count' => (int) $ep['total_questions'],
-            'duration_minutes' => (int) $ep['duration_minutes'],
-            'total_marks' => round((float) $ep['total_questions'] * (float) $ep['marks_per_question'], 2),
-            'negative_ratio' => $negRatio,
-            'access_type' => (string) $ep['access_type'],
-        ];
-    }
-} catch (Throwable) {}
-
-try {
-    $linkedTestIds = array_filter(array_column($papers, 'test_id'));
-    $tRows = $pdo->query(
-        'SELECT t.id, t.title, t.exam_year, t.duration_minutes, t.total_marks, t.negative_marking_ratio, t.access_type,
-                e.code AS exam_code, COUNT(tq.id) AS question_count
-         FROM tests t
-         JOIN exams e ON e.id = t.exam_id
-         JOIN test_questions tq ON tq.test_id = t.id
-         WHERE t.status = "published"
-         GROUP BY t.id
-         HAVING question_count > 0
-         ORDER BY t.exam_year DESC, t.id DESC'
-    )->fetchAll();
-    foreach ($tRows as $tr) {
-        if (in_array((int) $tr['id'], $linkedTestIds, true)) {
-            continue;
-        }
-        $papers[] = [
-            'paper_id' => 0,
-            'test_id' => (int) $tr['id'],
-            'title' => (string) $tr['title'],
-            'exam_code' => (string) $tr['exam_code'],
-            'exam_year' => (int) ($tr['exam_year'] ?? date('Y')),
-            'question_count' => (int) $tr['question_count'],
-            'duration_minutes' => (int) $tr['duration_minutes'],
-            'total_marks' => (float) $tr['total_marks'],
-            'negative_ratio' => (float) $tr['negative_marking_ratio'],
-            'access_type' => (string) $tr['access_type'],
-        ];
-    }
-} catch (Throwable) {}
 
 // In-progress map for Resume Test button
 $inProgressTests = [];
@@ -120,11 +106,24 @@ foreach ($ipStmt->fetchAll(PDO::FETCH_COLUMN) as $tid) {
 }
 ?>
 
+<?php if ($portalError !== ''): ?>
+  <div class="bg-red-50 border border-red-200 text-red-800 rounded-2xl px-5 py-3.5 text-xs sm:text-sm font-semibold flex items-center justify-between gap-4">
+    <span><?= htmlspecialchars($portalError, ENT_QUOTES, 'UTF-8') ?></span>
+    <a href="test-series.php" class="shrink-0 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition">Browse Plans &rarr;</a>
+  </div>
+<?php endif; ?>
+
 <!-- Active PYQLAB Pass Banner -->
 <section class="bg-gradient-to-r from-[#0F3D2E] to-[#14533D] text-white rounded-3xl p-6 sm:p-7 shadow-md flex flex-wrap items-center justify-between gap-5">
   <div class="space-y-1">
     <div class="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
-      <?= $activePass ? 'Active Subscription' : 'Free Tier • 1st Test Free' ?>
+      <?php if ($activePass): ?>
+        Active Subscription
+      <?php elseif (!empty($unlockedExams)): ?>
+        Course Access Active
+      <?php else: ?>
+        No Active Subscription
+      <?php endif; ?>
     </div>
     <h2 class="text-xl sm:text-2xl font-extrabold">
       Welcome back, <?= htmlspecialchars((string) $student['full_name'], ENT_QUOTES, 'UTF-8') ?>
@@ -146,7 +145,7 @@ foreach ($ipStmt->fetchAll(PDO::FETCH_COLUMN) as $tid) {
   <?php else: ?>
     <div class="flex flex-wrap items-center gap-2.5">
       <span class="px-3 py-1.5 rounded-full bg-white/10 text-emerald-100 text-xs font-bold">
-        1st Test Free on Every Course
+        <?= !empty($unlockedExams) ? 'Showing Purchased Courses' : 'Unlock Courses or Pass to Start' ?>
       </span>
       <a href="index.php#passPlansSection" class="px-5 py-2.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-xs sm:text-sm font-extrabold shadow transition">
         Unlock PYQLAB Pass (₹299+) &rarr;
@@ -193,23 +192,34 @@ foreach ($ipStmt->fetchAll(PDO::FETCH_COLUMN) as $tid) {
   </div>
 
   <?php if (empty($papers)): ?>
-    <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
-      <div class="text-sm font-extrabold text-[#0F3D2E]">No published PYQ papers available yet</div>
-      <p class="text-xs text-slate-500">Check back shortly or browse courses on the home page.</p>
+    <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-4">
+      <div class="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto text-xl font-black">
+        🔒
+      </div>
+      <div class="space-y-1">
+        <div class="text-base font-extrabold text-[#0F3D2E]">No unlocked test papers yet</div>
+        <p class="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
+          Purchase a course test series or activate a PYQLAB Pass to unlock bilingual 2011–2026 PYQ papers and the exam simulator.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
+        <a href="test-series.php" class="px-5 py-2.5 rounded-xl bg-[#0F3D2E] hover:bg-[#14533D] text-white text-xs sm:text-sm font-bold shadow-xs transition">
+          Browse Test Series &rarr;
+        </a>
+        <a href="index.php#passPlansSection" class="px-5 py-2.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-xs sm:text-sm font-bold shadow-xs transition">
+          Subscribe to PYQLAB Pass
+        </a>
+      </div>
     </div>
   <?php else: ?>
     <div id="testsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
       <?php foreach ($papers as $p):
-        $examUpper = strtoupper($p['exam_code']);
-        $isFree = ($p['access_type'] === 'free');
-        $isUnlocked = $activePass || $isFree || !empty($unlockedExams[$examUpper]);
+        $examUpper = normalizeExamCode($p['exam_code']);
         $isResume = $p['test_id'] > 0 && !empty($inProgressTests[$p['test_id']]);
         $hasNeg = $p['negative_ratio'] > 0;
         $cbtUrl = $p['paper_id'] > 0
             ? 'exam-simulator.php?paper_id=' . $p['paper_id']
             : 'exam-simulator.php?test_id=' . $p['test_id'];
-        $courseIdForBuy = (int) ($courseByExam[$examUpper]['id'] ?? 1);
-        $coursePrice = (float) ($courseByExam[$examUpper]['price_inr'] ?? 499);
       ?>
         <div class="paper-card bg-white rounded-2xl border border-slate-200 hover:border-[#0F3D2E]/40 p-5 shadow-xs flex flex-col justify-between transition"
              data-exam="<?= htmlspecialchars($examUpper, ENT_QUOTES, 'UTF-8') ?>"
@@ -220,9 +230,7 @@ foreach ($ipStmt->fetchAll(PDO::FETCH_COLUMN) as $tid) {
                 <?= htmlspecialchars($p['exam_code'], ENT_QUOTES, 'UTF-8') ?> • <?= (int) $p['exam_year'] ?>
               </span>
               <div class="flex items-center gap-1.5">
-                <?php if ($isFree): ?>
-                  <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase">1st Test Free</span>
-                <?php endif; ?>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase">Unlocked</span>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold <?= $hasNeg ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-emerald-50 text-emerald-800 border border-emerald-200' ?>">
                   <?= $hasNeg ? '-' . $p['negative_ratio'] . ' Neg' : 'No Negative' ?>
                 </span>
@@ -238,21 +246,10 @@ foreach ($ipStmt->fetchAll(PDO::FETCH_COLUMN) as $tid) {
             </div>
           </div>
 
-          <?php if ($isUnlocked): ?>
-            <a href="<?= htmlspecialchars($cbtUrl, ENT_QUOTES, 'UTF-8') ?>"
-              class="mt-4 block text-center py-2.5 rounded-xl <?= $isResume ? 'bg-[#0F3D2E] hover:bg-[#14533D]' : 'bg-[#F97316] hover:bg-orange-600' ?> text-white text-xs sm:text-sm font-bold shadow-xs transition">
-              <?= $isResume ? 'Resume Test →' : 'Start CBT Test' ?>
-            </a>
-          <?php else: ?>
-            <form action="cart_action.php" method="POST" class="mt-4">
-              <input type="hidden" name="item_type" value="course">
-              <input type="hidden" name="item_id" value="<?= $courseIdForBuy ?>">
-              <input type="hidden" name="action_mode" value="buy_now">
-              <button type="submit" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-[#0F3D2E] text-white text-xs sm:text-sm font-bold transition">
-                Unlock (₹<?= number_format($coursePrice, 0) ?> / Pass) &rarr;
-              </button>
-            </form>
-          <?php endif; ?>
+          <a href="<?= htmlspecialchars($cbtUrl, ENT_QUOTES, 'UTF-8') ?>"
+            class="mt-4 block text-center py-2.5 rounded-xl <?= $isResume ? 'bg-[#0F3D2E] hover:bg-[#14533D]' : 'bg-[#F97316] hover:bg-orange-600' ?> text-white text-xs sm:text-sm font-bold shadow-xs transition">
+            <?= $isResume ? 'Resume Test →' : 'Start Test' ?>
+          </a>
         </div>
       <?php endforeach; ?>
     </div>

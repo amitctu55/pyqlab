@@ -27,7 +27,7 @@ $recentAttempts = $attStmt->fetchAll();
   <div class="space-y-1">
     <span class="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">1:1 Strategy &amp; PYQ Mentorship</span>
     <h2 class="text-xl sm:text-2xl font-extrabold">Connect with Top Rankers &amp; Subject Mentors</h2>
-    <p class="text-xs sm:text-sm text-emerald-100/85">Book timed strategy calls, review your recent CBT test attempts, and track mentor action items.</p>
+    <p class="text-xs sm:text-sm text-emerald-100/85">Book timed strategy calls, review your recent test attempts, and track mentor action items.</p>
   </div>
   <div class="flex flex-wrap gap-2">
     <a href="#requestsSection" class="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition">

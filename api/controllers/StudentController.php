@@ -84,6 +84,14 @@ class StudentController
         $userId = (int) $user['id'];
         $isStaff = ($user['role_slug'] ?? 'student') !== 'student';
 
+        if (!$isStaff) {
+            require_once __DIR__ . '/../../check_access.php';
+            $access = canUserAccessPaper($pdo, $userId, $paperId, $testId, (string) ($user['role_slug'] ?? 'student'));
+            if (!$access['allowed']) {
+                errorResponse($access['reason'], 403);
+            }
+        }
+
         if ($paperId > 0) {
             $pStmt = $pdo->prepare(
                 'SELECT ep.*, e.code AS exam_code, e.name AS exam_name

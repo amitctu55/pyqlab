@@ -35,7 +35,7 @@ $legacyKey = $course['exam_category'] . '::' . $course['sub_course_name'];
 $isUnlocked = hasAccess($pdo, $userId, (int) $course['id'], $legacyKey);
 $activePass = getActiveUserPass($pdo, $userId);
 
-// Find a matching published test_id in tests table for CBT launch
+// Find a matching published test_id in tests table for exam launch
 $tStmt = $pdo->prepare(
     'SELECT t.id FROM tests t
      JOIN exams e ON e.id = t.exam_id
@@ -91,13 +91,13 @@ $years = range(2026, 2011);
           <?php endif; ?>
         </div>
         <h1 class="text-2xl sm:text-3xl font-extrabold"><?= htmlspecialchars($course['title'], ENT_QUOTES, 'UTF-8') ?></h1>
-        <p class="text-xs sm:text-sm text-emerald-100/85">Attempt authentic bilingual Previous Year Papers (2011–2026) in the real CBT interface.</p>
+        <p class="text-xs sm:text-sm text-emerald-100/85">Attempt authentic bilingual Previous Year Papers (2011–2026) in the real exam interface.</p>
       </div>
 
       <?php if (!$isUnlocked): ?>
         <div class="bg-white/10 border border-white/20 rounded-2xl p-4 min-w-[240px] space-y-3">
           <div class="flex items-baseline justify-between">
-            <span class="text-xs text-emerald-100">Full 16-Year Archive</span>
+            <span class="text-xs text-emerald-100">Full 16-Year PYQs</span>
             <span class="text-2xl font-black text-white">₹<?= number_format((float) $course['price_inr'], 0) ?></span>
           </div>
           <div class="grid grid-cols-2 gap-2 text-xs">

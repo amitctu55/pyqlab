@@ -58,7 +58,13 @@ if (empty($cms)) {
         }
     } catch (Throwable) {}
 }
-$cmsEnabled = static fn (string $k): bool => ($cms[$k] ?? '1') !== '0';
+$cmsEnabled = static function (string $k) use ($cms): bool {
+    if (!array_key_exists($k, $cms) || $cms[$k] === null) {
+        return true;
+    }
+    $val = strtolower(trim((string) $cms[$k]));
+    return !in_array($val, ['0', 'false', 'off', 'no', ''], true);
+};
 
 $pageTitle = $pageTitle ?? htmlspecialchars($cms['site_name'] ?? 'PYQLAB', ENT_QUOTES, 'UTF-8') . ' — One Destination for Complete Exam Preparation';
 $currentPublicPage = basename($_SERVER['PHP_SELF']);
@@ -67,7 +73,6 @@ $publicNavTabs = [
     ['file' => 'index.php', 'label' => 'Home'],
     ['file' => 'courses.php', 'label' => 'Courses'],
     ['file' => 'test-series.php', 'label' => 'Test Series'],
-    ['file' => 'pyqs.php', 'label' => 'PYQs'],
     ['file' => 'our-stories.php', 'label' => 'Our Stories'],
     ['file' => 'techniques.php', 'label' => 'Techniques'],
 ];
@@ -236,13 +241,6 @@ $publicNavTabs = [
         </div>
         <?php endif; ?>
 
-        <!-- Cart / Mark -->
-        <a href="cart.php" id="navCartLink"
-          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FFF1F2] hover:bg-[#FFE4E6] text-[#BE123C] border border-[#FECDD3] text-xs font-bold smooth-200">
-          <span>Mark</span>
-          <span class="px-1.5 py-0.5 rounded bg-white/80 text-[10px] font-extrabold" id="navCartCount"><?= (int) $cartCount ?></span>
-        </a>
-
         <!-- Dynamic Auth Controls -->
         <div id="desktopAuthControls" class="flex items-center gap-2">
           <?php if ($loggedUser): ?>
@@ -277,9 +275,6 @@ $publicNavTabs = [
         <button type="button" onclick="togglePublicLang()" class="px-2 py-1 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[11px] font-extrabold text-[#0F172A]">
           EN/हिं
         </button>
-        <a href="cart.php" class="px-2.5 py-1.5 rounded-lg bg-[#FFF1F2] border border-[#FECDD3] text-[#BE123C] text-xs font-bold">
-          Mark (<span id="mobileCartCount"><?= (int) $cartCount ?></span>)
-        </a>
         <button type="button" id="mobileMenuBtn" aria-expanded="false" aria-controls="mobileNavDrawer" aria-label="Toggle navigation menu"
           class="p-2 rounded-lg border border-[#E2E8F0] bg-white text-[#0F172A]">
           <svg id="hamburgerIcon" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>

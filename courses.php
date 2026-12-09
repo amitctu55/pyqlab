@@ -29,7 +29,7 @@ try {
 }
 
 $examMeta = [
-    'UPSC' => ['eyebrow' => 'BUNDLE 01 • UNION PUBLIC SERVICE', 'desc' => 'Authentic Prelims & CSAT PYQ archives with official keys and bilingual solutions.'],
+    'UPSC' => ['eyebrow' => 'BUNDLE 01 • UNION PUBLIC SERVICE', 'desc' => 'Authentic Prelims & CSAT PYQ papers with official keys and bilingual solutions.'],
     'UPPSC' => ['eyebrow' => 'BUNDLE 02 • UTTAR PRADESH PCS', 'desc' => 'Topic-tagged GS 1, CSAT & RO/ARO past papers with statement fact-checks.'],
     'BPSC' => ['eyebrow' => 'BUNDLE 03 • BIHAR PUBLIC SERVICE', 'desc' => 'BPSC Combined Prelims & Bihar Special PYQs mapped to recent exam trends.'],
     'UGC NET' => ['eyebrow' => 'BUNDLE 04 • NTA UGC NET / JRF', 'desc' => 'Paper 1 & Humanities subject-wise previous papers for JRF mastery.'],
@@ -53,7 +53,7 @@ if (empty($passPlans)) {
     <div>
       <div class="text-[11px] font-bold uppercase tracking-[0.06em] accent-text">EXAM PROGRAMS • 2011–2026</div>
       <h1 class="text-3xl sm:text-4xl font-extrabold text-[#0F172A] mt-1">Courses &amp; PYQLAB Pass Plans</h1>
-      <p class="text-sm sm:text-base text-[#475569] mt-1">Unlock individual sub-course archives or get unlimited access across all exams with one pass.</p>
+      <p class="text-sm sm:text-base text-[#475569] mt-1">Unlock individual sub-courses or get unlimited access across all exams with one pass.</p>
     </div>
     <div class="flex flex-wrap gap-2 text-xs font-bold">
       <a href="courses.php" class="px-3.5 py-2 rounded-xl border <?= $selectedExamFilter === '' ? 'accent-bg text-white border-transparent' : 'bg-white border-[#E2E8F0] text-[#0F172A]' ?>">All Exams</a>
@@ -70,7 +70,7 @@ if (empty($passPlans)) {
   <section id="courses" class="bg-white rounded-3xl border border-[#E2E8F0] p-6 sm:p-8 lg:p-10 card-elevation">
     <div class="mb-6">
       <h2 class="text-2xl font-extrabold text-[#0F172A]">Explore Courses &amp; Year-Wise Papers</h2>
-      <p class="text-sm text-[#475569] mt-1">Choose a sub-course to try its 1st paper free or unlock the complete 16-year bilingual archive.</p>
+      <p class="text-sm text-[#475569] mt-1">Choose a sub-course to try its 1st paper free or unlock the complete 16-year bilingual PYQ bank.</p>
     </div>
 
     <div class="grid md:grid-cols-2 gap-5" id="coursesGrid">
@@ -83,7 +83,7 @@ if (empty($passPlans)) {
       <div class="bg-[#F8FAFC] rounded-2xl border border-[#E2E8F0] p-6 flex flex-col justify-between gap-4 accent-border-hover" data-exam-card="<?= htmlspecialchars($examKey, ENT_QUOTES, 'UTF-8') ?>">
         <div>
           <div class="text-[11px] font-bold uppercase tracking-[0.06em] accent-text"><?= htmlspecialchars($meta['eyebrow'], ENT_QUOTES, 'UTF-8') ?></div>
-          <h3 class="text-xl font-extrabold text-[#0F172A] mt-1"><?= htmlspecialchars($examKey, ENT_QUOTES, 'UTF-8') ?> Archive</h3>
+          <h3 class="text-xl font-extrabold text-[#0F172A] mt-1"><?= htmlspecialchars($examKey, ENT_QUOTES, 'UTF-8') ?> PYQs</h3>
           <p class="text-xs text-[#475569] mt-1 leading-relaxed"><?= htmlspecialchars($meta['desc'], ENT_QUOTES, 'UTF-8') ?></p>
 
           <label class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mt-4 mb-1.5">Select Sub-Course</label>
@@ -134,7 +134,7 @@ if (empty($passPlans)) {
     <div class="max-w-2xl mb-7">
       <div class="text-[11px] font-bold uppercase tracking-[0.06em] accent-text">ALL-ACCESS PASSES</div>
       <h2 class="text-[28px] sm:text-[32px] font-extrabold text-[#0F172A] leading-[1.2] mt-1">PYQLAB Pass Plans</h2>
-      <p class="text-[#475569] text-[15px] mt-1.5">Unlock every UPSC, UPPSC, BPSC &amp; UGC NET PYQ paper and CBT mock test with one pass.</p>
+      <p class="text-[#475569] text-[15px] mt-1.5">Unlock every UPSC, UPPSC, BPSC &amp; UGC NET PYQ paper and mock test with one pass.</p>
     </div>
 
     <div class="grid md:grid-cols-3 gap-5" id="passPlansGrid">
