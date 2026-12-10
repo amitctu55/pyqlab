@@ -83,10 +83,22 @@ $canPublishPaper = hasAdminPerm($sessionUser ?? null, 'questions.publish');
             Download Sample CSV Template
           </button>
         </div>
-        <input type="file" name="csv_file" accept=".csv,text/csv" required class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-navy file:text-white file:font-bold hover:file:bg-emerald-900">
+        <input type="file" id="bulkCsvFileInput" name="csv_file" accept=".csv,text/csv" required onchange="previewBulkCsvSubjects(this)" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-navy file:text-white file:font-bold hover:file:bg-emerald-900">
         <p class="text-[11px] text-slate-500">
-          Columns: <code class="text-[10px] bg-white px-1 py-0.5 rounded border">q_no, question_type, difficulty, question_en, question_hi, option_a_en..d_en, option_a_hi..d_hi, correct_option, explanation_en, explanation_hi</code>
+          Columns: <code class="text-[10px] bg-white px-1 py-0.5 rounded border">q_no, subject (optional), question_type, difficulty, question_en, question_hi, option_a_en..d_en, option_a_hi..d_hi, correct_option, explanation_en, explanation_hi</code>
         </p>
+        <p class="text-[11px] text-emerald-700 font-semibold">
+          If <code class="bg-white px-1 rounded border">subject</code> is blank or unmapped, PYQLAB automatically classifies it into one of the 7 core subjects.
+        </p>
+      </div>
+
+      <input type="hidden" name="subject_overrides" id="bulkSubjectOverrides" value="{}">
+      <div id="bulkSubjectPreviewWrap" class="hidden border border-slate-200 rounded-xl overflow-hidden">
+        <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
+          <span class="font-extrabold text-navy">Subject Auto-Classification Preview (<span id="bulkPreviewCount">0</span> rows)</span>
+          <span class="text-[11px] text-slate-500">Review or override any tag before uploading</span>
+        </div>
+        <div class="max-h-48 overflow-y-auto divide-y divide-slate-100 text-xs" id="bulkSubjectPreviewList"></div>
       </div>
 
       <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
@@ -102,13 +114,13 @@ $canPublishPaper = hasAdminPerm($sessionUser ?? null, 'questions.publish');
 <script>
   function downloadPaperCsvTemplate() {
     const headers = [
-      'q_no','question_type','difficulty','question_en','question_hi',
+      'q_no','subject','question_type','difficulty','question_en','question_hi',
       'option_a_en','option_b_en','option_c_en','option_d_en',
       'option_a_hi','option_b_hi','option_c_hi','option_d_hi',
       'correct_option','explanation_en','explanation_hi'
     ];
     const sample1 = [
-      '1','mcq','medium',
+      '1','Polity','mcq','medium',
       '"Which Article of the Constitution of India safeguards one\'s right to marry the person of one\'s choice?"',
       '"भारत के संविधान का कौन सा अनुच्छेद अपनी पसंद के व्यक्ति से विवाह करने के अधिकार की रक्षा करता है?"',
       '"Article 19"','"Article 21"','"Article 25"','"Article 29"',
@@ -117,11 +129,95 @@ $canPublishPaper = hasAdminPerm($sessionUser ?? null, 'questions.publish');
       '"The Supreme Court held in 2018 that the right to marry a person of one\'s choice is integral to Article 21."',
       '"सर्वोच्च न्यायालय ने 2018 में माना कि अपनी पसंद के व्यक्ति से विवाह करने का अधिकार अनुच्छेद 21 का अभिन्न अंग है।"'
     ];
-    const csvContent = '\uFEFF' + headers.join(',') + '\n' + sample1.join(',') + '\n';
+    const sample2 = [
+      '2','','mcq','medium',
+      '"Consider the following statements regarding Repo Rate and RBI monetary policy inflation control."',
+      '"रेपो दर और आरबीआई की मौद्रिक नीति मुद्रास्फीति नियंत्रण के संदर्भ में निम्नलिखित कथनों पर विचार कीजिए।"',
+      '"Statement 1 only"','"Statement 2 only"','"Both 1 and 2"','"Neither 1 nor 2"',
+      '"केवल कथन 1"','"केवल कथन 2"','"1 और 2 दोनों"','"न तो 1, न ही 2"',
+      'C',
+      '"Blank subject column is automatically classified into Economy."',
+      '"रिक्त विषय कॉलम स्वचालित रूप से अर्थव्यवस्था (Economy) में वर्गीकृत हो जाता है।"'
+    ];
+    const csvContent = '\uFEFF' + headers.join(',') + '\n' + sample1.join(',') + '\n' + sample2.join(',') + '\n';
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'pyqlab_paper_template.csv';
     a.click();
+  }
+
+  const BULK_CORE_SUBJECTS = [
+    'History', 'Polity', 'Geography', 'Economy',
+    'Science and Technology', 'Environment', 'Current Affairs'
+  ];
+  let bulkSubjectMap = {};
+
+  function setBulkRowOverride(rowIdx, val) {
+    bulkSubjectMap[String(rowIdx)] = val;
+    document.getElementById('bulkSubjectOverrides').value = JSON.stringify(bulkSubjectMap);
+  }
+
+  async function previewBulkCsvSubjects(input) {
+    const file = input?.files?.[0];
+    const wrap = document.getElementById('bulkSubjectPreviewWrap');
+    const list = document.getElementById('bulkSubjectPreviewList');
+    const countEl = document.getElementById('bulkPreviewCount');
+    bulkSubjectMap = {};
+    document.getElementById('bulkSubjectOverrides').value = '{}';
+    if (!file) { wrap.classList.add('hidden'); return; }
+
+    const text = await file.text();
+    const parsed = typeof parseCsvText === 'function' ? parseCsvText(text) : [];
+    if (parsed.length < 2) { wrap.classList.add('hidden'); return; }
+
+    const headers = parsed[0].map(h => String(h || '').trim().toLowerCase());
+    const idxQEn = headers.indexOf('question_en');
+    const idxQHi = headers.indexOf('question_hi');
+    const idxSubj = headers.indexOf('subject');
+    if (idxQEn < 0) { wrap.classList.add('hidden'); return; }
+
+    const dataRows = parsed.slice(1).filter(r => r.some(c => String(c || '').trim() !== ''));
+    countEl.textContent = String(dataRows.length);
+    wrap.classList.remove('hidden');
+    list.innerHTML = '<div class="p-3 text-slate-400">Auto-classifying subjects...</div>';
+
+    const items = await Promise.all(dataRows.slice(0, 120).map(async (cols, idx) => {
+      const qEn = String(cols[idxQEn] || '').trim();
+      const qHi = idxQHi >= 0 ? String(cols[idxQHi] || '').trim() : '';
+      const rawSubj = idxSubj >= 0 ? String(cols[idxSubj] || '').trim() : '';
+      let matched = BULK_CORE_SUBJECTS.find(s => s.toLowerCase() === rawSubj.toLowerCase()) || '';
+
+      if (!matched && qEn) {
+        try {
+          const res = await adminFetch('classify_subject', {
+            method: 'POST',
+            body: { question_en: qEn, question_hi: qHi }
+          });
+          matched = res.subject || 'Current Affairs';
+        } catch {
+          matched = 'Current Affairs';
+        }
+      }
+      if (!matched) matched = 'Current Affairs';
+      bulkSubjectMap[String(idx)] = matched;
+      return { idx, qEn, matched, auto: rawSubj === '' };
+    }));
+
+    document.getElementById('bulkSubjectOverrides').value = JSON.stringify(bulkSubjectMap);
+    list.innerHTML = items.map(it => `
+      <div class="px-3.5 py-2 flex items-center justify-between gap-3">
+        <div class="min-w-0 flex-1">
+          <span class="font-mono text-[11px] font-bold text-slate-400 mr-1.5">Q${it.idx + 1}</span>
+          <span class="text-slate-700 truncate inline-block max-w-[340px] align-bottom">${escapeHtml(it.qEn)}</span>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          ${it.auto ? '<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold">Auto</span>' : ''}
+          <select onchange="setBulkRowOverride(${it.idx}, this.value)" class="border border-slate-200 rounded-lg px-2 py-1 text-[11px] font-bold text-navy bg-white">
+            ${BULK_CORE_SUBJECTS.map(s => `<option value="${s}" ${s === it.matched ? 'selected' : ''}>${s}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+    `).join('');
   }
 </script>

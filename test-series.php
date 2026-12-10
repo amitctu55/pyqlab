@@ -11,12 +11,59 @@ $exams = [];
 $tests = [];
 $series = [];
 try {
-    $exams = $pdo->query('SELECT id, code, name FROM exams ORDER BY sort_order, id')->fetchAll();
+    $exams = $pdo->query(
+        'SELECT ec.id, ec.exam_code AS code, ec.exam_name AS name
+         FROM exam_categories ec
+         WHERE ec.is_active = 1
+           AND EXISTS (SELECT 1 FROM year_wise_papers ywp WHERE ywp.exam_category_id = ec.id AND ywp.status = "published")
+         ORDER BY ec.id ASC'
+    )->fetchAll();
 
+    // 1. Live Published Year-Wise Papers from Admin Test & Exam Builder
+    $ywpWhere = ['ywp.status = "published"', 'ec.is_active = 1', 'se.is_active = 1'];
+    $ywpParams = [];
+    if ($examFilter !== '') {
+        $ywpWhere[] = 'REPLACE(UPPER(ec.exam_code), "_", " ") = REPLACE(UPPER(?), "_", " ")';
+        $ywpParams[] = $examFilter;
+    }
+    if ($accessFilter === 'free') {
+        $ywpWhere[] = '(ywp.is_free_trial = 1 OR se.access_type = "free")';
+    } elseif ($accessFilter === 'paid') {
+        $ywpWhere[] = 'ywp.is_free_trial = 0 AND se.access_type = "paid"';
+    }
+
+    $ywpStmt = $pdo->prepare(
+        'SELECT ywp.id, ywp.paper_title AS title, ywp.paper_year, ywp.duration_mins AS duration_minutes,
+                ywp.total_marks, ywp.negative_marks AS negative_marking_ratio, ywp.is_free_trial,
+                ec.exam_code, se.sub_exam_code, se.access_type AS sub_access_type,
+                (SELECT COUNT(*) FROM pyq_questions pq WHERE pq.paper_id = ywp.id AND pq.status = "published") AS question_count
+         FROM year_wise_papers ywp
+         JOIN exam_categories ec ON ec.id = ywp.exam_category_id
+         JOIN sub_exams se ON se.id = ywp.sub_exam_id
+         WHERE ' . implode(' AND ', $ywpWhere) . '
+         ORDER BY ywp.is_free_trial DESC, ywp.paper_year ASC, ywp.id ASC
+         LIMIT 60'
+    );
+    $ywpStmt->execute($ywpParams);
+    foreach ($ywpStmt->fetchAll() as $yr) {
+        $isFree = ((int) $yr['is_free_trial'] === 1) || ($yr['sub_access_type'] === 'free');
+        $tests[] = [
+            'kind' => 'ywp',
+            'id' => (int) $yr['id'],
+            'title' => (string) $yr['title'],
+            'exam_code' => (string) $yr['exam_code'] . ' • ' . (string) $yr['sub_exam_code'],
+            'question_count' => (int) $yr['question_count'],
+            'duration_minutes' => (int) $yr['duration_minutes'],
+            'negative_marking_ratio' => (float) $yr['negative_marking_ratio'],
+            'access_type' => $isFree ? 'free' : 'paid',
+        ];
+    }
+
+    // 2. Also include published legacy `tests` if any
     $where = ['t.status = "published"'];
     $params = [];
     if ($examFilter !== '') {
-        $where[] = 'e.code = ?';
+        $where[] = 'REPLACE(UPPER(e.code), "_", " ") = REPLACE(UPPER(?), "_", " ")';
         $params[] = $examFilter;
     }
     if (in_array($accessFilter, ['free', 'paid'], true)) {
@@ -24,26 +71,27 @@ try {
         $params[] = $accessFilter;
     }
     $tStmt = $pdo->prepare(
-        'SELECT t.*, e.code AS exam_code, e.name AS exam_name, s.name AS subject_name,
+        'SELECT t.id, t.title, t.duration_minutes, t.negative_marking_ratio, t.access_type, e.code AS exam_code,
                 (SELECT COUNT(*) FROM test_questions tq WHERE tq.test_id = t.id) AS question_count
          FROM tests t
          JOIN exams e ON e.id = t.exam_id
-         LEFT JOIN subjects s ON s.id = t.subject_id
          WHERE ' . implode(' AND ', $where) . '
          ORDER BY FIELD(t.access_type, "free", "paid"), t.id DESC
-         LIMIT 60'
+         LIMIT 30'
     );
     $tStmt->execute($params);
-    $tests = $tStmt->fetchAll();
-
-    $series = $pdo->query(
-        'SELECT ts.*, e.code AS exam_code, s.name AS subject_name
-         FROM test_series ts
-         JOIN exams e ON e.id = ts.exam_id
-         LEFT JOIN subjects s ON s.id = ts.subject_id
-         WHERE ts.status = "published"
-         ORDER BY ts.id ASC'
-    )->fetchAll();
+    foreach ($tStmt->fetchAll() as $tr) {
+        $tests[] = [
+            'kind' => 'test',
+            'id' => (int) $tr['id'],
+            'title' => (string) $tr['title'],
+            'exam_code' => (string) $tr['exam_code'],
+            'question_count' => (int) $tr['question_count'],
+            'duration_minutes' => (int) $tr['duration_minutes'],
+            'negative_marking_ratio' => (float) $tr['negative_marking_ratio'],
+            'access_type' => (string) $tr['access_type'],
+        ];
+    }
 } catch (Throwable) {}
 ?>
 
@@ -130,10 +178,15 @@ try {
             </div>
 
             <div class="mt-5 pt-3 border-t border-[#E2E8F0] flex items-center justify-between gap-2">
+              <?php
+                $launchHref = ($t['kind'] ?? 'test') === 'ywp'
+                    ? 'exam-simulator.php?ywp_id=' . (int) $t['id']
+                    : 'exam-simulator.php?test_id=' . (int) $t['id'];
+              ?>
               <?php if ($isFree || $loggedUser): ?>
-                <a href="exam-simulator.php?test_id=<?= (int) $t['id'] ?>"
+                <a href="<?= $launchHref ?>"
                    class="w-full py-2.5 rounded-xl accent-bg text-white text-center text-xs font-bold">
-                  Start Test &rarr;
+                  Attempt Test &rarr;
                 </a>
               <?php else: ?>
                 <a href="courses.php#passPlansSection"

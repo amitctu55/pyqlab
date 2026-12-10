@@ -32,6 +32,36 @@ $showTopSearch = false;
 $showTargetSwitcher = false;
 
 require_once __DIR__ . '/includes/student_header.php';
+require_once __DIR__ . '/includes/student_access.php';
+
+$activeSubs = getStudentActiveSubscriptions($pdo, $userId);
+$cartItemsCount = isset($_SESSION['cart']) && is_array($_SESSION['cart']) ? count($_SESSION['cart']) : 0;
+
+// Fetch available published Year-Wise Papers + Tests with access status
+$availableTests = [];
+try {
+    $ywpRows = $pdo->query(
+        'SELECT ywp.id, ywp.paper_title AS title, ywp.paper_year, ywp.duration_mins, ec.exam_code, se.sub_exam_code
+         FROM year_wise_papers ywp
+         JOIN exam_categories ec ON ec.id = ywp.exam_category_id
+         JOIN sub_exams se ON se.id = ywp.sub_exam_id
+         WHERE ywp.status = "published" AND ec.is_active = 1 AND se.is_active = 1
+         ORDER BY ywp.is_free_trial DESC, ywp.paper_year ASC, ywp.id ASC
+         LIMIT 24'
+    )->fetchAll();
+    foreach ($ywpRows as $yr) {
+        $acc = hasStudentTestAccess($pdo, $userId, 0, (int) $yr['id'], 0);
+        $availableTests[] = [
+            'title' => (string) $yr['title'],
+            'exam_code' => (string) $yr['exam_code'] . ' • ' . (string) $yr['sub_exam_code'],
+            'year' => (int) $yr['paper_year'],
+            'duration' => (int) $yr['duration_mins'],
+            'url' => 'exam-simulator.php?ywp_id=' . (int) $yr['id'],
+            'allowed' => $acc['allowed'],
+            'sub_exam' => $acc['sub_exam'] ?? null,
+        ];
+    }
+} catch (Throwable) {}
 
 $attFlash = $_SESSION['att_flash'] ?? null;
 unset($_SESSION['att_flash']);
@@ -74,6 +104,101 @@ if ($completedCount > 0) {
     <span><?= htmlspecialchars((string) $attFlash, ENT_QUOTES, 'UTF-8') ?></span>
     <button type="button" onclick="this.parentElement.remove()" class="text-base leading-none">&times;</button>
   </div>
+<?php endif; ?>
+
+<!-- Top Action Header -->
+<section class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
+  <div>
+    <div class="text-[11px] font-extrabold uppercase tracking-wider text-[#F97316]">Student Learning Hub</div>
+    <h2 class="text-xl font-extrabold text-[#0F3D2E]">My Learning &amp; Attempt History</h2>
+  </div>
+  <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
+    <a href="#bucketListSection" class="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[#0F3D2E] hover:bg-emerald-100 transition">
+      My Bucket List (<?= count($activeSubs) ?>)
+    </a>
+    <a href="courses.php" class="px-3.5 py-2 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white transition">
+      + Browse Courses
+    </a>
+    <a href="cart.php" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0F3D2E] transition">
+      Cart (<?= $cartItemsCount ?>)
+    </a>
+  </div>
+</section>
+
+<!-- Section B: Your Bucket List (Purchased Courses & Active Passes) -->
+<section id="bucketListSection" class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+    <div>
+      <h3 class="text-base font-extrabold text-[#0F3D2E]">Your Bucket List (My Purchased Courses &amp; Active Passes)</h3>
+      <p class="text-xs text-slate-500">Active subscriptions and unlocked sub-courses on your account</p>
+    </div>
+    <a href="courses.php" class="text-xs font-bold text-[#F97316] hover:underline">Browse More Courses &rarr;</a>
+  </div>
+
+  <?php if (empty($activeSubs)): ?>
+    <div class="rounded-2xl bg-[#F4F8F6] border border-dashed border-slate-300 p-6 text-center space-y-3">
+      <p class="text-xs sm:text-sm text-slate-600 font-semibold">
+        Your Bucket List is currently empty. Unlock 2011–2026 PYQ papers and mock tests to start practicing.
+      </p>
+      <a href="courses.php" class="inline-block px-5 py-2.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-xs font-extrabold transition">
+        Browse Courses &rarr;
+      </a>
+    </div>
+  <?php else: ?>
+    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <?php foreach ($activeSubs as $sub): ?>
+        <div class="rounded-2xl bg-[#F4F8F6] border border-emerald-200 p-4 flex flex-col justify-between space-y-3">
+          <div>
+            <span class="inline-block px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase">
+              ✓ Purchased &amp; Active
+            </span>
+            <h4 class="font-extrabold text-sm text-[#0F3D2E] mt-2"><?= htmlspecialchars((string) $sub['item_name'], ENT_QUOTES, 'UTF-8') ?></h4>
+            <div class="text-[11px] text-slate-600 mt-1">
+              Valid till: <strong><?= !empty($sub['valid_until']) ? date('d M Y', strtotime((string) $sub['valid_until'])) : 'Lifetime Access' ?></strong>
+            </div>
+          </div>
+          <a href="student.php" class="block text-center py-2 rounded-xl bg-[#0F3D2E] hover:bg-[#14533D] text-white text-xs font-bold transition">
+            Practice Papers Now &rarr;
+          </a>
+        </div>
+      <?php endforeach; ?>
+    </div>
+  <?php endif; ?>
+</section>
+
+<!-- Available Papers / Test Launcher -->
+<?php if (!empty($availableTests)): ?>
+<section class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+    <h3 class="text-base font-extrabold text-[#0F3D2E]">Available Papers &amp; Test Launcher</h3>
+    <span class="text-xs text-slate-500"><?= count($availableTests) ?> Published Paper(s)</span>
+  </div>
+  <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+    <?php foreach ($availableTests as $at):
+      $cId = (int) ($at['sub_exam']['course_id'] ?? 1);
+      $cPrice = (float) ($at['sub_exam']['selling_price'] ?? 499);
+    ?>
+      <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 flex flex-col justify-between space-y-3">
+        <div>
+          <div class="flex items-center justify-between gap-1">
+            <span class="px-2 py-0.5 rounded bg-[#0F3D2E] text-white text-[10px] font-extrabold"><?= htmlspecialchars($at['exam_code'], ENT_QUOTES, 'UTF-8') ?></span>
+            <span class="text-[11px] font-bold text-slate-500"><?= $at['duration'] ?>m</span>
+          </div>
+          <div class="font-extrabold text-[#0F3D2E] mt-2 line-clamp-2"><?= htmlspecialchars($at['title'], ENT_QUOTES, 'UTF-8') ?></div>
+        </div>
+        <?php if ($at['allowed']): ?>
+          <a href="<?= htmlspecialchars($at['url'], ENT_QUOTES, 'UTF-8') ?>" class="block text-center py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold transition">
+            Start / Re-Attempt Test &rarr;
+          </a>
+        <?php else: ?>
+          <a href="checkout.php?type=course&id=<?= $cId ?>" class="block text-center py-2 rounded-lg bg-[#F97316] hover:bg-orange-600 text-white font-extrabold transition">
+            Buy Course (₹<?= number_format($cPrice, 0) ?>) &rarr;
+          </a>
+        <?php endif; ?>
+      </div>
+    <?php endforeach; ?>
+  </div>
+</section>
 <?php endif; ?>
 
 <!-- Summary KPI Cards -->

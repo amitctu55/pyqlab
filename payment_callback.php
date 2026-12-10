@@ -283,5 +283,13 @@ if ($sessionId !== '') {
     } catch (Throwable) {}
 }
 
+if (!empty($_SESSION['return_to_test_url'])) {
+    $_SESSION['last_unlocked_test_url'] = $_SESSION['return_to_test_url'];
+    $_SESSION['last_unlocked_test_label'] = $_SESSION['return_to_test_label'] ?? 'Unlocked Test';
+    unset($_SESSION['return_to_test_url'], $_SESSION['return_to_test_label']);
+    header('Location: cart.php?payment=success');
+    exit;
+}
+
 header('Location: student.php?payment=success');
 exit;

@@ -6,22 +6,39 @@ require_once __DIR__ . '/includes/public_header.php';
 
 $selectedExamFilter = trim((string) ($_GET['exam'] ?? ''));
 
+$examCategories = [];
 $coursesByExam = [];
 try {
     $cRows = $pdo->query(
-        'SELECT id, exam_category, sub_course_name, title, price_inr, mrp_inr, first_test_free
-         FROM courses WHERE is_active = 1
-         ORDER BY FIELD(exam_category, "UPSC", "UPPSC", "BPSC", "UGC NET"), id ASC'
+        'SELECT se.id AS sub_exam_id, ec.exam_code, ec.exam_name, se.sub_exam_code, se.sub_exam_full_name,
+                se.access_type, se.selling_price, se.mrp_price, se.first_paper_free,
+                c.id AS course_id,
+                COUNT(DISTINCT ywp.id) AS paper_count,
+                (SELECT COUNT(*) FROM pyq_questions pq JOIN year_wise_papers yp ON yp.id = pq.paper_id WHERE pq.sub_exam_id = se.id AND yp.status = "published" AND pq.status = "published") AS question_count
+         FROM sub_exams se
+         JOIN exam_categories ec ON ec.id = se.exam_category_id
+         JOIN year_wise_papers ywp ON ywp.sub_exam_id = se.id AND ywp.status = "published"
+         LEFT JOIN courses c ON REPLACE(UPPER(c.exam_category), "_", " ") = REPLACE(UPPER(ec.exam_code), "_", " ") AND UPPER(c.sub_course_name) = UPPER(se.sub_exam_code)
+         WHERE ec.is_active = 1 AND se.is_active = 1 AND se.is_purchasable = 1
+         GROUP BY se.id
+         ORDER BY ec.id ASC, se.id ASC'
     )->fetchAll();
     foreach ($cRows as $r) {
-        $coursesByExam[$r['exam_category']][] = [
-            'id' => (int) $r['id'],
-            'exam' => (string) $r['exam_category'],
-            'sub' => (string) $r['sub_course_name'],
-            'title' => (string) $r['title'],
-            'price' => (float) $r['price_inr'],
-            'mrp' => (float) $r['mrp_inr'],
-            'first_test_free' => (int) $r['first_test_free'],
+        $examKey = str_replace('_', ' ', strtoupper((string) $r['exam_code']));
+        if (!isset($examCategories[$examKey])) {
+            $examCategories[$examKey] = (string) $r['exam_name'];
+        }
+        $coursesByExam[$examKey][] = [
+            'id' => (int) ($r['course_id'] ?: $r['sub_exam_id']),
+            'sub_exam_id' => (int) $r['sub_exam_id'],
+            'exam' => $examKey,
+            'sub' => (string) $r['sub_exam_code'],
+            'full_name' => (string) $r['sub_exam_full_name'],
+            'price' => ($r['access_type'] === 'free') ? 0.0 : (float) $r['selling_price'],
+            'mrp' => (float) $r['mrp_price'],
+            'first_test_free' => (int) $r['first_paper_free'],
+            'paper_count' => (int) $r['paper_count'],
+            'question_count' => (int) $r['question_count'],
         ];
     }
 } catch (Throwable) {
@@ -57,7 +74,7 @@ if (empty($passPlans)) {
     </div>
     <div class="flex flex-wrap gap-2 text-xs font-bold">
       <a href="courses.php" class="px-3.5 py-2 rounded-xl border <?= $selectedExamFilter === '' ? 'accent-bg text-white border-transparent' : 'bg-white border-[#E2E8F0] text-[#0F172A]' ?>">All Exams</a>
-      <?php foreach (array_keys($examMeta) as $ex): ?>
+      <?php foreach (array_keys($coursesByExam) as $ex): ?>
         <a href="courses.php?exam=<?= urlencode($ex) ?>" class="px-3.5 py-2 rounded-xl border <?= strcasecmp($selectedExamFilter, $ex) === 0 ? 'accent-bg text-white border-transparent' : 'bg-white border-[#E2E8F0] text-[#0F172A]' ?>">
           <?= htmlspecialchars($ex, ENT_QUOTES, 'UTF-8') ?>
         </a>
@@ -74,25 +91,29 @@ if (empty($passPlans)) {
     </div>
 
     <div class="grid md:grid-cols-2 gap-5" id="coursesGrid">
-      <?php foreach ($examMeta as $examKey => $meta):
+      <?php
+        $renderedAnyCourse = false;
+        foreach ($coursesByExam as $examKey => $subCourses):
           if ($selectedExamFilter !== '' && strcasecmp($selectedExamFilter, $examKey) !== 0) continue;
-          $subCourses = $coursesByExam[$examKey] ?? [];
           if (empty($subCourses)) continue;
+          $renderedAnyCourse = true;
+          $meta = $examMeta[$examKey] ?? ['eyebrow' => 'EXAM PROGRAM', 'desc' => 'Authentic bilingual PYQ papers with official keys and explanations.'];
           $first = $subCourses[0];
       ?>
       <div class="bg-[#F8FAFC] rounded-2xl border border-[#E2E8F0] p-6 flex flex-col justify-between gap-4 accent-border-hover" data-exam-card="<?= htmlspecialchars($examKey, ENT_QUOTES, 'UTF-8') ?>">
         <div>
           <div class="text-[11px] font-bold uppercase tracking-[0.06em] accent-text"><?= htmlspecialchars($meta['eyebrow'], ENT_QUOTES, 'UTF-8') ?></div>
-          <h3 class="text-xl font-extrabold text-[#0F172A] mt-1"><?= htmlspecialchars($examKey, ENT_QUOTES, 'UTF-8') ?> PYQs</h3>
+          <h3 class="text-xl font-extrabold text-[#0F172A] mt-1"><?= htmlspecialchars($examCategories[$examKey] ?? ($examKey . ' PYQs'), ENT_QUOTES, 'UTF-8') ?></h3>
           <p class="text-xs text-[#475569] mt-1 leading-relaxed"><?= htmlspecialchars($meta['desc'], ENT_QUOTES, 'UTF-8') ?></p>
 
           <label class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mt-4 mb-1.5">Select Sub-Course</label>
           <select class="course-sub-select w-full px-3 py-2.5 rounded-xl border border-[#CBD5E1] bg-white text-xs font-bold text-[#0F172A] outline-none">
             <?php foreach ($subCourses as $sc): ?>
               <option value="<?= (int) $sc['id'] ?>"
+                      data-sub-exam-id="<?= (int) $sc['sub_exam_id'] ?>"
                       data-sub="<?= htmlspecialchars($sc['sub'], ENT_QUOTES, 'UTF-8') ?>"
                       data-price="<?= number_format((float) $sc['price'], 0, '.', '') ?>">
-                <?= htmlspecialchars($sc['sub'], ENT_QUOTES, 'UTF-8') ?> — ₹<?= number_format((float) $sc['price'], 0) ?>
+                <?= htmlspecialchars($sc['sub'], ENT_QUOTES, 'UTF-8') ?> (<?= (int) $sc['paper_count'] ?> Papers • <?= (int) $sc['question_count'] ?> Qs) — ₹<?= number_format((float) $sc['price'], 0) ?>
               </option>
             <?php endforeach; ?>
           </select>
@@ -104,9 +125,9 @@ if (empty($passPlans)) {
             <span class="course-price-badge px-2.5 py-1 rounded-lg bg-white border border-[#E2E8F0] text-sm font-extrabold text-[#0F172A]">₹<?= number_format((float) $first['price'], 0) ?></span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
-            <a href="course_papers.php?course_id=<?= (int) $first['id'] ?>&free=1"
+            <a href="course_papers.php?sub_exam_id=<?= (int) $first['sub_exam_id'] ?>&course_id=<?= (int) $first['id'] ?>&free=1"
                class="course-free-link px-3 py-1.5 rounded-lg bg-white border border-[#CBD5E1] hover:border-[#94A3B8] text-[#0F172A] text-xs font-semibold smooth-200">
-              Try Free Test
+              View Papers
             </a>
             <button type="button" onclick="handleCourseCartClick(this)"
               class="px-3 py-1.5 rounded-lg bg-white border border-[#CBD5E1] hover:border-[#94A3B8] text-[#0F172A] text-xs font-semibold smooth-200">
@@ -124,6 +145,11 @@ if (empty($passPlans)) {
         </div>
       </div>
       <?php endforeach; ?>
+      <?php if (!$renderedAnyCourse): ?>
+        <div class="col-span-full rounded-2xl bg-[#F8FAFC] border border-dashed border-[#CBD5E1] p-10 text-center text-sm text-[#64748B]">
+          No published courses are available for this exam category yet.
+        </div>
+      <?php endif; ?>
     </div>
   </section>
   <?php endif; ?>
@@ -197,9 +223,10 @@ if (empty($passPlans)) {
     const opt = sel.options[sel.selectedIndex];
     const card = sel.closest('[data-exam-card]');
     const courseId = sel.value;
+    const subExamId = opt.dataset.subExamId || '';
     card.querySelector('.course-sub-badge').textContent = opt.dataset.sub || '';
     card.querySelector('.course-price-badge').textContent = `₹${opt.dataset.price || '499'}`;
-    card.querySelector('.course-free-link').href = `course_papers.php?course_id=${encodeURIComponent(courseId)}&free=1`;
+    card.querySelector('.course-free-link').href = `course_papers.php?sub_exam_id=${encodeURIComponent(subExamId)}&course_id=${encodeURIComponent(courseId)}&free=1`;
     card.querySelector('.course-buy-id').value = courseId;
   });
 

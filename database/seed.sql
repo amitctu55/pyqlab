@@ -96,18 +96,16 @@ INSERT INTO `exam_stages` (`id`, `exam_id`, `name`, `slug`, `sort_order`) VALUES
 (6, 4, 'Paper 2 (Subject)', 'ugc-paper-2', 2)
 ON DUPLICATE KEY UPDATE `name` = VALUES(`name`);
 
--- 5. Humanities Subjects
+-- 5. Core 7 Subjects
 INSERT INTO `subjects` (`id`, `name`, `name_hi`, `slug`, `icon`) VALUES
 (1, 'History', 'इतिहास', 'history', 'landmark'),
-(2, 'Political Science & IR', 'राजनीति विज्ञान एवं अंतरराष्ट्रीय संबंध', 'polity-ir', 'scale'),
-(3, 'Sociology', 'समाजशास्त्र', 'sociology', 'users'),
-(4, 'Geography', 'भूगोल', 'geography', 'globe'),
-(5, 'Philosophy', 'दर्शनशास्त्र', 'philosophy', 'compass'),
-(6, 'Economics', 'अर्थशास्त्र', 'economics', 'trending-up'),
-(7, 'Public Administration', 'लोक प्रशासन', 'pub-admin', 'building'),
-(8, 'Psychology', 'मनोविज्ञान', 'psychology', 'brain'),
-(9, 'Hindi / English Literature', 'हिंदी / अंग्रेजी साहित्य', 'literature', 'book-open')
-ON DUPLICATE KEY UPDATE `name` = VALUES(`name`);
+(2, 'Polity', 'राजव्यवस्था', 'polity', 'scale'),
+(3, 'Geography', 'भूगोल', 'geography', 'globe'),
+(4, 'Economy', 'अर्थव्यवस्था', 'economy', 'trending-up'),
+(5, 'Science and Technology', 'विज्ञान एवं प्रौद्योगिकी', 'science-and-technology', 'cpu'),
+(6, 'Environment', 'पर्यावरण एवं पारिस्थितिकी', 'environment', 'leaf'),
+(7, 'Current Affairs', 'समसामयिकी', 'current-affairs', 'newspaper')
+ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `name_hi` = VALUES(`name_hi`), `slug` = VALUES(`slug`);
 
 -- 6. Topics
 INSERT INTO `topics` (`id`, `subject_id`, `parent_id`, `name`, `name_hi`, `slug`, `level`) VALUES

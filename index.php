@@ -17,7 +17,23 @@ try {
     $homeAchievers = $pdo->query('SELECT * FROM achievers WHERE is_featured = 1 ORDER BY sort_order ASC, id DESC LIMIT 3')->fetchAll();
 } catch (Throwable) {}
 try {
-    $homeCourses = $pdo->query('SELECT id, exam_category, sub_course_name, title, price_inr, mrp_inr FROM courses WHERE is_active = 1 ORDER BY FIELD(exam_category, "UPSC", "UPPSC", "BPSC", "UGC NET"), id ASC LIMIT 4')->fetchAll();
+    $homeCourses = $pdo->query(
+        'SELECT se.id AS sub_exam_id, ec.exam_code, ec.exam_name, se.sub_exam_code, se.sub_exam_full_name,
+                se.access_type, se.selling_price, se.mrp_price, se.first_paper_free,
+                c.id AS course_id,
+                COUNT(DISTINCT ywp.id) AS paper_count,
+                MIN(ywp.paper_year) AS min_year,
+                MAX(ywp.paper_year) AS max_year,
+                (SELECT COUNT(*) FROM pyq_questions pq JOIN year_wise_papers yp ON yp.id = pq.paper_id WHERE pq.sub_exam_id = se.id AND yp.status = "published" AND pq.status = "published") AS question_count
+         FROM sub_exams se
+         JOIN exam_categories ec ON ec.id = se.exam_category_id
+         JOIN year_wise_papers ywp ON ywp.sub_exam_id = se.id AND ywp.status = "published"
+         LEFT JOIN courses c ON REPLACE(UPPER(c.exam_category), "_", " ") = REPLACE(UPPER(ec.exam_code), "_", " ") AND UPPER(c.sub_course_name) = UPPER(se.sub_exam_code)
+         WHERE ec.is_active = 1 AND se.is_active = 1 AND se.is_purchasable = 1
+         GROUP BY se.id
+         ORDER BY ec.id ASC, se.id ASC
+         LIMIT 4'
+    )->fetchAll();
 } catch (Throwable) {}
 try {
     $homeMentors = $pdo->query('SELECT id, full_name, title_bio, exams_csv, experience_years, rating, slot_status FROM mentors WHERE is_active = 1 ORDER BY id ASC LIMIT 3')->fetchAll();
@@ -115,7 +131,7 @@ try {
     </section>
     <?php endif; ?>
 
-    <?php if ($cmsEnabled('show_courses_section') && !empty($homeCourses)): ?>
+    <?php if ($cmsEnabled('show_courses_section')): ?>
     <!-- Featured Courses & Sub-Courses -->
     <section class="bg-white rounded-3xl border border-[#E2E8F0] p-6 sm:p-8 card-elevation">
       <div class="flex flex-wrap items-end justify-between gap-3 mb-6">
@@ -125,21 +141,48 @@ try {
         </div>
         <a href="courses.php" class="text-xs font-bold accent-text hover:underline">Explore All Courses &rarr;</a>
       </div>
+      <?php if (empty($homeCourses)): ?>
+        <div class="rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] p-8 text-center text-xs text-[#475569]">
+          No published courses are available yet. Publish a year-wise paper in Admin to list courses here.
+        </div>
+      <?php else: ?>
       <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <?php foreach ($homeCourses as $hc): ?>
+        <?php foreach ($homeCourses as $hc):
+          $isFree = ($hc['access_type'] ?? 'paid') === 'free';
+          $price = $isFree ? 0.0 : (float) ($hc['selling_price'] ?? 499);
+          $mrp = (float) ($hc['mrp_price'] ?? 999);
+          $yrSpan = (!empty($hc['min_year']) && !empty($hc['max_year'])) ? ($hc['min_year'] . '–' . $hc['max_year']) : '2011–2026';
+          $courseHref = 'course_papers.php?sub_exam_id=' . (int) $hc['sub_exam_id'] . (!empty($hc['course_id']) ? '&course_id=' . (int) $hc['course_id'] : '');
+        ?>
         <div class="bg-[#F8FAFC] rounded-2xl border border-[#E2E8F0] p-5 flex flex-col justify-between accent-border-hover">
           <div>
-            <span class="inline-block px-2.5 py-0.5 rounded-full accent-soft-bg accent-text text-[10px] font-bold uppercase"><?= htmlspecialchars((string) $hc['exam_category'], ENT_QUOTES, 'UTF-8') ?></span>
-            <h3 class="text-sm font-extrabold text-[#0F172A] mt-2"><?= htmlspecialchars((string) $hc['title'], ENT_QUOTES, 'UTF-8') ?></h3>
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="inline-block px-2.5 py-0.5 rounded-full accent-soft-bg accent-text text-[10px] font-bold uppercase"><?= htmlspecialchars((string) $hc['exam_code'], ENT_QUOTES, 'UTF-8') ?></span>
+              <?php if ($isFree): ?>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">Free</span>
+              <?php elseif (!empty($hc['first_paper_free'])): ?>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">1st Paper Free</span>
+              <?php endif; ?>
+            </div>
+            <h3 class="text-sm font-extrabold text-[#0F172A] mt-2"><?= htmlspecialchars((string) $hc['exam_code'] . ' ' . (string) $hc['sub_exam_code'], ENT_QUOTES, 'UTF-8') ?> <span class="font-semibold text-[#475569]">(<?= htmlspecialchars($yrSpan, ENT_QUOTES, 'UTF-8') ?>)</span></h3>
+            <p class="text-[11px] text-[#475569] mt-0.5 line-clamp-1"><?= htmlspecialchars((string) $hc['sub_exam_full_name'], ENT_QUOTES, 'UTF-8') ?></p>
+            <div class="text-[11px] font-semibold text-[#64748B] mt-2"><?= (int) $hc['paper_count'] ?> Paper(s) &bull; <?= (int) $hc['question_count'] ?> Qs</div>
             <div class="flex items-baseline gap-2 my-2">
-              <span class="text-xl font-extrabold text-[#0F172A]">₹<?= number_format((float) $hc['price_inr'], 0) ?></span>
-              <span class="text-xs text-[#94A3B8] line-through">₹<?= number_format((float) $hc['mrp_inr'], 0) ?></span>
+              <?php if ($isFree): ?>
+                <span class="text-xl font-extrabold text-emerald-700">FREE</span>
+              <?php else: ?>
+                <span class="text-xl font-extrabold text-[#0F172A]">₹<?= number_format($price, 0) ?></span>
+                <?php if ($mrp > $price): ?>
+                  <span class="text-xs text-[#94A3B8] line-through">₹<?= number_format($mrp, 0) ?></span>
+                <?php endif; ?>
+              <?php endif; ?>
             </div>
           </div>
-          <a href="courses.php?exam=<?= urlencode((string) $hc['exam_category']) ?>" class="mt-3 block py-2 rounded-xl accent-bg text-white text-center text-xs font-bold">View Course &rarr;</a>
+          <a href="<?= htmlspecialchars($courseHref, ENT_QUOTES, 'UTF-8') ?>" class="mt-3 block py-2 rounded-xl accent-bg text-white text-center text-xs font-bold">View Course &rarr;</a>
         </div>
         <?php endforeach; ?>
       </div>
+      <?php endif; ?>
     </section>
     <?php endif; ?>
 

@@ -98,12 +98,29 @@ function sanitizeAndPriceCart(PDO $pdo, array $rawItems): array
             $exam = trim((string) ($parts[0] ?? ''));
             $sub = trim((string) ($parts[1] ?? ''));
             $price = 499.00;
+            $durationDays = 365;
             if ($exam !== '' && $sub !== '') {
-                $stmt = $pdo->prepare('SELECT selling_price FROM sub_course_pricing WHERE exam_category = ? AND sub_course_name = ? LIMIT 1');
-                $stmt->execute([$exam, $sub]);
-                $dbPrice = $stmt->fetchColumn();
-                if ($dbPrice !== false) {
-                    $price = (float) $dbPrice;
+                $seStmt = $pdo->prepare(
+                    'SELECT se.access_type, se.selling_price, se.validity_days
+                     FROM sub_exams se
+                     JOIN exam_categories ec ON ec.id = se.exam_category_id
+                     WHERE REPLACE(UPPER(ec.exam_code), "_", " ") = REPLACE(UPPER(?), "_", " ")
+                       AND UPPER(se.sub_exam_code) = UPPER(?)
+                       AND se.is_active = 1
+                     LIMIT 1'
+                );
+                $seStmt->execute([$exam, $sub]);
+                $seRow = $seStmt->fetch();
+                if ($seRow) {
+                    $price = ($seRow['access_type'] === 'free') ? 0.00 : (float) $seRow['selling_price'];
+                    $durationDays = max(1, (int) ($seRow['validity_days'] ?? 365));
+                } else {
+                    $stmt = $pdo->prepare('SELECT selling_price FROM sub_course_pricing WHERE exam_category = ? AND sub_course_name = ? LIMIT 1');
+                    $stmt->execute([$exam, $sub]);
+                    $dbPrice = $stmt->fetchColumn();
+                    if ($dbPrice !== false) {
+                        $price = (float) $dbPrice;
+                    }
                 }
             }
             $seen[$key] = true;
@@ -112,8 +129,8 @@ function sanitizeAndPriceCart(PDO $pdo, array $rawItems): array
                 'item_id' => $itemId,
                 'item_name' => trim((string) ($item['item_name'] ?? ($exam . ' ' . $sub . ' (2011–2026)'))),
                 'exam_category' => $exam ?: 'COURSE',
-                'validity_label' => '2011–2026 Access',
-                'duration_days' => 365,
+                'validity_label' => ($durationDays >= 3650 ? 'Lifetime Access' : $durationDays . ' Days Access'),
+                'duration_days' => $durationDays,
                 'price' => round($price, 2),
             ];
         }

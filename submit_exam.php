@@ -27,6 +27,7 @@ if ($csrfPost === '' || $csrfSession === '' || !hash_equals($csrfSession, $csrfP
 }
 
 $attemptId = (int) ($_POST['attempt_id'] ?? 0);
+$ywpId = (int) ($_POST['ywp_id'] ?? 0);
 $submittedAnswers = is_array($_POST['answers'] ?? null) ? $_POST['answers'] : [];
 $autoSubmitted = ($_POST['auto_submitted'] ?? '0') === '1';
 $timeRemaining = max(0, (int) ($_POST['time_remaining_seconds'] ?? 0));
@@ -70,7 +71,21 @@ if ($paperId > 0) {
 }
 
 // Fetch all questions for this paper / test
-if ($paperId > 0) {
+if ($ywpId > 0) {
+    $yMeta = $pdo->prepare('SELECT negative_marks FROM year_wise_papers WHERE id = ? LIMIT 1');
+    $yMeta->execute([$ywpId]);
+    $yNeg = $yMeta->fetchColumn();
+    if ($yNeg !== false) {
+        $defaultNeg = (float) $yNeg;
+    }
+    $qStmt = $pdo->prepare(
+        'SELECT id, correct_option, ? AS marks, ? AS negative_marks
+         FROM pyq_questions
+         WHERE paper_id = ? AND status = "published"
+         ORDER BY id ASC'
+    );
+    $qStmt->execute([$defaultMarks, $defaultNeg, $ywpId]);
+} elseif ($paperId > 0) {
     $qStmt = $pdo->prepare(
         'SELECT id, correct_option, marks, negative_marks
          FROM questions

@@ -1,20 +1,26 @@
 <?php
 declare(strict_types=1);
 
+if (!headers_sent()) {
+    header('Content-Type: text/html; charset=utf-8');
+}
+
 if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
 }
 
 require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/student_access.php';
 
 $userId = !empty($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0;
 if ($userId <= 0) {
+    $_SESSION['redirect_after_login'] = $_SERVER['REQUEST_URI'] ?? 'student.php';
     header('Location: login.php');
     exit;
 }
 
 $uStmt = $pdo->prepare(
-    'SELECT u.id, u.full_name, u.email, u.phone, u.preferred_exam, r.name AS role_name, r.slug AS role_slug
+    'SELECT u.id, u.full_name, u.email, u.phone, u.preferred_exam, u.preferred_lang, r.name AS role_name, r.slug AS role_slug
      FROM users u
      LEFT JOIN roles r ON r.id = u.role_id
      WHERE u.id = ? LIMIT 1'
@@ -24,6 +30,16 @@ $student = $uStmt->fetch();
 if (!$student) {
     header('Location: login.php');
     exit;
+}
+
+// Active Subscriptions for Sidebar Badge
+$sidebarSubs = getStudentActiveSubscriptions($pdo, $userId);
+$hasProPass = false;
+foreach ($sidebarSubs as $ss) {
+    if (in_array(strtolower((string) ($ss['item_type'] ?? '')), ['pass_plan', 'pass'], true)) {
+        $hasProPass = true;
+        break;
+    }
 }
 
 // Live sidebar badge counts
@@ -37,9 +53,11 @@ try {
     $bmCntStmt->execute([$userId]);
     $sidebarBookmarksCount = (int) $bmCntStmt->fetchColumn();
 } catch (Throwable) {
-    $bmCntStmt = $pdo->prepare('SELECT COUNT(*) FROM bookmarks WHERE user_id = ?');
-    $bmCntStmt->execute([$userId]);
-    $sidebarBookmarksCount = (int) $bmCntStmt->fetchColumn();
+    try {
+        $bmCntStmt = $pdo->prepare('SELECT COUNT(*) FROM bookmarks WHERE user_id = ?');
+        $bmCntStmt->execute([$userId]);
+        $sidebarBookmarksCount = (int) $bmCntStmt->fetchColumn();
+    } catch (Throwable) {}
 }
 
 $cartCount = isset($_SESSION['cart']) && is_array($_SESSION['cart']) ? count($_SESSION['cart']) : 0;
@@ -50,8 +68,8 @@ $targetExam = (string) ($student['preferred_exam'] ?: 'UPSC');
 $currentStudentPage = basename($_SERVER['PHP_SELF']);
 
 $pageTitle = $pageTitle ?? 'Student PYQ Portal — PYQLAB';
-$pageBreadcrumb = $pageBreadcrumb ?? 'Available Test Series';
-$pageHeading = $pageHeading ?? 'PYQ Portal & Workspace';
+$pageBreadcrumb = $pageBreadcrumb ?? 'Dashboard Overview';
+$pageHeading = $pageHeading ?? 'Student Learning Portal';
 $showTopSearch = $showTopSearch ?? false;
 $showTargetSwitcher = $showTargetSwitcher ?? false;
 ?>
@@ -66,19 +84,19 @@ $showTargetSwitcher = $showTargetSwitcher ?? false;
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet">
   <script>
     tailwind.config = {
       theme: {
         extend: {
           colors: {
-            forest: '#0F3D2E',
-            forestdeep: '#14533D',
-            saffron: '#F97316',
-            mintbg: '#F4F8F6',
+            ocean: '#1E3A8A',
+            emeralddeep: '#065F46',
+            royal: '#2563EB',
+            icebg: '#F0F7FF',
           },
           fontFamily: {
-            sans: ['Plus Jakarta Sans', 'system-ui', 'sans-serif'],
+            sans: ['Plus Jakarta Sans', 'Noto Sans Devanagari', 'system-ui', 'sans-serif'],
             wordmark: ['Syne', 'Plus Jakarta Sans', 'sans-serif'],
           }
         }
@@ -87,9 +105,15 @@ $showTargetSwitcher = $showTargetSwitcher ?? false;
   </script>
   <style>
     body {
-      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
-      background-color: #F4F8F6;
+      font-family: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, sans-serif;
+      background-color: #F0F7FF;
       color: #0F172A;
+    }
+    .stu-card {
+      background: #FFFFFF;
+      border: 1px solid #DBEAFE;
+      border-radius: 14px;
+      box-shadow: 0 1px 3px rgba(30, 58, 138, 0.05);
     }
     .sidebar-collapsed { width: 80px !important; }
     .sidebar-collapsed .sidebar-label,
@@ -99,105 +123,133 @@ $showTargetSwitcher = $showTargetSwitcher ?? false;
     .sidebar-collapsed .sidebar-profile-card { justify-content: center; }
   </style>
 </head>
-<body class="bg-[#F4F8F6] text-slate-900 antialiased min-h-screen flex">
+<body class="bg-[#F0F7FF] text-slate-900 antialiased min-h-screen flex">
 
   <!-- Mobile Sidebar Backdrop -->
-  <div id="mobileBackdrop" onclick="closeStudentSidebar()" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs lg:hidden"></div>
+  <div id="mobileBackdrop" onclick="closeStudentSidebar()" class="hidden fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-xs lg:hidden"></div>
 
-  <!-- Left Navigation Sidebar -->
+  <!-- Collapsible Deep Ocean Blue -> Emerald Green Sidebar -->
   <aside id="portalSidebar"
-    class="fixed lg:sticky top-0 left-0 z-50 h-screen w-64 bg-[#0F3D2E] text-white flex flex-col shrink-0 shadow-xl transition-all duration-200 -translate-x-full lg:translate-x-0">
+    class="fixed lg:sticky top-0 left-0 z-50 h-screen w-64 bg-gradient-to-b from-[#0F172A] via-[#1E3A8A] to-[#065F46] text-white flex flex-col shrink-0 shadow-2xl transition-all duration-200 -translate-x-full lg:translate-x-0">
 
     <!-- Brand Header -->
     <div class="px-4 py-4 border-b border-white/10 flex items-center justify-between gap-2">
       <a href="index.php" class="flex items-center gap-2.5 min-w-0">
-        <span class="w-9 h-9 rounded-xl bg-white text-[#0F3D2E] font-extrabold text-sm flex items-center justify-center shrink-0 shadow-sm">
+        <span class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-emerald-400 text-white font-extrabold text-sm flex items-center justify-center shrink-0 shadow-sm">
           PQ
         </span>
         <div class="sidebar-brand-text min-w-0">
           <div class="font-wordmark text-base font-extrabold tracking-wider text-white leading-none">PYQLAB</div>
-          <div class="text-[9px] font-bold tracking-[0.14em] text-emerald-300 uppercase mt-1 truncate">DECODE EVERY EXAM</div>
+          <span class="inline-block mt-1 px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 text-[9px] font-bold tracking-wider uppercase">Student Portal</span>
         </div>
       </a>
       <button type="button" id="sidebarToggleBtn" onclick="toggleDesktopSidebar()" title="Collapse / Expand Sidebar"
-        class="hidden lg:flex w-7 h-7 rounded-lg bg-[#14533D] hover:bg-white/15 items-center justify-center text-emerald-200 hover:text-white transition shrink-0">
+        class="hidden lg:flex w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 items-center justify-center text-[#BAE6FD] hover:text-white transition shrink-0">
         <svg id="collapseIcon" class="w-4 h-4 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/>
         </svg>
       </button>
-      <button type="button" onclick="closeStudentSidebar()" class="lg:hidden w-7 h-7 rounded-lg bg-[#14533D] text-white font-bold">&times;</button>
+      <button type="button" onclick="closeStudentSidebar()" class="lg:hidden w-7 h-7 rounded-lg bg-white/10 text-white font-bold">&times;</button>
     </div>
 
-    <!-- Real Multi-Page Navigation Links -->
-    <nav class="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto text-sm font-semibold">
-      <a href="student.php"
-        class="sidebar-link flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition <?= $currentStudentPage === 'student.php' ? 'bg-[#14533D] text-white border border-white/10 shadow-xs' : 'text-emerald-100/85 hover:bg-[#14533D]/70 hover:text-white' ?>">
-        <svg class="w-4 h-4 shrink-0 <?= $currentStudentPage === 'student.php' ? 'text-[#F97316]' : '' ?>" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/>
-        </svg>
-        <span class="sidebar-label truncate">Dashboard / Test Series</span>
-      </a>
-
-      <a href="student_attempts.php"
-        class="sidebar-link flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl transition <?= in_array($currentStudentPage, ['student_attempts.php', 'results.php'], true) ? 'bg-[#14533D] text-white border border-white/10 shadow-xs' : 'text-emerald-100/85 hover:bg-[#14533D]/70 hover:text-white' ?>">
-        <span class="flex items-center gap-3 min-w-0">
-          <svg class="w-4 h-4 shrink-0 <?= in_array($currentStudentPage, ['student_attempts.php', 'results.php'], true) ? 'text-[#F97316]' : '' ?>" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
-          </svg>
-          <span class="sidebar-label truncate">My Attempts &amp; Analytics</span>
-        </span>
-        <span id="navAttemptsCount" class="sidebar-label px-2 py-0.5 rounded-full bg-white/15 text-[11px] font-bold"><?= $sidebarAttemptsCount ?></span>
-      </a>
-
-      <a href="student_bookmarks.php"
-        class="sidebar-link flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl transition <?= $currentStudentPage === 'student_bookmarks.php' ? 'bg-[#14533D] text-white border border-white/10 shadow-xs' : 'text-emerald-100/85 hover:bg-[#14533D]/70 hover:text-white' ?>">
-        <span class="flex items-center gap-3 min-w-0">
-          <svg class="w-4 h-4 shrink-0 <?= $currentStudentPage === 'student_bookmarks.php' ? 'text-[#F97316]' : '' ?>" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/>
-          </svg>
-          <span class="sidebar-label truncate">Bookmarked Questions</span>
-        </span>
-        <span id="bmCount" class="sidebar-label px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[11px] font-bold"><?= $sidebarBookmarksCount ?></span>
-      </a>
-
-      <a href="student_radar.php"
-        class="sidebar-link flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition <?= $currentStudentPage === 'student_radar.php' ? 'bg-[#14533D] text-white border border-white/10 shadow-xs' : 'text-emerald-100/85 hover:bg-[#14533D]/70 hover:text-white' ?>">
-        <svg class="w-4 h-4 shrink-0 <?= $currentStudentPage === 'student_radar.php' ? 'text-[#F97316]' : '' ?>" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"/>
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"/>
-        </svg>
-        <span class="sidebar-label truncate">Subject Strength Radar</span>
-      </a>
-
-      <a href="mentor_guidance.php"
-        class="sidebar-link w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition <?= $currentStudentPage === 'mentor_guidance.php' ? 'bg-[#F97316] text-white shadow-xs' : 'bg-[#F97316]/15 hover:bg-[#F97316] text-amber-200 hover:text-white border border-[#F97316]/40' ?>">
-        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
-        </svg>
-        <span class="sidebar-label truncate font-bold">Mentor Guidance</span>
-      </a>
-    </nav>
-
-    <!-- Sidebar Footer (User Profile Card) -->
-    <div class="p-3.5 border-t border-white/10 bg-[#0A2E22]">
+    <!-- Top Student Profile Summary Card -->
+    <div class="px-3.5 py-3 border-b border-white/10 bg-white/5">
       <div class="sidebar-profile-card flex items-center gap-3">
-        <div id="userAvatarInitials" class="w-10 h-10 rounded-xl bg-[#F97316] text-white font-extrabold text-sm flex items-center justify-center shrink-0">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 to-blue-500 text-white font-extrabold text-sm flex items-center justify-center shrink-0 shadow-xs">
           <?= htmlspecialchars($initials, ENT_QUOTES, 'UTF-8') ?>
         </div>
         <div class="sidebar-profile-meta min-w-0 flex-1">
-          <div id="userDisplayName" class="text-sm font-bold text-white truncate"><?= htmlspecialchars((string) $student['full_name'], ENT_QUOTES, 'UTF-8') ?></div>
-          <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
-            <span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold uppercase"><?= htmlspecialchars((string) ($student['role_name'] ?: 'Student'), ENT_QUOTES, 'UTF-8') ?></span>
-            <span id="userTargetExam" class="text-[11px] text-amber-300 font-semibold truncate">Target: <?= htmlspecialchars($targetExam, ENT_QUOTES, 'UTF-8') ?></span>
+          <div class="text-xs font-extrabold text-white truncate"><?= htmlspecialchars((string) $student['full_name'], ENT_QUOTES, 'UTF-8') ?></div>
+          <div class="text-[10px] text-[#BAE6FD] truncate"><?= htmlspecialchars((string) ($student['email'] ?: $student['phone']), ENT_QUOTES, 'UTF-8') ?></div>
+          <div class="mt-1">
+            <?php if ($hasProPass): ?>
+              <span class="inline-block px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[9px] font-extrabold tracking-wide uppercase">PRO PASS ACTIVE</span>
+            <?php elseif (!empty($sidebarSubs)): ?>
+              <span class="inline-block px-2 py-0.5 rounded-full bg-emerald-500/30 text-emerald-200 text-[9px] font-extrabold tracking-wide uppercase">COURSE ACTIVE</span>
+            <?php else: ?>
+              <span class="inline-block px-2 py-0.5 rounded-full bg-blue-500/40 text-[#BAE6FD] text-[9px] font-extrabold tracking-wide uppercase">FREE TIER</span>
+            <?php endif; ?>
           </div>
         </div>
       </div>
+    </div>
+
+    <!-- Student Navigation Links -->
+    <nav class="flex-1 px-3 py-3.5 space-y-1 overflow-y-auto text-xs font-semibold">
+      <?php
+        $navActive = 'bg-gradient-to-r from-blue-600 to-emerald-500 border-l-4 border-emerald-300 text-white font-bold shadow-sm';
+        $navIdle = 'text-[#BAE6FD] hover:bg-white/10 hover:text-white';
+      ?>
+      <a href="student.php" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-xl transition <?= $currentStudentPage === 'student.php' ? $navActive : $navIdle ?>">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+        <span class="sidebar-label truncate">Dashboard Overview</span>
+      </a>
+
+      <a href="student.php#bucket-list" class="sidebar-link flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition <?= $navIdle ?>">
+        <span class="flex items-center gap-3 min-w-0">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+          <span class="sidebar-label truncate">My Bucket List</span>
+        </span>
+        <span class="sidebar-label px-1.5 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 text-[10px] font-bold"><?= count($sidebarSubs) ?></span>
+      </a>
+
+      <a href="test-series.php" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-xl transition <?= $navIdle ?>">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+        <span class="sidebar-label truncate">Mock Test Series</span>
+      </a>
+
+      <a href="student_attempts.php" class="sidebar-link flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition <?= in_array($currentStudentPage, ['student_attempts.php', 'results.php'], true) ? $navActive : $navIdle ?>">
+        <span class="flex items-center gap-3 min-w-0">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+          <span class="sidebar-label truncate">My Attempts &amp; Scorecards</span>
+        </span>
+        <span class="sidebar-label px-1.5 py-0.5 rounded-full bg-white/15 text-[10px] font-bold"><?= $sidebarAttemptsCount ?></span>
+      </a>
+
+      <a href="student_bookmarks.php" class="sidebar-link flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition <?= $currentStudentPage === 'student_bookmarks.php' ? $navActive : $navIdle ?>">
+        <span class="flex items-center gap-3 min-w-0">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
+          <span class="sidebar-label truncate">Bookmarked Questions</span>
+        </span>
+        <span id="bmCount" class="sidebar-label px-1.5 py-0.5 rounded-full bg-blue-400/25 text-white text-[10px] font-bold"><?= $sidebarBookmarksCount ?></span>
+      </a>
+
+      <a href="student_radar.php" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-xl transition <?= $currentStudentPage === 'student_radar.php' ? $navActive : $navIdle ?>">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"/></svg>
+        <span class="sidebar-label truncate">Subject Strength Radar</span>
+      </a>
+
+      <a href="courses.php" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-xl transition <?= $navIdle ?>">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+        <span class="sidebar-label truncate">Browse Courses &amp; Passes</span>
+      </a>
+
+      <a href="cart.php" class="sidebar-link flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition <?= $navIdle ?>">
+        <span class="flex items-center gap-3 min-w-0">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+          <span class="sidebar-label truncate">My Cart &amp; Orders</span>
+        </span>
+        <span class="sidebar-label px-1.5 py-0.5 rounded-full bg-emerald-400/25 text-white text-[10px] font-bold"><?= $cartCount ?></span>
+      </a>
+
+      <a href="mentor_guidance.php" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-xl transition <?= $currentStudentPage === 'mentor_guidance.php' ? $navActive : $navIdle ?>">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
+        <span class="sidebar-label truncate">Mentor Guidance</span>
+      </a>
+    </nav>
+
+    <!-- Sidebar Footer -->
+    <div class="p-3.5 border-t border-white/10 bg-slate-950/30 space-y-2 text-xs">
+      <a href="index.php" class="sidebar-link flex items-center justify-center gap-2 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-[#BAE6FD] hover:text-white font-bold transition">
+        <span class="sidebar-label">&larr; Back to Public Home</span>
+        <span class="hidden [.sidebar-collapsed_&]:inline">&larr;</span>
+      </a>
       <button type="button" onclick="logoutStudentPortal()"
-        class="sidebar-link mt-3 w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-white/10 hover:bg-red-600 text-white text-xs font-bold transition">
+        class="sidebar-link w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-red-500/20 hover:bg-red-600 text-red-100 hover:text-white font-bold transition">
         <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
         </svg>
-        <span class="sidebar-label">Logout</span>
+        <span class="sidebar-label">Sign Out</span>
       </button>
     </div>
   </aside>
@@ -206,24 +258,24 @@ $showTargetSwitcher = $showTargetSwitcher ?? false;
   <div class="flex-1 min-w-0 flex flex-col">
 
     <!-- Top Header Bar -->
-    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#DBEAFE] px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
       <div class="flex items-center gap-3 min-w-0">
         <button type="button" onclick="openStudentSidebar()" aria-label="Open menu"
-          class="lg:hidden p-2 rounded-lg border border-slate-200 text-[#0F3D2E] hover:bg-slate-50">
+          class="lg:hidden p-2 rounded-lg border border-[#DBEAFE] text-[#1E3A8A] hover:bg-[#F0F7FF]">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
           </svg>
         </button>
         <div class="min-w-0">
           <div class="text-[11px] font-semibold text-slate-400 truncate">
-            Student PYQ Portal <span class="mx-1">/</span> <span class="text-[#0F3D2E] font-bold"><?= htmlspecialchars($pageBreadcrumb, ENT_QUOTES, 'UTF-8') ?></span>
+            Student Portal <span class="mx-1">/</span> <span class="text-[#1E3A8A] font-bold"><?= htmlspecialchars($pageBreadcrumb, ENT_QUOTES, 'UTF-8') ?></span>
           </div>
-          <h1 class="text-base sm:text-lg font-extrabold text-[#0F3D2E] truncate leading-tight"><?= htmlspecialchars($pageHeading, ENT_QUOTES, 'UTF-8') ?></h1>
+          <h1 class="text-base sm:text-lg font-extrabold text-[#0F172A] truncate leading-tight"><?= htmlspecialchars($pageHeading, ENT_QUOTES, 'UTF-8') ?></h1>
         </div>
       </div>
 
       <?php if ($showTopSearch): ?>
-        <div class="hidden md:flex flex-1 max-w-md items-center bg-[#F4F8F6] border border-slate-200 focus-within:border-[#0F3D2E] focus-within:bg-white rounded-xl px-3.5 py-2 transition">
+        <div class="hidden md:flex flex-1 max-w-md items-center bg-[#F0F7FF] border border-[#DBEAFE] focus-within:border-[#2563EB] focus-within:bg-white rounded-xl px-3.5 py-2 transition">
           <svg class="w-4 h-4 text-slate-400 mr-2 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
           </svg>
@@ -233,26 +285,14 @@ $showTargetSwitcher = $showTargetSwitcher ?? false;
       <?php endif; ?>
 
       <div class="flex items-center gap-2 shrink-0">
-        <?php if ($showTargetSwitcher): ?>
-          <div class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-bold text-[#0F3D2E]">
-            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-            <span>Target:</span>
-            <select id="quickTargetExam" onchange="switchTargetExam(this.value)" class="bg-transparent font-extrabold text-[#0F3D2E] outline-none cursor-pointer">
-              <option value="">All</option>
-              <option value="UPSC" <?= strtoupper($targetExam) === 'UPSC' ? 'selected' : '' ?>>UPSC</option>
-              <option value="UPPSC" <?= strtoupper($targetExam) === 'UPPSC' ? 'selected' : '' ?>>UPPSC</option>
-              <option value="BPSC" <?= strtoupper($targetExam) === 'BPSC' ? 'selected' : '' ?>>BPSC</option>
-              <option value="UGC NET" <?= strtoupper($targetExam) === 'UGC NET' ? 'selected' : '' ?>>UGC NET</option>
-            </select>
-          </div>
-        <?php endif; ?>
-
-        <a href="cart.php" class="px-3 py-1.5 rounded-xl bg-[#FFF1F2] hover:bg-[#FFE4E6] text-[#BE123C] border border-[#FECDD3] text-xs font-bold transition">
+        <a href="courses.php" class="hidden sm:inline-flex px-3.5 py-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold shadow-2xs transition">
+          + Browse Courses
+        </a>
+        <a href="cart.php" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#065F46] border border-emerald-200 text-xs font-bold transition">
           Cart (<?= $cartCount ?>)
         </a>
-
-        <button type="button" onclick="logoutStudentPortal()" class="hidden sm:inline-flex px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-red-600 hover:text-white text-slate-700 text-xs font-bold transition">
-          Logout
+        <button type="button" id="portalLangBtn" onclick="togglePortalLang()" class="px-2.5 py-1.5 rounded-xl bg-[#F0F7FF] border border-[#DBEAFE] text-[#1E3A8A] text-xs font-extrabold transition">
+          EN / हिंदी
         </button>
       </div>
     </header>

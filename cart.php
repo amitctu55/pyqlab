@@ -108,6 +108,23 @@ $_SESSION['cart'] = array_map(static fn (array $x): array => [
 $totalSavings = max(0.0, $mrpTotal - $subtotal);
 $userId = !empty($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0;
 
+$fromTestId = !empty($_GET['from_test']) ? (int) $_GET['from_test'] : 0;
+$fromYwpId = !empty($_GET['from_ywp']) ? (int) $_GET['from_ywp'] : 0;
+$fromPaperId = !empty($_GET['from_paper']) ? (int) $_GET['from_paper'] : 0;
+if ($fromTestId > 0) {
+    $_SESSION['return_to_test_url'] = 'exam-simulator.php?test_id=' . $fromTestId;
+    $_SESSION['return_to_test_label'] = 'Test #' . $fromTestId;
+} elseif ($fromYwpId > 0) {
+    $_SESSION['return_to_test_url'] = 'exam-simulator.php?ywp_id=' . $fromYwpId;
+    $_SESSION['return_to_test_label'] = 'Paper #' . $fromYwpId;
+} elseif ($fromPaperId > 0) {
+    $_SESSION['return_to_test_url'] = 'exam-simulator.php?paper_id=' . $fromPaperId;
+    $_SESSION['return_to_test_label'] = 'Paper #' . $fromPaperId;
+}
+$paymentSuccess = ($_GET['payment'] ?? '') === 'success';
+$unlockedTestUrl = $_SESSION['last_unlocked_test_url'] ?? ($_SESSION['return_to_test_url'] ?? '');
+$unlockedTestLabel = $_SESSION['last_unlocked_test_label'] ?? ($_SESSION['return_to_test_label'] ?? 'Unlocked Test');
+
 $upsellPlan = null;
 try {
     $upsellPlan = $pdo->query('SELECT id, name, price_inr FROM plans WHERE is_active = 1 ORDER BY price_inr ASC LIMIT 1, 1')->fetch()
@@ -171,6 +188,31 @@ try {
   </header>
 
   <main class="max-w-[1200px] w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 flex-1">
+    <?php if ($paymentSuccess): ?>
+      <div class="mb-6 bg-emerald-50 border border-emerald-200 rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div class="text-xs font-extrabold uppercase tracking-wider text-emerald-700">Payment Verified • Access Activated</div>
+          <h2 class="text-lg font-extrabold text-[#064E3B] mt-0.5">Your subscription is active!</h2>
+          <p class="text-xs text-slate-600 mt-0.5">You can launch your unlocked test immediately or view all active courses in your Bucket List.</p>
+        </div>
+        <div class="flex flex-wrap gap-2.5 text-xs font-extrabold">
+          <?php if ($unlockedTestUrl !== ''): ?>
+            <a href="<?= htmlspecialchars($unlockedTestUrl, ENT_QUOTES, 'UTF-8') ?>" class="px-5 py-2.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white shadow-xs transition">
+              Launch <?= htmlspecialchars($unlockedTestLabel, ENT_QUOTES, 'UTF-8') ?> Now &rarr;
+            </a>
+          <?php endif; ?>
+          <a href="student_attempts.php" class="px-5 py-2.5 rounded-xl bg-[#064E3B] hover:bg-emerald-900 text-white transition">
+            Go to My Bucket List &rarr;
+          </a>
+        </div>
+      </div>
+    <?php elseif ($fromTestId > 0 || $fromYwpId > 0 || $fromPaperId > 0): ?>
+      <div class="mb-6 bg-amber-50 border border-amber-200 rounded-2xl px-5 py-3.5 text-xs sm:text-sm text-amber-900 font-semibold flex items-center justify-between gap-3">
+        <span>Complete this purchase to immediately unlock <strong><?= htmlspecialchars($_SESSION['return_to_test_label'] ?? 'this paper', ENT_QUOTES, 'UTF-8') ?></strong>.</span>
+        <a href="checkout.php" class="shrink-0 px-4 py-1.5 rounded-lg bg-[#F97316] text-white text-xs font-extrabold">Proceed to Checkout &rarr;</a>
+      </div>
+    <?php endif; ?>
+
     <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
       <div>
         <div class="text-[11px] font-bold uppercase tracking-[0.06em] text-[#0284C7]">ORDER REVIEW</div>

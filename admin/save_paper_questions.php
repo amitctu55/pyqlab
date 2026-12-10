@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../includes/auth_guard.php';
+require_once __DIR__ . '/../api/helpers.php';
 
 $sessionUser = requireAdminAuth();
 if (!hasAdminPerm($sessionUser, 'questions.create')) {
@@ -103,7 +104,7 @@ try {
          (exam_id, subject_id, topic_id, paper_id, question_order, exam_year, question_type,
           question_en, question_hi, options_en, options_hi, correct_option,
           explanation_en, explanation_hi, difficulty, marks, negative_marks, status, created_by)
-         VALUES (?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2.00, 0.66, ?, ?)'
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2.00, 0.66, ?, ?)'
     );
 
     $inserted = 0;
@@ -148,9 +149,15 @@ try {
 
         $expEn = trim((string) ($q['explanation_en'] ?? ''));
         $expHi = trim((string) ($q['explanation_hi'] ?? ''));
+        $subjectId = !empty($q['subject_id']) ? (int) $q['subject_id'] : null;
+        if (!$subjectId) {
+            $autoCls = classifyQuestionSubject($qEn, $qHi);
+            $subjectId = resolveCoreSubjectId($pdo, $autoCls['subject']);
+        }
 
         $insQ->execute([
             $examId,
+            $subjectId,
             $paperId,
             $nextOrder++,
             $examYear,

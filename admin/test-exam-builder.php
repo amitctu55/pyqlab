@@ -1,466 +1,457 @@
 <?php
+declare(strict_types=1);
+
 require_once __DIR__ . '/../includes/auth_guard.php';
+$adminUser = require_admin_page('tests.view');
 $pageTitle = 'Test & Exam Builder — PYQLAB Admin';
+$activeNav = 'test-exam-builder.php';
 require_once __DIR__ . '/includes/admin_header.php';
 ?>
-<div id="pageRoot"></div>
-<?php require_once __DIR__ . '/includes/admin_footer.php'; ?>
-<script>
-  let tbTax = { exams: [], subjects: [] };
-  let tbTests = [];
-  let tbQuestions = [];
-  let tbSelectedQIds = new Set();
-  let tbCollapsedGroups = new Set();
-  let tbActiveTab = 'existing';
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  .tb-scope { font-family: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, sans-serif; }
+  .tb-card { background: #FFFFFF; border: 1px solid #E2E8F0; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04); }
+</style>
 
-  async function loadTestsPage() {
-    const [tax, testsRes, qRes] = await Promise.all([
-      adminFetch('taxonomy'),
-      adminFetch('tests'),
-      adminFetch('questions', { query: 'status=published' })
-    ]);
-    tbTax = tax;
-    tbTests = testsRes.tests || [];
-    tbQuestions = qRes.questions || [];
-    renderBuilderShell();
-  }
+<div class="tb-scope space-y-6">
+  <!-- Header -->
+  <div class="flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <div class="text-[11px] font-extrabold uppercase tracking-wider text-saffron">Step 3 • Year-Wise Papers &amp; Question Assembly</div>
+      <h1 class="text-2xl font-extrabold text-[#0A3D2E] tracking-tight">Test &amp; Exam Builder</h1>
+      <p class="text-xs text-slate-500 mt-0.5">Configure year-wise papers, bulk-generate 2011–2026 series, and inspect attached questions.</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <a href="academic-taxonomy.php" class="px-4 py-2.5 rounded-xl bg-white border border-slate-300 hover:border-[#0A3D2E] text-[#0A3D2E] text-xs font-extrabold transition">
+        &larr; Hierarchy &amp; Pricing
+      </a>
+      <button type="button" onclick="bulkGenerateYears()" class="px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-extrabold transition">
+        Bulk Generate Years 2011–2026
+      </button>
+    </div>
+  </div>
 
-  function renderBuilderShell() {
-    const canPublish = Auth.hasPerm('tests.publish');
-    const years = Array.from(new Set(tbQuestions.map(q => Number(q.exam_year)).filter(Boolean))).sort((a, b) => b - a);
-
-    document.getElementById('pageRoot').innerHTML = `
-      <div class="flex flex-wrap items-center justify-between gap-4 mb-5">
-        <div>
-          <h1 class="text-2xl font-extrabold text-navy">Test &amp; Exam Builder</h1>
-          <p class="text-xs text-slate-600">Manage existing PYQ test papers or assemble new tests from grouped questions.</p>
-        </div>
-        <div class="flex gap-2 text-xs">
-          <button type="button" onclick="switchTbTab('existing')" id="tabBtnExisting"
-            class="px-4 py-2 rounded-xl font-bold transition ${tbActiveTab === 'existing' ? 'bg-navy text-white shadow' : 'bg-white border border-slate-200 text-navy hover:bg-slate-50'}">
-            Existing Test Papers (${tbTests.length})
-          </button>
-          <button type="button" onclick="openNewTestTab()" id="tabBtnCreate"
-            class="px-4 py-2 rounded-xl font-bold transition ${tbActiveTab === 'create' ? 'bg-saffron text-white shadow' : 'bg-white border border-slate-200 text-navy hover:border-saffron'}">
-            + Create New PYQ Test
-          </button>
-        </div>
+  <!-- Guided 2-Tab Builder Card -->
+  <section class="tb-card rounded-2xl overflow-hidden">
+    <div class="px-5 py-3.5 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <button type="button" id="tbTabBtn1" onclick="switchBuilderTab(1)" class="px-4 py-2 rounded-xl bg-[#0A3D2E] text-white text-xs font-extrabold transition">
+          Tab 1 — Paper Settings
+        </button>
+        <button type="button" id="tbTabBtn2" onclick="switchBuilderTab(2)" class="px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-[#0A3D2E] text-xs font-extrabold transition">
+          Tab 2 — Question Picker &amp; Preview
+        </button>
       </div>
+      <span id="tbActivePaperBadge" class="hidden px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-extrabold"></span>
+    </div>
 
-      <!-- TAB 1: EXISTING TEST PAPERS -->
-      <div id="tbExistingTab" class="${tbActiveTab === 'existing' ? '' : 'hidden'} space-y-4">
-        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
-          <input id="etSearch" oninput="renderExistingTests()" placeholder="Search test title..." class="border border-slate-200 rounded-lg p-2 outline-none focus:border-saffron">
-          <select id="etExam" onchange="renderExistingTests()" class="border border-slate-200 rounded-lg p-2 bg-white">
-            <option value="">All Exams</option>
-            ${tbTax.exams.map(e => `<option value="${escapeHtml(e.code)}">${escapeHtml(e.code)}</option>`).join('')}
-          </select>
-          <select id="etAccess" onchange="renderExistingTests()" class="border border-slate-200 rounded-lg p-2 bg-white">
-            <option value="">All Access (Free &amp; Paid)</option>
-            <option value="free">Free</option>
-            <option value="paid">Paid</option>
-          </select>
-          <select id="etStatus" onchange="renderExistingTests()" class="border border-slate-200 rounded-lg p-2 bg-white">
-            <option value="">All Status</option>
-            <option value="published">Published</option>
-            <option value="draft">Draft</option>
-          </select>
-        </div>
-
-        <div id="existingTestsList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
-      </div>
-
-      <!-- TAB 2: CREATE / EDIT PYQ TEST -->
-      <div id="tbCreateTab" class="${tbActiveTab === 'create' ? '' : 'hidden'} space-y-5">
-        <form id="testBuilderForm" class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5 text-sm">
-          <input type="hidden" id="tbEditId" value="0">
-          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h2 id="tbFormHeading" class="text-lg font-extrabold text-navy">Create New PYQ Test</h2>
-            <button type="button" onclick="switchTbTab('existing')" class="text-xs font-bold text-slate-500 hover:text-navy">&larr; Back to Existing Tests</button>
+    <!-- Tab 1: Paper Settings -->
+    <div id="tbTab1" class="p-5 sm:p-6">
+      <form id="yearPaperForm" onsubmit="saveYearPaper(event)" class="space-y-4 text-xs">
+        <input type="hidden" id="yp-id" value="">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">1. Exam Category *</label>
+            <select id="yp-cat" required onchange="onFormCatChange()" class="w-full rounded-xl border border-slate-200 p-2.5 bg-white font-bold text-[#0A3D2E]"></select>
           </div>
-
-          <!-- 2-Column Responsive Form Grid -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div class="sm:col-span-2">
-              <label class="block text-xs font-bold text-slate-600 mb-1">Test Title <span class="text-red-500">*</span></label>
-              <input id="tbTitle" required class="w-full border border-slate-200 rounded-xl p-2.5 outline-none focus:border-saffron" placeholder="e.g. UGC NET History June 2025">
-            </div>
-
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">Exam</label>
-              <select id="tbExam" class="w-full border border-slate-200 rounded-xl p-2.5 bg-white">
-                ${tbTax.exams.map(e => `<option value="${e.id}">${escapeHtml(e.code)}</option>`).join('')}
-              </select>
-            </div>
-
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">Test Type</label>
-              <select id="tbType" class="w-full border border-slate-200 rounded-xl p-2.5 bg-white">
-                <option value="year_wise">Year-Wise Paper</option>
-                <option value="topic_wise">Topic-Wise Test</option>
-                <option value="mock">Full Mock</option>
-              </select>
-            </div>
-
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">Duration (Minutes)</label>
-              <input id="tbDuration" type="number" min="5" max="360" value="30" class="w-full border border-slate-200 rounded-xl p-2.5">
-            </div>
-
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">Negative Marking Ratio (e.g. 0.333 or 0)</label>
-              <input id="tbNeg" type="number" step="0.001" min="0" value="0.333" class="w-full border border-slate-200 rounded-xl p-2.5">
-            </div>
-
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">Access / Pricing</label>
-              <div class="grid grid-cols-2 gap-2">
-                <label class="flex items-center justify-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer has-[:checked]:bg-emerald-50 has-[:checked]:border-emerald-400">
-                  <input type="radio" name="tbAccess" value="free" checked class="text-saffron"> <span class="text-xs font-bold">Free</span>
-                </label>
-                <label class="flex items-center justify-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer has-[:checked]:bg-amber-50 has-[:checked]:border-amber-400">
-                  <input type="radio" name="tbAccess" value="paid" class="text-saffron"> <span class="text-xs font-bold">Paid</span>
-                </label>
-              </div>
-            </div>
-
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">Status</label>
-              <select id="tbStatus" class="w-full border border-slate-200 rounded-xl p-2.5 bg-white">
-                <option value="draft">Draft</option>
-                ${canPublish ? '<option value="published">Published</option>' : ''}
-              </select>
-            </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">2. Sub-Exam *</label>
+            <select id="yp-sub" required onchange="autoFillPaperTitle()" class="w-full rounded-xl border border-slate-200 p-2.5 bg-white font-bold text-[#0A3D2E]"></select>
           </div>
-
-          <div class="flex flex-wrap gap-5 pt-2 text-xs">
-            <label class="inline-flex items-center gap-2 font-bold text-navy cursor-pointer">
-              <input type="checkbox" id="tbDisablePalette" class="w-4 h-4 rounded border-slate-300 text-saffron">
-              <span>Disable Question Palette (Sequential Mode)</span>
-            </label>
-            <label class="inline-flex items-center gap-2 font-bold text-navy cursor-pointer">
-              <input type="checkbox" id="tbAllowPause" checked class="w-4 h-4 rounded border-slate-300 text-saffron">
-              <span>Allow Test Pause / Resume</span>
-            </label>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">3. Paper Year *</label>
+            <select id="yp-year" required onchange="autoFillPaperTitle()" class="w-full rounded-xl border border-slate-200 p-2.5 bg-white font-bold text-[#0A3D2E]"></select>
           </div>
-
-          <!-- Grouped Question Picker -->
-          <div class="border border-slate-200 rounded-2xl overflow-hidden">
-            <div class="bg-slate-50 p-3.5 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
-              <input id="qpSearch" oninput="renderQuestionPicker()" placeholder="Search questions..." class="border border-slate-200 rounded-lg p-2 bg-white outline-none focus:border-saffron">
-              <select id="qpExam" onchange="renderQuestionPicker()" class="border border-slate-200 rounded-lg p-2 bg-white">
-                <option value="">All Exams</option>
-                ${tbTax.exams.map(e => `<option value="${escapeHtml(e.code)}">${escapeHtml(e.code)}</option>`).join('')}
-              </select>
-              <select id="qpYear" onchange="renderQuestionPicker()" class="border border-slate-200 rounded-lg p-2 bg-white">
-                <option value="">All Years</option>
-                ${years.map(y => `<option value="${y}">${y}</option>`).join('')}
-              </select>
-              <select id="qpSubject" onchange="renderQuestionPicker()" class="border border-slate-200 rounded-lg p-2 bg-white">
-                <option value="">All Subjects</option>
-                ${tbTax.subjects.map(s => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`).join('')}
-              </select>
-            </div>
-
-            <div id="qpGroupsContainer" class="max-h-96 overflow-y-auto p-3 space-y-3 bg-white"></div>
-
-            <!-- Sticky Live Selection Bar -->
-            <div class="bg-slate-50 border-t border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="px-3 py-1 rounded-full bg-navy text-white font-extrabold">Selected: <span id="qpSelectedCount">0</span> Questions</span>
-                <button type="button" onclick="selectAllFilteredQ()" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 font-bold text-navy hover:bg-slate-100">Select All Filtered</button>
-                <button type="button" onclick="clearSelectedQ()" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 font-bold text-slate-600 hover:bg-slate-100">Clear Selection</button>
-                <button type="button" onclick="previewSelectedQ()" class="px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200 font-bold text-sky-800 hover:bg-sky-100">Preview Selected</button>
-              </div>
-              <button type="submit" id="tbBuildBtn" disabled class="px-5 py-2.5 rounded-xl bg-saffron hover:bg-orange-600 disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold shadow transition">
-                Build Test Paper
-              </button>
-            </div>
-          </div>
-        </form>
-      </div>
-
-      <!-- Delete Confirmation Modal -->
-      <div id="tbDeleteModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
-          <h3 class="text-lg font-extrabold text-navy">Delete Test Paper</h3>
-          <p id="tbDeleteText" class="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border"></p>
-          <div class="flex justify-end gap-2 text-xs">
-            <button type="button" onclick="document.getElementById('tbDeleteModal').classList.add('hidden')" class="px-4 py-2 rounded-lg bg-slate-100 text-navy font-bold">Cancel</button>
-            <button type="button" id="tbConfirmDeleteBtn" class="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold">Delete Test</button>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">4. Paper Title *</label>
+            <input id="yp-title" required placeholder="e.g. UPSC CSE 2024 Paper" class="w-full rounded-xl border border-slate-200 p-2.5 font-semibold text-[#0A3D2E]">
           </div>
         </div>
-      </div>
 
-      <!-- Preview Selected Questions Modal -->
-      <div id="tbPreviewModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-        <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[80vh] flex flex-col shadow-2xl overflow-hidden">
-          <div class="px-5 py-3.5 bg-slate-50 border-b flex justify-between items-center">
-            <h3 class="font-extrabold text-navy text-sm" id="tbPreviewTitle">Selected Questions</h3>
-            <button type="button" onclick="document.getElementById('tbPreviewModal').classList.add('hidden')" class="text-xl font-bold">&times;</button>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Duration (Mins)</label>
+            <input id="yp-dur" type="number" min="10" max="360" value="120" required class="w-full rounded-xl border border-slate-200 p-2.5">
           </div>
-          <div id="tbPreviewBody" class="p-5 overflow-y-auto space-y-2.5 text-xs"></div>
-        </div>
-      </div>
-    `;
-
-    document.getElementById('testBuilderForm').addEventListener('submit', submitTestBuilder);
-    renderExistingTests();
-    renderQuestionPicker();
-  }
-
-  function switchTbTab(tab) {
-    tbActiveTab = tab;
-    document.getElementById('tbExistingTab').classList.toggle('hidden', tab !== 'existing');
-    document.getElementById('tbCreateTab').classList.toggle('hidden', tab !== 'create');
-    document.getElementById('tabBtnExisting').className = `px-4 py-2 rounded-xl font-bold transition ${tab === 'existing' ? 'bg-navy text-white shadow' : 'bg-white border border-slate-200 text-navy hover:bg-slate-50'}`;
-    document.getElementById('tabBtnCreate').className = `px-4 py-2 rounded-xl font-bold transition ${tab === 'create' ? 'bg-saffron text-white shadow' : 'bg-white border border-slate-200 text-navy hover:border-saffron'}`;
-  }
-
-  function openNewTestTab() {
-    document.getElementById('tbEditId').value = '0';
-    document.getElementById('tbFormHeading').textContent = 'Create New PYQ Test';
-    document.getElementById('testBuilderForm').reset();
-    tbSelectedQIds.clear();
-    renderQuestionPicker();
-    switchTbTab('create');
-  }
-
-  function renderExistingTests() {
-    const q = (document.getElementById('etSearch')?.value || '').trim().toLowerCase();
-    const ex = document.getElementById('etExam')?.value || '';
-    const ac = document.getElementById('etAccess')?.value || '';
-    const st = document.getElementById('etStatus')?.value || '';
-    const canPublish = Auth.hasPerm('tests.publish');
-
-    const rows = tbTests.filter(t => {
-      if (q && !t.title.toLowerCase().includes(q)) return false;
-      if (ex && t.exam_code !== ex) return false;
-      if (ac && t.access_type !== ac) return false;
-      if (st && t.status !== st) return false;
-      return true;
-    });
-
-    document.getElementById('existingTestsList').innerHTML = rows.map(t => {
-      const qCnt = Number(t.question_count || 0);
-      const isZero = qCnt === 0;
-      const isPub = t.status === 'published';
-      return `
-        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between space-y-4">
-          <div class="space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="px-2.5 py-0.5 rounded-lg bg-navy text-white text-[11px] font-extrabold uppercase">${escapeHtml(t.exam_code)}</span>
-              <div class="flex items-center gap-1.5 text-[10px] font-extrabold uppercase">
-                <span class="px-2 py-0.5 rounded-full ${t.access_type === 'free' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${escapeHtml(t.access_type)}</span>
-                <span class="px-2 py-0.5 rounded-full ${isPub ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-600'}">${escapeHtml(t.status)}</span>
-              </div>
-            </div>
-            <h3 class="font-extrabold text-navy text-base leading-snug">${escapeHtml(t.title)}</h3>
-            <div class="flex flex-wrap items-center gap-3 text-xs font-semibold">
-              <span class="${isZero ? 'text-red-600 font-extrabold' : 'text-slate-600'}">${qCnt} Questions${isZero ? ' (Empty)' : ''}</span> •
-              <span class="text-slate-600">${t.duration_minutes} mins</span> •
-              <span class="text-slate-600">Neg: -${t.negative_marking_ratio}</span>
-            </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Total Marks</label>
+            <input id="yp-marks" type="number" step="0.5" value="200" required class="w-full rounded-xl border border-slate-200 p-2.5">
           </div>
-
-          <div class="flex flex-wrap gap-2 pt-3 border-t border-slate-100 text-xs">
-            <button type="button" onclick="editTest(${t.id})" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-navy font-bold">Edit / Manage Questions</button>
-            ${canPublish ? `
-              <button type="button" onclick="togglePublishTest(${t.id}, '${isPub ? 'draft' : 'published'}')"
-                class="px-3 py-1.5 rounded-lg ${isPub ? 'bg-amber-100 text-amber-800 hover:bg-amber-200' : 'bg-emerald-600 text-white hover:bg-emerald-700'} font-bold">
-                ${isPub ? 'Unpublish' : 'Publish'}
-              </button>
-            ` : ''}
-            <button type="button" onclick="confirmDeleteTest(${t.id}, '${escapeHtml(t.title)}')" class="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 font-bold">Delete</button>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Negative Marking</label>
+            <input id="yp-neg" type="number" step="0.01" min="0" value="0.66" required class="w-full rounded-xl border border-slate-200 p-2.5">
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Status</label>
+            <select id="yp-status" class="w-full rounded-xl border border-slate-200 p-2.5 bg-white font-bold">
+              <option value="published">Published</option>
+              <option value="draft">Draft</option>
+            </select>
           </div>
         </div>
-      `;
-    }).join('') || '<div class="col-span-full bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">No test papers match your filters.</div>';
-  }
 
-  function getFilteredPickerQuestions() {
-    const q = (document.getElementById('qpSearch')?.value || '').trim().toLowerCase();
-    const ex = document.getElementById('qpExam')?.value || '';
-    const yr = document.getElementById('qpYear')?.value || '';
-    const su = document.getElementById('qpSubject')?.value || '';
-
-    return tbQuestions.filter(item => {
-      if (ex && item.exam_code !== ex) return false;
-      if (yr && String(item.exam_year) !== yr) return false;
-      if (su && (item.subject_name || 'General') !== su) return false;
-      if (q && !(`${item.question_en} ${item.question_hi || ''} ${item.paper_title || ''}`.toLowerCase().includes(q))) return false;
-      return true;
-    });
-  }
-
-  function renderQuestionPicker() {
-    const filtered = getFilteredPickerQuestions();
-    const groupsMap = new Map();
-    filtered.forEach(q => {
-      const key = q.paper_id ? `paper_${q.paper_id}` : `grp_${q.exam_code}_${q.exam_year}`;
-      const label = q.paper_title ? `${q.paper_title}` : `${q.exam_code} ${q.exam_year}`;
-      if (!groupsMap.has(key)) groupsMap.set(key, { key, label, exam: q.exam_code, year: q.exam_year, items: [] });
-      groupsMap.get(key).items.push(q);
-    });
-
-    const groups = Array.from(groupsMap.values());
-    document.getElementById('qpGroupsContainer').innerHTML = groups.map(g => {
-      const collapsed = tbCollapsedGroups.has(g.key);
-      const allChecked = g.items.length > 0 && g.items.every(x => tbSelectedQIds.has(Number(x.id)));
-      return `
-        <div class="border border-slate-200 rounded-xl overflow-hidden">
-          <div class="bg-slate-50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
-            <label class="flex items-center gap-2 font-extrabold text-navy cursor-pointer">
-              <input type="checkbox" ${allChecked ? 'checked' : ''} onchange="toggleGroupSelection('${escapeHtml(g.key)}', this.checked)" class="w-4 h-4 rounded border-slate-300 text-saffron">
-              <span>${escapeHtml(g.label)}</span>
-              <span class="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-bold text-slate-600">${g.items.length} Questions</span>
-            </label>
-            <button type="button" onclick="toggleGroupCollapse('${escapeHtml(g.key)}')" class="text-[11px] font-bold text-saffron hover:underline">
-              ${collapsed ? 'Expand' : 'Collapse'}
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+          <label class="inline-flex items-center gap-2 font-bold text-emerald-800 cursor-pointer">
+            <input type="checkbox" id="yp-free-trial" class="w-4 h-4 rounded accent-[#0A3D2E]">
+            <span>Mark as 1st Paper Free (Free Trial for all students)</span>
+          </label>
+          <div class="flex items-center gap-2">
+            <button type="button" id="yp-cancel-btn" onclick="resetPaperForm()" class="hidden px-4 py-2 rounded-xl bg-slate-100 text-slate-600 font-bold">Cancel Edit</button>
+            <button type="submit" id="yp-submit-btn" class="px-5 py-2.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white font-extrabold shadow-xs transition">
+              Create Year Paper
             </button>
           </div>
-          <div class="${collapsed ? 'hidden' : ''} divide-y divide-slate-100 p-2 space-y-1">
-            ${g.items.map(item => `
-              <label class="flex items-start gap-2.5 p-2 rounded-lg hover:bg-slate-50 cursor-pointer text-xs">
-                <input type="checkbox" ${tbSelectedQIds.has(Number(item.id)) ? 'checked' : ''} onchange="toggleSingleQ(${item.id}, this.checked)" class="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 text-saffron">
-                <div class="min-w-0">
-                  <span class="font-mono text-[10px] text-slate-400 mr-1">#${item.id}</span>
-                  <span class="text-slate-800">${escapeHtml(item.question_en.slice(0, 120))}${item.question_en.length > 120 ? '...' : ''}</span>
-                </div>
-              </label>
-            `).join('')}
-          </div>
         </div>
-      `;
-    }).join('') || '<div class="text-xs text-slate-400 py-8 text-center">No published questions match your picker filters.</div>';
+      </form>
+    </div>
 
-    syncPickerCounter();
-  }
-
-  function toggleGroupCollapse(key) {
-    if (tbCollapsedGroups.has(key)) tbCollapsedGroups.delete(key);
-    else tbCollapsedGroups.add(key);
-    renderQuestionPicker();
-  }
-
-  function toggleGroupSelection(key, checked) {
-    const filtered = getFilteredPickerQuestions();
-    filtered.forEach(q => {
-      const gKey = q.paper_id ? `paper_${q.paper_id}` : `grp_${q.exam_code}_${q.exam_year}`;
-      if (gKey === key) {
-        if (checked) tbSelectedQIds.add(Number(q.id));
-        else tbSelectedQIds.delete(Number(q.id));
-      }
-    });
-    renderQuestionPicker();
-  }
-
-  function toggleSingleQ(id, checked) {
-    if (checked) tbSelectedQIds.add(Number(id));
-    else tbSelectedQIds.delete(Number(id));
-    syncPickerCounter();
-  }
-
-  function selectAllFilteredQ() {
-    getFilteredPickerQuestions().forEach(q => tbSelectedQIds.add(Number(q.id)));
-    renderQuestionPicker();
-  }
-
-  function clearSelectedQ() {
-    tbSelectedQIds.clear();
-    renderQuestionPicker();
-  }
-
-  function syncPickerCounter() {
-    const cnt = tbSelectedQIds.size;
-    const cntEl = document.getElementById('qpSelectedCount');
-    const btn = document.getElementById('tbBuildBtn');
-    if (cntEl) cntEl.textContent = String(cnt);
-    if (btn) btn.disabled = cnt === 0;
-  }
-
-  function previewSelectedQ() {
-    const items = tbQuestions.filter(q => tbSelectedQIds.has(Number(q.id)));
-    document.getElementById('tbPreviewTitle').textContent = `Selected Questions (${items.length})`;
-    document.getElementById('tbPreviewBody').innerHTML = items.map((q, i) => `
-      <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
-        <span class="font-bold text-navy mr-1">${i + 1}. (#${q.id})</span>
-        <span>${escapeHtml(q.question_en)}</span>
+    <!-- Tab 2: Split-Screen Question Picker -->
+    <div id="tbTab2" class="hidden p-5 sm:p-6 grid lg:grid-cols-12 gap-5 text-xs">
+      <!-- Left: Filterable PYQ Bank -->
+      <div class="lg:col-span-6 space-y-3 border border-slate-200 rounded-2xl p-4 bg-slate-50/50">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="font-extrabold text-[#0A3D2E]">PYQ Question Bank</h3>
+          <input id="qpSearch" oninput="loadPickerQuestions()" placeholder="Search bank..." class="rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white w-44">
+        </div>
+        <div id="qpBankList" class="max-h-80 overflow-y-auto space-y-2 pr-1">
+          <div class="text-center text-slate-400 py-8">Select a paper below or click "Manage Questions" to inspect its bank.</div>
+        </div>
       </div>
-    `).join('') || '<div class="text-slate-400 text-center py-6">No questions selected yet.</div>';
-    document.getElementById('tbPreviewModal').classList.remove('hidden');
+
+      <!-- Right: Attached Questions in Selected Paper -->
+      <div class="lg:col-span-6 space-y-3 border border-slate-200 rounded-2xl p-4 bg-white">
+        <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+          <div>
+            <h3 class="font-extrabold text-[#0A3D2E]" id="qpPaperTitle">Attached Questions</h3>
+            <span class="text-[11px] text-slate-500" id="qpPaperMeta">0 Questions</span>
+          </div>
+          <a id="qpUploadLink" href="pyq-question-bank.php" class="px-3 py-1.5 rounded-lg bg-[#F97316] text-white font-bold">+ Upload New</a>
+        </div>
+        <div id="qpAttachedList" class="max-h-80 overflow-y-auto space-y-2 pr-1"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Test Library View -->
+  <section class="space-y-4">
+    <div class="tb-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 class="text-base font-extrabold text-[#0A3D2E]">Year-Wise Paper Library</h2>
+        <p class="text-xs text-slate-500" id="papers-summary-label">Loading papers...</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <select id="filter-cat" onchange="onFilterCatChange()" class="rounded-xl border border-slate-200 px-3 py-2 bg-white font-bold text-[#0A3D2E]">
+          <option value="">All Exam Categories</option>
+        </select>
+        <select id="filter-sub" onchange="loadPapersGrid()" class="rounded-xl border border-slate-200 px-3 py-2 bg-white font-bold text-[#0A3D2E]">
+          <option value="">All Sub-Exams</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="papers-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div class="col-span-full tb-card rounded-2xl p-8 text-center text-xs text-slate-400">Loading papers...</div>
+    </div>
+  </section>
+</div>
+
+<?php require_once __DIR__ . '/includes/admin_footer.php'; ?>
+<script>
+  let pbState = { categories: [], subExams: [], papers: [], activePaperId: 0 };
+
+  async function hFetch(action, options = {}) {
+    const headers = { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN };
+    const token = Auth.getToken();
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const q = options.query ? '&' + options.query : '';
+    const res = await fetch(`../api/hierarchy_api.php?action=${encodeURIComponent(action)}${q}`, {
+      method: options.method || 'GET',
+      headers,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+    });
+    const data = await res.json().catch(() => ({ success: false, error: 'Invalid server response' }));
+    if (!res.ok || data.success === false) throw new Error(data.error || 'Request failed');
+    return data;
   }
 
-  async function editTest(id) {
-    const res = await adminFetch('tests/get', { query: `id=${id}` });
-    const t = res.test;
-    switchTbTab('create');
-    document.getElementById('tbEditId').value = String(t.id);
-    document.getElementById('tbFormHeading').textContent = `Edit Test #${t.id}: ${t.title}`;
-    document.getElementById('tbTitle').value = t.title;
-    document.getElementById('tbExam').value = String(t.exam_id);
-    document.getElementById('tbType').value = t.test_type;
-    document.getElementById('tbDuration').value = String(t.duration_minutes);
-    document.getElementById('tbNeg').value = String(t.negative_marking_ratio);
-    const accRadio = document.querySelector(`input[name="tbAccess"][value="${t.access_type}"]`);
-    if (accRadio) accRadio.checked = true;
-    document.getElementById('tbStatus').value = t.status === 'published' ? 'published' : 'draft';
-    document.getElementById('tbDisablePalette').checked = Number(t.disable_question_palette || 0) === 1;
-    document.getElementById('tbAllowPause').checked = Number(t.allow_test_pause ?? 1) === 1;
-    tbSelectedQIds = new Set((t.question_ids || []).map(Number));
-    renderQuestionPicker();
+  function switchBuilderTab(num) {
+    const isT1 = num === 1;
+    document.getElementById('tbTab1').classList.toggle('hidden', !isT1);
+    document.getElementById('tbTab2').classList.toggle('hidden', isT1);
+    document.getElementById('tbTabBtn1').className = isT1
+      ? 'px-4 py-2 rounded-xl bg-[#0A3D2E] text-white text-xs font-extrabold transition'
+      : 'px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-[#0A3D2E] text-xs font-extrabold transition';
+    document.getElementById('tbTabBtn2').className = !isT1
+      ? 'px-4 py-2 rounded-xl bg-[#0A3D2E] text-white text-xs font-extrabold transition'
+      : 'px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-[#0A3D2E] text-xs font-extrabold transition';
+    if (!isT1) loadPickerQuestions();
   }
 
-  async function submitTestBuilder(e) {
-    e.preventDefault();
-    const qIds = Array.from(tbSelectedQIds);
-    if (!qIds.length) return showToast('Select at least 1 question before building.', 'warn');
-    const accessVal = document.querySelector('input[name="tbAccess"]:checked')?.value || 'free';
-    const editId = Number(document.getElementById('tbEditId').value || 0);
-    const statusVal = document.getElementById('tbStatus').value;
+  function populateYearsDropdown() {
+    const sel = document.getElementById('yp-year');
+    const years = [];
+    for (let y = 2011; y <= 2026; y++) years.push(y);
+    sel.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join('');
+    sel.value = '2011';
+  }
 
-    try {
-      await adminFetch('tests/save', {
-        method: 'POST',
-        body: {
-          id: editId,
-          title: document.getElementById('tbTitle').value.trim(),
-          exam_id: Number(document.getElementById('tbExam').value),
-          test_type: document.getElementById('tbType').value,
-          duration_minutes: Number(document.getElementById('tbDuration').value),
-          negative_marking_ratio: Number(document.getElementById('tbNeg').value),
-          access_type: accessVal,
-          status: statusVal,
-          publish_now: statusVal === 'published',
-          disable_question_palette: document.getElementById('tbDisablePalette').checked ? 1 : 0,
-          allow_test_pause: document.getElementById('tbAllowPause').checked ? 1 : 0,
-          question_ids: qIds,
-        }
-      });
-      showToast(editId ? 'Test paper updated!' : 'Test paper created!');
-      tbActiveTab = 'existing';
-      await loadTestsPage();
-    } catch (err) {
-      showToast(err.message || 'Failed to save test', 'error');
+  async function initPaperBuilder() {
+    populateYearsDropdown();
+    const tree = await hFetch('tree');
+    pbState.categories = tree.categories || [];
+    pbState.subExams = tree.sub_exams || [];
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const preCat = urlParams.get('exam_category_id') || '';
+    const preSub = urlParams.get('sub_exam_id') || '';
+
+    const ypCat = document.getElementById('yp-cat');
+    const fltCat = document.getElementById('filter-cat');
+    const catOpts = pbState.categories.map(c => `<option value="${c.id}">${escapeHtml(c.exam_name)}</option>`).join('');
+    ypCat.innerHTML = catOpts;
+    fltCat.innerHTML = `<option value="">All Exam Categories</option>${catOpts}`;
+
+    if (preCat && pbState.categories.some(c => String(c.id) === preCat)) {
+      ypCat.value = preCat;
+      fltCat.value = preCat;
+    }
+    onFormCatChange(preSub);
+    onFilterCatChange(preSub);
+  }
+
+  function onFormCatChange(preSubId = '') {
+    const catId = Number(document.getElementById('yp-cat').value);
+    const subs = pbState.subExams.filter(s => Number(s.exam_category_id) === catId);
+    const ypSub = document.getElementById('yp-sub');
+    ypSub.innerHTML = subs.map(s => `<option value="${s.id}">${escapeHtml(s.sub_exam_code)} — ${escapeHtml(s.sub_exam_full_name)}</option>`).join('');
+    if (preSubId && subs.some(s => String(s.id) === String(preSubId))) ypSub.value = String(preSubId);
+    autoFillPaperTitle();
+  }
+
+  function autoFillPaperTitle() {
+    if (document.getElementById('yp-id').value) return;
+    const catId = Number(document.getElementById('yp-cat').value);
+    const subId = Number(document.getElementById('yp-sub').value);
+    const year = document.getElementById('yp-year').value;
+    const cat = pbState.categories.find(c => Number(c.id) === catId);
+    const sub = pbState.subExams.find(s => Number(s.id) === subId);
+    if (cat && sub && year) {
+      document.getElementById('yp-title').value = `${cat.exam_code} ${sub.sub_exam_code} ${year} Paper`;
     }
   }
 
-  async function togglePublishTest(testId, status) {
-    await adminFetch('tests/publish', { method: 'POST', body: { test_id: testId, status } });
-    showToast(`Test marked ${status}!`);
-    loadTestsPage();
+  function onFilterCatChange(preSubId = '') {
+    const catId = Number(document.getElementById('filter-cat').value || 0);
+    const subs = catId ? pbState.subExams.filter(s => Number(s.exam_category_id) === catId) : pbState.subExams;
+    const fltSub = document.getElementById('filter-sub');
+    fltSub.innerHTML = `<option value="">All Sub-Exams</option>` + subs.map(s => `<option value="${s.id}">${escapeHtml(s.exam_code)} • ${escapeHtml(s.sub_exam_code)}</option>`).join('');
+    if (preSubId && subs.some(s => String(s.id) === String(preSubId))) fltSub.value = String(preSubId);
+    loadPapersGrid();
   }
 
-  function confirmDeleteTest(testId, title) {
-    document.getElementById('tbDeleteText').textContent = `Are you sure you want to delete "${title}" (#${testId})?`;
-    document.getElementById('tbConfirmDeleteBtn').onclick = async () => {
-      await adminFetch('tests/delete', { method: 'POST', body: { test_id: testId } });
-      document.getElementById('tbDeleteModal').classList.add('hidden');
-      showToast('Test paper deleted');
-      loadTestsPage();
+  async function loadPapersGrid() {
+    const catId = document.getElementById('filter-cat').value;
+    const subId = document.getElementById('filter-sub').value;
+    const params = new URLSearchParams();
+    if (catId) params.set('exam_category_id', catId);
+    if (subId) params.set('sub_exam_id', subId);
+
+    const data = await hFetch('papers/list', { query: params.toString() });
+    pbState.papers = data.papers || [];
+    if (!pbState.activePaperId && pbState.papers.length) pbState.activePaperId = Number(pbState.papers[0].id);
+    document.getElementById('papers-summary-label').textContent = `${pbState.papers.length} Year-Wise Paper(s)`;
+
+    const grid = document.getElementById('papers-grid');
+    if (!pbState.papers.length) {
+      grid.innerHTML = '<div class="col-span-full tb-card rounded-2xl p-8 text-center text-xs text-slate-400">No year-wise papers match this filter.</div>';
+      return;
+    }
+
+    grid.innerHTML = pbState.papers.map(p => {
+      const isPub = p.status === 'published';
+      const isFree = Number(p.is_free_trial) === 1;
+      return `
+        <article class="tb-card rounded-2xl hover:border-[#F97316] p-5 flex flex-col justify-between space-y-4 transition">
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="px-2 py-0.5 rounded bg-[#0A3D2E] text-white text-[10px] font-extrabold uppercase">${escapeHtml(p.exam_code)} • ${escapeHtml(p.sub_exam_code)}</span>
+                <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-extrabold">${p.paper_year}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${isFree ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-50 text-indigo-700'}">
+                  ${isFree ? '1st Paper Free' : 'Paid / Pass'}
+                </span>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${isPub ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                ${escapeHtml(p.status)}
+              </span>
+            </div>
+
+            <div class="flex items-start gap-3">
+              <div class="w-10 h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center text-lg shrink-0">📄</div>
+              <div>
+                <h3 class="font-extrabold text-sm text-[#0A3D2E] leading-snug">${escapeHtml(p.paper_title)}</h3>
+                <div class="text-[11px] font-bold text-emerald-700 mt-0.5">${p.question_count} Question(s) Attached</div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 font-semibold pt-1">
+              <span>${p.duration_mins} Mins</span> •
+              <span>${Number(p.total_marks).toFixed(0)} Marks</span> •
+              <span>-${p.negative_marks} Neg</span>
+              ${p.pdf_asset_url ? `• <a href="../${escapeHtml(p.pdf_asset_url)}" target="_blank" class="text-indigo-600 font-bold underline">PDF</a>` : ''}
+            </div>
+          </div>
+
+          <div class="pt-3 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs">
+            <a href="pyq-question-bank.php?paper_id=${p.id}"
+               class="col-span-2 text-center py-2 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white font-extrabold transition">
+              + Upload Questions &rarr;
+            </a>
+            <button type="button" onclick="openPickerForPaper(${p.id})" class="py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold">Manage Questions</button>
+            <button type="button" onclick="editYearPaper(${p.id})" class="py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0A3D2E] font-bold">Edit</button>
+            <button type="button" onclick="cloneYearPaper(${p.id})" class="py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold">Clone</button>
+            <button type="button" onclick="deleteYearPaper(${p.id})" class="py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 font-bold">Delete</button>
+          </div>
+        </article>
+      `;
+    }).join('');
+  }
+
+  async function openPickerForPaper(paperId) {
+    pbState.activePaperId = Number(paperId);
+    const p = pbState.papers.find(x => Number(x.id) === Number(paperId));
+    const badge = document.getElementById('tbActivePaperBadge');
+    if (p && badge) {
+      badge.textContent = `Active: ${p.paper_title}`;
+      badge.classList.remove('hidden');
+    }
+    switchBuilderTab(2);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function loadPickerQuestions() {
+    const p = pbState.papers.find(x => Number(x.id) === pbState.activePaperId);
+    document.getElementById('qpPaperTitle').textContent = p ? p.paper_title : 'Attached Questions';
+    document.getElementById('qpUploadLink').href = p ? `pyq-question-bank.php?paper_id=${p.id}` : 'pyq-question-bank.php';
+
+    const q = document.getElementById('qpSearch').value.trim();
+    const [bankRes, attRes] = await Promise.all([
+      hFetch('questions/list', { query: q ? `q=${encodeURIComponent(q)}` : '' }),
+      pbState.activePaperId ? hFetch('questions/list', { query: `paper_id=${pbState.activePaperId}` }) : Promise.resolve({ questions: [] }),
+    ]);
+
+    const attached = attRes.questions || [];
+    const attIds = new Set(attached.map(x => Number(x.id)));
+    document.getElementById('qpPaperMeta').textContent = `${attached.length} Question(s) Attached`;
+
+    document.getElementById('qpAttachedList').innerHTML = attached.length
+      ? attached.map(a => `
+          <div class="p-2.5 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+            <div class="truncate flex-1"><span class="font-bold text-[#0A3D2E] mr-1">${escapeHtml(a.question_number)}</span>${escapeHtml(a.question_en)}</div>
+            <span class="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold shrink-0">${escapeHtml(a.subject_name)}</span>
+          </div>
+        `).join('')
+      : '<div class="text-center text-slate-400 py-8">No questions attached to this paper yet.</div>';
+
+    const bank = (bankRes.questions || []).filter(b => !attIds.has(Number(b.id))).slice(0, 40);
+    document.getElementById('qpBankList').innerHTML = bank.length
+      ? bank.map(b => `
+          <div class="p-2.5 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-2">
+            <div class="truncate flex-1"><span class="font-bold text-slate-400 mr-1">#${b.id}</span>${escapeHtml(b.question_en)}</div>
+            <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[10px] font-bold shrink-0">${escapeHtml(b.subject_name)}</span>
+          </div>
+        `).join('')
+      : '<div class="text-center text-slate-400 py-8">No additional questions found.</div>';
+  }
+
+  async function saveYearPaper(e) {
+    e.preventDefault();
+    const body = {
+      id: Number(document.getElementById('yp-id').value || 0),
+      exam_category_id: Number(document.getElementById('yp-cat').value),
+      sub_exam_id: Number(document.getElementById('yp-sub').value),
+      paper_year: Number(document.getElementById('yp-year').value),
+      paper_title: document.getElementById('yp-title').value.trim(),
+      duration_mins: Number(document.getElementById('yp-dur').value),
+      total_marks: Number(document.getElementById('yp-marks').value),
+      negative_marks: Number(document.getElementById('yp-neg').value),
+      is_free_trial: document.getElementById('yp-free-trial').checked ? 1 : 0,
+      status: document.getElementById('yp-status').value,
     };
-    document.getElementById('tbDeleteModal').classList.remove('hidden');
+    try {
+      await hFetch('papers/save', { method: 'POST', body });
+      showToast(body.id ? 'Year paper updated!' : 'Year paper created!');
+      resetPaperForm();
+      await loadPapersGrid();
+    } catch (err) { showToast(err.message, 'error'); }
   }
 
-  loadTestsPage();
+  function editYearPaper(id) {
+    const p = pbState.papers.find(x => Number(x.id) === Number(id));
+    if (!p) return;
+    switchBuilderTab(1);
+    document.getElementById('yp-id').value = p.id;
+    document.getElementById('yp-cat').value = p.exam_category_id;
+    onFormCatChange(p.sub_exam_id);
+    document.getElementById('yp-year').value = p.paper_year;
+    document.getElementById('yp-title').value = p.paper_title;
+    document.getElementById('yp-dur').value = p.duration_mins;
+    document.getElementById('yp-marks').value = p.total_marks;
+    document.getElementById('yp-neg').value = p.negative_marks;
+    document.getElementById('yp-free-trial').checked = Number(p.is_free_trial) === 1;
+    document.getElementById('yp-status').value = p.status;
+    document.getElementById('yp-submit-btn').textContent = 'Update Year Paper';
+    document.getElementById('yp-cancel-btn').classList.remove('hidden');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function cloneYearPaper(id) {
+    editYearPaper(id);
+    document.getElementById('yp-id').value = '';
+    document.getElementById('yp-title').value += ' (Copy)';
+    document.getElementById('yp-submit-btn').textContent = 'Create Cloned Paper';
+  }
+
+  function resetPaperForm() {
+    document.getElementById('yp-id').value = '';
+    document.getElementById('yp-submit-btn').textContent = 'Create Year Paper';
+    document.getElementById('yp-cancel-btn').classList.add('hidden');
+    autoFillPaperTitle();
+  }
+
+  async function deleteYearPaper(id) {
+    if (!confirm('Delete this Year-Wise Paper and all attached questions?')) return;
+    try {
+      await hFetch('papers/delete', { method: 'POST', body: { id } });
+      showToast('Paper deleted.');
+      await loadPapersGrid();
+    } catch (err) { showToast(err.message, 'error'); }
+  }
+
+  async function bulkGenerateYears() {
+    const exam_category_id = Number(document.getElementById('yp-cat').value);
+    const sub_exam_id = Number(document.getElementById('yp-sub').value);
+    if (!exam_category_id || !sub_exam_id) return showToast('Select Exam Category and Sub-Exam first.', 'warn');
+    try {
+      const res = await hFetch('papers/bulk_generate', {
+        method: 'POST',
+        body: {
+          exam_category_id,
+          sub_exam_id,
+          start_year: 2011,
+          end_year: 2026,
+          duration_mins: Number(document.getElementById('yp-dur').value || 120),
+          total_marks: Number(document.getElementById('yp-marks').value || 200),
+          negative_marks: Number(document.getElementById('yp-neg').value || 0.66),
+          status: document.getElementById('yp-status').value || 'published',
+        }
+      });
+      showToast(`Generated ${res.created} missing year paper(s) (2011–2026)!`);
+      await loadPapersGrid();
+    } catch (err) { showToast(err.message, 'error'); }
+  }
+
+  initPaperBuilder();
 </script>

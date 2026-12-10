@@ -7,6 +7,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 
 require_once __DIR__ . '/config/db.php';
 require_once __DIR__ . '/check_access.php';
+require_once __DIR__ . '/includes/student_access.php';
 
 $userId = !empty($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0;
 
@@ -92,12 +93,14 @@ if (!$authUser) {
 $roleSlug = (string) ($authUser['role_slug'] ?? 'student');
 $isStaff = $roleSlug !== 'student';
 
+$ywpId = !empty($_GET['ywp_id']) ? (int) $_GET['ywp_id'] : 0;
 $paperId = !empty($_GET['paper_id']) ? (int) $_GET['paper_id'] : 0;
-$testId = $paperId > 0
+$testId = ($ywpId > 0 || $paperId > 0)
     ? (!empty($_GET['test_id']) ? (int) $_GET['test_id'] : 0)
     : (!empty($_GET['test_id']) ? (int) $_GET['test_id'] : 1);
 
 // Fetch paper / test metadata
+$ywp = null;
 $paper = null;
 $test = null;
 $examId = 0;
@@ -108,7 +111,57 @@ $defaultMarks = 2.00;
 $defaultNegMarks = 0.66;
 $isFreeTrial = false;
 
-if ($paperId > 0) {
+if ($ywpId > 0) {
+    $yStmt = $pdo->prepare(
+        'SELECT ywp.*, ec.exam_code, ec.exam_name, se.sub_exam_code, se.access_type AS sub_access_type
+         FROM year_wise_papers ywp
+         JOIN exam_categories ec ON ec.id = ywp.exam_category_id
+         JOIN sub_exams se ON se.id = ywp.sub_exam_id
+         WHERE ywp.id = ? LIMIT 1'
+    );
+    $yStmt->execute([$ywpId]);
+    $ywp = $yStmt->fetch();
+    if (!$ywp || (!$isStaff && $ywp['status'] !== 'published')) {
+        $_SESSION['portal_error'] = 'Test paper not found or not published.';
+        header('Location: student.php');
+        exit;
+    }
+    $examCode = (string) $ywp['exam_code'];
+    $paperTitle = (string) $ywp['paper_title'];
+    $durationMinutes = max(1, (int) $ywp['duration_mins']);
+    $defaultNegMarks = (float) $ywp['negative_marks'];
+    $isFreeTrial = ((int) $ywp['is_free_trial'] === 1) || ($ywp['sub_access_type'] === 'free');
+
+    // Resolve legacy exam_id & tests row for attempt tracking
+    $exStmt = $pdo->prepare('SELECT id FROM exams WHERE REPLACE(UPPER(code), "_", " ") = REPLACE(UPPER(?), "_", " ") LIMIT 1');
+    $exStmt->execute([$examCode]);
+    $examId = (int) ($exStmt->fetchColumn() ?: 0);
+    if ($examId <= 0) {
+        $exFallback = $pdo->query('SELECT id FROM exams ORDER BY id ASC LIMIT 1')->fetchColumn();
+        if ($exFallback) {
+            $examId = (int) $exFallback;
+        } else {
+            $pdo->prepare('INSERT INTO exams (name, code) VALUES (?, ?)')
+                ->execute([(string) ($ywp['exam_name'] ?: $examCode), $examCode]);
+            $examId = (int) $pdo->lastInsertId();
+        }
+    }
+
+    $ywpSlug = 'ywp-' . $ywpId;
+    $tLook = $pdo->prepare('SELECT id FROM tests WHERE slug = ? LIMIT 1');
+    $tLook->execute([$ywpSlug]);
+    $testId = (int) ($tLook->fetchColumn() ?: 0);
+    if ($testId <= 0) {
+        $pdo->prepare(
+            'INSERT INTO tests (title, slug, test_type, exam_id, exam_year, duration_minutes, total_marks, negative_marking_ratio, access_type, status, created_by)
+             VALUES (?, ?, "year_wise", ?, ?, ?, ?, 0.333, ?, "published", ?)'
+        )->execute([
+            $paperTitle, $ywpSlug, $examId, (int) $ywp['paper_year'], $durationMinutes,
+            (float) $ywp['total_marks'], $isFreeTrial ? 'free' : 'paid', $userId
+        ]);
+        $testId = (int) $pdo->lastInsertId();
+    }
+} elseif ($paperId > 0) {
     $pStmt = $pdo->prepare(
         'SELECT ep.*, e.code AS exam_code, e.name AS exam_name
          FROM exam_papers ep
@@ -152,22 +205,35 @@ if ($paperId > 0) {
     $isFreeTrial = ($test['access_type'] ?? '') === 'free';
 }
 
-// 1. Access Control Guard via check_access.php
+// 1. Access Control Guard via includes/student_access.php
 if (!$isStaff && !$isFreeTrial) {
-    $access = canUserAccessPaper($pdo, $userId, $paperId, $testId, $roleSlug);
+    $access = hasStudentTestAccess($pdo, $userId, $testId, $ywpId, $paperId);
     if (!$access['allowed']) {
-        // Find matching course for checkout redirect if available
-        $normExam = normalizeExamCode($examCode);
-        $cLookup = $pdo->prepare('SELECT id FROM courses WHERE REPLACE(UPPER(exam_category), "_", " ") = ? AND is_active = 1 ORDER BY id ASC LIMIT 1');
-        $cLookup->execute([$normExam]);
-        $matchedCourseId = (int) ($cLookup->fetchColumn() ?: 0);
-
-        $_SESSION['portal_error'] = $access['reason'];
-        if ($matchedCourseId > 0) {
-            header('Location: checkout.php?type=course&id=' . $matchedCourseId);
-        } else {
-            header('Location: checkout.php');
+        $subExam = $access['sub_exam'] ?? null;
+        if (!isset($_SESSION['cart']) || !is_array($_SESSION['cart'])) {
+            $_SESSION['cart'] = [];
         }
+        if ($subExam && !empty($subExam['course_id'])) {
+            $cId = (int) $subExam['course_id'];
+            $cartKey = 'course:' . $cId;
+            if (!isset($_SESSION['cart'][$cartKey])) {
+                $_SESSION['cart'][$cartKey] = [
+                    'item_type' => 'course',
+                    'item_id' => $cId,
+                    'item_title' => (string) ($subExam['title'] ?? ($examCode . ' PYQ Course')),
+                    'unit_price' => (float) ($subExam['selling_price'] ?? 499.00),
+                ];
+                $sessId = session_id();
+                if ($sessId !== '') {
+                    try {
+                        $pdo->prepare('INSERT IGNORE INTO cart (session_id, item_type, item_id, item_title, unit_price) VALUES (?, "course", ?, ?, ?)')
+                            ->execute([$sessId, $cId, $_SESSION['cart'][$cartKey]['item_title'], $_SESSION['cart'][$cartKey]['unit_price']]);
+                    } catch (Throwable) {}
+                }
+            }
+        }
+        $fromParam = $ywpId > 0 ? ('from_ywp=' . $ywpId) : ($paperId > 0 ? ('from_paper=' . $paperId) : ('from_test=' . $testId));
+        header('Location: cart.php?added=1&' . $fromParam);
         exit;
     }
 }
@@ -210,7 +276,24 @@ if ($paperId > 0 && $testId > 0) {
 }
 
 // Fetch all questions ordered by question_number / question_order ASC
-if ($paperId > 0) {
+if ($ywpId > 0) {
+    $qStmt = $pdo->prepare(
+        'SELECT pq.id, pq.question_number AS question_order, ? AS exam_year, pq.question_type,
+                pq.question_en, pq.question_hi, pq.options_json,
+                ? AS marks, ? AS negative_marks, pq.subject_name
+         FROM pyq_questions pq
+         WHERE pq.paper_id = ? AND pq.status = "published"
+         ORDER BY pq.id ASC'
+    );
+    $qStmt->execute([(int) $ywp['paper_year'], $defaultMarks, $defaultNegMarks, $ywpId]);
+    $questions = $qStmt->fetchAll();
+    foreach ($questions as &$qRow) {
+        $opts = json_decode((string) ($qRow['options_json'] ?? '{}'), true) ?: [];
+        $qRow['options_en'] = json_encode($opts['en'] ?? $opts, JSON_UNESCAPED_UNICODE);
+        $qRow['options_hi'] = !empty($opts['hi']) ? json_encode($opts['hi'], JSON_UNESCAPED_UNICODE) : null;
+    }
+    unset($qRow);
+} elseif ($paperId > 0) {
     $qStmt = $pdo->prepare(
         'SELECT q.id, q.question_order, q.exam_year, q.question_type, q.question_en, q.question_hi,
                 q.options_en, q.options_hi, q.marks, q.negative_marks,
@@ -221,6 +304,7 @@ if ($paperId > 0) {
          ORDER BY COALESCE(q.question_order, q.id) ASC, q.id ASC'
     );
     $qStmt->execute([$paperId]);
+    $questions = $qStmt->fetchAll();
 } else {
     $qStmt = $pdo->prepare(
         'SELECT q.id, tq.sort_order AS question_order, q.exam_year, q.question_type, q.question_en, q.question_hi,
@@ -233,8 +317,8 @@ if ($paperId > 0) {
          ORDER BY tq.sort_order ASC, q.id ASC'
     );
     $qStmt->execute([$testId]);
+    $questions = $qStmt->fetchAll();
 }
-$questions = $qStmt->fetchAll();
 
 if (empty($questions)) {
     $_SESSION['portal_error'] = 'No questions found in this test paper yet.';
@@ -384,6 +468,7 @@ $initialAnswered = count($savedAnswers);
       <form id="examForm" method="POST" action="submit_exam.php" class="space-y-5">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($examCsrf, ENT_QUOTES, 'UTF-8') ?>">
         <input type="hidden" name="attempt_id" value="<?= $attemptId ?>">
+        <input type="hidden" name="ywp_id" value="<?= $ywpId ?>">
         <input type="hidden" name="paper_id" value="<?= $paperId ?>">
         <input type="hidden" name="test_id" value="<?= $testId ?>">
         <input type="hidden" name="auto_submitted" id="autoSubmittedInput" value="0">

@@ -3,732 +3,527 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/auth_guard.php';
 $adminUser = require_admin_page('taxonomy.view');
-$pageTitle = 'Academic Taxonomy Manager';
+$pageTitle = 'Academic Taxonomy & Pricing — PYQLAB Admin';
 $activeNav = 'academic-taxonomy.php';
 require_once __DIR__ . '/includes/admin_header.php';
 ?>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  .tax-scope { font-family: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, sans-serif; }
+  .tax-card { background: #FFFFFF; border: 1px solid #E2E8F0; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04); }
+</style>
 
-<div class="mb-6 flex flex-wrap items-center justify-between gap-4">
-  <div>
-    <h1 class="text-2xl font-extrabold text-navy">Academic Taxonomy Manager</h1>
-    <p class="mt-0.5 text-sm text-slate-600">Organize competitive exams, bilingual humanities subjects, and hierarchical units &amp; topics.</p>
-  </div>
-  <div class="flex items-center gap-2">
-    <button id="open-add-exam-btn" type="button" onclick="openExamModal()" class="hidden rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-900">
-      + Add Exam
-    </button>
-  </div>
-</div>
-
-<!-- Section A: Exams -->
-<section class="mb-6 rounded-2xl border border-emerald-950/10 bg-white p-5 shadow-sm">
-  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-    <div class="flex items-center gap-2.5">
-      <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-xs font-extrabold text-navy">A</span>
-      <div>
-        <h2 class="text-base font-extrabold text-navy">Exams</h2>
-        <p class="text-xs text-slate-500">Competitive exams and their linked PYQ / mock test counts.</p>
-      </div>
+<div class="tax-scope space-y-6">
+  <!-- Header -->
+  <div class="flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <div class="text-[11px] font-extrabold uppercase tracking-wider text-saffron">Steps 1 &amp; 2 • Cascading Hierarchy &amp; Pricing</div>
+      <h1 class="text-2xl font-extrabold text-[#0A3D2E] tracking-tight">Academic Taxonomy</h1>
+      <p class="mt-0.5 text-xs sm:text-sm text-slate-500">Manage Exam Bodies, Sub-Exam pricing/payment rules, and the 7 standardized core subjects.</p>
     </div>
-    <span id="exams-count-pill" class="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">0 Exams</span>
-  </div>
-  <div id="exams-grid" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-    <div class="col-span-full py-6 text-center text-xs text-slate-400">Loading exams...</div>
-  </div>
-</section>
-
-<!-- Section B: Subjects, Units & Topics (Master-Detail 2-Column Split) -->
-<section class="rounded-2xl border border-emerald-950/10 bg-white p-5 shadow-sm">
-  <div class="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-    <div class="flex items-center gap-2.5">
-      <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-orange-50 text-xs font-extrabold text-saffron">B</span>
-      <div>
-        <h2 class="text-base font-extrabold text-navy">Subjects, Units &amp; Topics</h2>
-        <p class="text-xs text-slate-500">Select a subject on the left to inspect and manage its hierarchical units &amp; topics on the right.</p>
-      </div>
-    </div>
-    <div class="flex items-center gap-2 text-xs text-slate-500">
-      <span id="subjects-count-pill" class="rounded-full bg-slate-100 px-2.5 py-1 font-bold text-slate-600">0 Subjects</span>
-      <span id="topics-count-pill" class="rounded-full bg-slate-100 px-2.5 py-1 font-bold text-slate-600">0 Units/Topics</span>
-    </div>
+    <a href="test-exam-builder.php" class="px-4 py-2.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-xs font-extrabold shadow-xs transition">
+      Next: Step 3 (Year-Wise Papers) &rarr;
+    </a>
   </div>
 
-  <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
-    <!-- Left Master Panel: Humanities Subjects -->
-    <div class="flex flex-col rounded-xl border border-slate-200 bg-slate-50/60 p-4 lg:col-span-4">
-      <div class="mb-3 flex items-center justify-between gap-2">
-        <h3 class="text-sm font-extrabold text-navy">Humanities Subjects</h3>
-        <button id="open-add-subject-btn" type="button" onclick="openSubjectModal()" class="hidden rounded-lg bg-navy px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-900">
-          + Add Subject
+  <!-- 3-Column Cascading Layout -->
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+    <!-- Column 1: Exam Bodies -->
+    <section class="lg:col-span-3 tax-card rounded-2xl p-4 space-y-3">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h2 class="text-sm font-extrabold text-[#0A3D2E]">1. Exam Bodies</h2>
+          <p class="text-[11px] text-slate-400">Select to filter Sub-Exams</p>
+        </div>
+        <button type="button" onclick="openCatModal(0)" class="px-2.5 py-1.5 rounded-lg bg-[#0A3D2E] hover:bg-emerald-900 text-white text-[11px] font-extrabold transition">
+          + Add
         </button>
       </div>
-      <div class="relative mb-3">
-        <input id="subject-search" type="text" placeholder="Search subjects (EN / HI)..." oninput="renderSubjects()"
-          class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-navy" />
+      <div id="col1-exams" class="space-y-2 text-xs">
+        <div class="py-6 text-center text-slate-400">Loading...</div>
       </div>
-      <div id="subjects-list" class="max-h-[540px] space-y-1.5 overflow-y-auto pr-1">
-        <div class="py-8 text-center text-xs text-slate-400">Loading subjects...</div>
-      </div>
-    </div>
+    </section>
 
-    <!-- Right Detail Panel: Units & Topics for Selected Subject -->
-    <div class="flex flex-col rounded-xl border border-slate-200 bg-white p-4 lg:col-span-8">
-      <div id="detail-header" class="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+    <!-- Column 2: Sub-Exams & Individual Pricing Cards -->
+    <section class="lg:col-span-6 tax-card rounded-2xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
         <div>
-          <div class="flex items-center gap-2">
-            <h3 id="selected-subject-title" class="text-base font-extrabold text-navy">Select a Subject</h3>
-            <span id="selected-subject-hi" class="text-sm font-semibold text-slate-500"></span>
-          </div>
-          <p id="selected-subject-meta" class="mt-0.5 text-xs text-slate-500">Choose a subject from the left panel.</p>
+          <h2 class="text-sm font-extrabold text-[#0A3D2E]" id="col2-title">2. Sub-Exams &amp; Pricing</h2>
+          <p class="text-[11px] text-slate-400">Edit price, validity, or 1st Paper Free and click Save on that card.</p>
         </div>
-        <button id="open-add-topic-btn" type="button" onclick="openTopicModal()" class="hidden rounded-lg bg-saffron px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-orange-600">
-          + Add Unit / Topic
+        <button type="button" onclick="openSubModal()" class="px-3 py-1.5 rounded-lg bg-[#F97316] hover:bg-orange-600 text-white text-[11px] font-extrabold transition">
+          + Add Sub-Exam
         </button>
       </div>
+      <div id="col2-subexams" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div class="col-span-full py-6 text-center text-slate-400">Select an Exam Body on the left.</div>
+      </div>
+    </section>
 
-      <!-- Detail Search & Type Filter -->
-      <div class="mb-4 flex flex-wrap items-center gap-2">
-        <input id="topic-search" type="text" placeholder="Search units &amp; topics (EN / HI)..." oninput="renderTopicsDetail()"
-          class="min-w-[200px] flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-navy" />
-        <div class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-bold">
-          <button type="button" data-type-filter="all" onclick="setTopicTypeFilter('all')" class="topic-filter-btn rounded-md bg-navy px-3 py-1.5 text-white">All</button>
-          <button type="button" data-type-filter="unit" onclick="setTopicTypeFilter('unit')" class="topic-filter-btn rounded-md px-3 py-1.5 text-slate-600 hover:text-navy">Units Only</button>
-          <button type="button" data-type-filter="topic" onclick="setTopicTypeFilter('topic')" class="topic-filter-btn rounded-md px-3 py-1.5 text-slate-600 hover:text-navy">Topics Only</button>
-        </div>
-      </div>
-
-      <!-- Grouped Units & Topics Container -->
-      <div id="topics-detail-container" class="max-h-[480px] space-y-3 overflow-y-auto pr-1">
-        <div class="py-10 text-center text-xs text-slate-400">Loading taxonomy...</div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- Modal: Add / Edit Exam -->
-<div id="exam-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-  <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-    <div class="mb-4 flex items-center justify-between">
-      <h3 id="exam-modal-title" class="text-lg font-extrabold text-navy">Add Exam</h3>
-      <button type="button" onclick="closeModal('exam-modal')" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">&times;</button>
-    </div>
-    <form id="exam-form" class="space-y-3">
-      <input type="hidden" id="exam-id" value="" />
-      <div>
-        <label class="mb-1 block text-xs font-bold text-slate-700">Exam Name <span class="text-red-500">*</span></label>
-        <input id="exam-name" type="text" required placeholder="e.g. UPSC Civil Services" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-navy" />
-      </div>
-      <div>
-        <label class="mb-1 block text-xs font-bold text-slate-700">Exam Code <span class="text-red-500">*</span></label>
-        <input id="exam-code" type="text" required placeholder="e.g. UPSC" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm uppercase outline-none focus:border-navy" />
-      </div>
-      <div class="grid grid-cols-2 gap-3">
+    <!-- Column 3: Standardized 7 Core Subjects -->
+    <section class="lg:col-span-3 tax-card rounded-2xl p-4 space-y-3">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <div>
-          <label class="mb-1 block text-xs font-bold text-slate-700">Year Range</label>
-          <input id="exam-year-range" type="text" value="2011-2026" placeholder="2011-2026" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-navy" />
+          <h2 class="text-sm font-extrabold text-[#0A3D2E]">3. Core Subjects</h2>
+          <p class="text-[11px] text-slate-400">Standardized 7-subject tags</p>
+        </div>
+        <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-extrabold">7 Fixed</span>
+      </div>
+      <div id="col3-subjects" class="space-y-2 text-xs"></div>
+    </section>
+
+  </div>
+</div>
+
+<!-- Modal: Add / Edit Exam Body -->
+<div id="catModal" class="hidden fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-xs flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+      <h3 id="catModalTitle" class="text-base font-extrabold text-[#0A3D2E]">Add Exam Body</h3>
+      <button type="button" onclick="document.getElementById('catModal').classList.add('hidden')" class="text-lg font-bold text-slate-400">&times;</button>
+    </div>
+    <form id="catForm" onsubmit="saveExamCategory(event)" class="space-y-3 text-xs">
+      <input type="hidden" id="cat-id" value="">
+      <div>
+        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Exam Name *</label>
+        <input id="cat-name" required placeholder="e.g. UPSC PYQs" class="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-semibold">
+      </div>
+      <div>
+        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Exam Code *</label>
+        <input id="cat-code" required placeholder="e.g. UPSC" class="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-bold uppercase">
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="document.getElementById('catModal').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-600 font-bold">Cancel</button>
+        <button type="submit" class="px-4 py-2 rounded-xl bg-[#0A3D2E] text-white font-extrabold">Save Exam</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal: Create Sub-Exam & Pricing -->
+<div id="subModal" class="hidden fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-xs flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+      <div class="flex items-center gap-2">
+        <h3 class="text-base font-extrabold text-[#0A3D2E]">Add Sub-Exam &amp; Pricing</h3>
+        <span id="form-discount-badge" class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-extrabold">50% OFF</span>
+      </div>
+      <button type="button" onclick="document.getElementById('subModal').classList.add('hidden')" class="text-lg font-bold text-slate-400">&times;</button>
+    </div>
+    <form id="subForm" onsubmit="saveSubExam(event)" class="space-y-3 text-xs">
+      <div class="grid sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Parent Exam *</label>
+          <select id="sub-cat-id" required class="w-full rounded-xl border border-slate-200 px-3 py-2 font-bold bg-white"></select>
         </div>
         <div>
-          <label class="mb-1 block text-xs font-bold text-slate-700">Negative Ratio</label>
-          <input id="exam-neg-ratio" type="number" step="0.001" min="0" max="1" value="0.333" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-navy" />
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Sub-Exam Code *</label>
+          <input id="sub-code" required placeholder="e.g. CSE, CSAT, NDA" class="w-full rounded-xl border border-slate-200 px-3 py-2 font-bold uppercase">
         </div>
       </div>
-      <div class="flex justify-end gap-2 pt-2">
-        <button type="button" onclick="closeModal('exam-modal')" class="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Cancel</button>
-        <button type="submit" class="rounded-lg bg-navy px-4 py-2 text-xs font-bold text-white hover:bg-emerald-900">Save Exam</button>
+      <div>
+        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Sub-Exam Full Name *</label>
+        <input id="sub-name" required placeholder="Civil Services Examination" class="w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold">
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Mode</label>
+          <select id="sub-access" onchange="onSubAccessChange()" class="w-full rounded-xl border border-slate-200 px-2 py-2 font-bold bg-white">
+            <option value="paid">Paid</option>
+            <option value="free">Free</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Price (₹)</label>
+          <input id="sub-price" type="number" min="0" value="499" required oninput="updateFormDiscountBadge()" class="w-full rounded-xl border border-slate-200 px-2.5 py-2 font-bold">
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">MRP (₹)</label>
+          <input id="sub-mrp" type="number" min="0" value="999" required oninput="updateFormDiscountBadge()" class="w-full rounded-xl border border-slate-200 px-2.5 py-2 font-bold">
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Validity</label>
+          <select id="sub-validity" class="w-full rounded-xl border border-slate-200 px-2 py-2 font-bold bg-white">
+            <option value="365">365 Days</option>
+            <option value="180">180 Days</option>
+            <option value="3650">Lifetime</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-4 pt-1">
+        <label class="inline-flex items-center gap-2 font-bold text-[#0A3D2E] cursor-pointer">
+          <input type="checkbox" id="sub-purchasable" checked class="w-4 h-4 rounded accent-[#F97316]">
+          <span>Enable Online Checkout</span>
+        </label>
+        <label class="inline-flex items-center gap-2 font-bold text-emerald-800 cursor-pointer">
+          <input type="checkbox" id="sub-first-free" checked class="w-4 h-4 rounded accent-[#0A3D2E]">
+          <span>1st Paper Free</span>
+        </label>
+      </div>
+      <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+        <button type="button" onclick="document.getElementById('subModal').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-600 font-bold">Cancel</button>
+        <button type="submit" class="px-4 py-2 rounded-xl bg-[#F97316] text-white font-extrabold">+ Create Sub-Exam &amp; Pricing</button>
       </div>
     </form>
   </div>
 </div>
 
-<!-- Modal: Add / Edit Subject -->
-<div id="subject-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-  <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-    <div class="mb-4 flex items-center justify-between">
-      <h3 id="subject-modal-title" class="text-lg font-extrabold text-navy">Add Subject</h3>
-      <button type="button" onclick="closeModal('subject-modal')" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">&times;</button>
-    </div>
-    <form id="subject-form" class="space-y-3">
-      <input type="hidden" id="subject-id" value="" />
-      <div>
-        <label class="mb-1 block text-xs font-bold text-slate-700">Subject Name (EN) <span class="text-red-500">*</span></label>
-        <input id="subject-name" type="text" required placeholder="e.g. History" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-navy" />
-      </div>
-      <div>
-        <label class="mb-1 block text-xs font-bold text-slate-700">Subject Name (HI)</label>
-        <input id="subject-name-hi" type="text" placeholder="e.g. इतिहास" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-navy" />
-      </div>
-      <div class="flex justify-end gap-2 pt-2">
-        <button type="button" onclick="closeModal('subject-modal')" class="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Cancel</button>
-        <button type="submit" class="rounded-lg bg-navy px-4 py-2 text-xs font-bold text-white hover:bg-emerald-900">Save Subject</button>
-      </div>
-    </form>
-  </div>
-</div>
-
-<!-- Modal: Add / Edit Unit or Topic -->
-<div id="topic-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-  <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-    <div class="mb-4 flex items-center justify-between">
-      <h3 id="topic-modal-title" class="text-lg font-extrabold text-navy">Add Unit / Topic</h3>
-      <button type="button" onclick="closeModal('topic-modal')" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">&times;</button>
-    </div>
-    <form id="topic-form" class="space-y-3">
-      <input type="hidden" id="topic-id" value="" />
-      <div>
-        <label class="mb-1 block text-xs font-bold text-slate-700">Subject <span class="text-red-500">*</span></label>
-        <select id="topic-subject-id" required onchange="refreshParentUnitSelect()" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-navy"></select>
-      </div>
-      <div>
-        <label class="mb-1 block text-xs font-bold text-slate-700">Type <span class="text-red-500">*</span></label>
-        <select id="topic-level" onchange="toggleParentUnitField()" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-navy">
-          <option value="unit">Unit (Parent Group)</option>
-          <option value="topic">Topic (Child Item)</option>
-        </select>
-      </div>
-      <div id="parent-unit-wrapper">
-        <label class="mb-1 block text-xs font-bold text-slate-700">Parent Unit</label>
-        <select id="topic-parent-id" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-navy">
-          <option value="">— Unassigned (No Parent Unit) —</option>
-        </select>
-      </div>
-      <div>
-        <label class="mb-1 block text-xs font-bold text-slate-700">Title (EN) <span class="text-red-500">*</span></label>
-        <input id="topic-name" type="text" required placeholder="e.g. Mughal Administration & Culture" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-navy" />
-      </div>
-      <div>
-        <label class="mb-1 block text-xs font-bold text-slate-700">Title (HI)</label>
-        <input id="topic-name-hi" type="text" placeholder="e.g. मुगल प्रशासन एवं संस्कृति" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-navy" />
-      </div>
-      <div class="flex justify-end gap-2 pt-2">
-        <button type="button" onclick="closeModal('topic-modal')" class="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Cancel</button>
-        <button type="submit" class="rounded-lg bg-saffron px-4 py-2 text-xs font-bold text-white hover:bg-orange-600">Save</button>
-      </div>
-    </form>
-  </div>
-</div>
-
-<!-- Modal: Delete Confirmation -->
-<div id="delete-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-  <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-    <h3 class="text-lg font-extrabold text-red-700">Confirm Deletion</h3>
-    <p id="delete-modal-message" class="mt-2 text-sm text-slate-600"></p>
-    <div id="delete-modal-warning" class="mt-3 hidden rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-800"></div>
-    <div class="mt-5 flex justify-end gap-2">
-      <button type="button" onclick="closeModal('delete-modal')" class="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Cancel</button>
-      <button id="confirm-delete-btn" type="button" class="rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-700">Delete</button>
+<!-- Safe Delete Confirmation Modal -->
+<div id="deleteConfirmModal" class="hidden fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 text-xs">
+    <h3 class="text-base font-extrabold text-red-700">Confirm Deletion</h3>
+    <p id="delModalMsg" class="text-slate-700 font-semibold"></p>
+    <div id="delModalWarn" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold"></div>
+    <div class="flex justify-end gap-2 pt-2">
+      <button type="button" onclick="document.getElementById('deleteConfirmModal').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold">Cancel</button>
+      <button type="button" id="delModalConfirmBtn" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold">Delete</button>
     </div>
   </div>
 </div>
 
+<?php require_once __DIR__ . '/includes/admin_footer.php'; ?>
 <script>
-let taxonomyState = {
-  exams: [],
-  subjects: [],
-  topics: [],
-  selectedSubjectId: null,
-  topicTypeFilter: 'all',
-  collapsedUnits: {},
-  canEdit: false,
-};
+  let hState = { categories: [], subExams: [], subjects: [], activeCatId: 0 };
 
-function openModal(id) {
-  const el = document.getElementById(id);
-  el.classList.remove('hidden');
-  el.classList.add('flex');
-}
-
-function closeModal(id) {
-  const el = document.getElementById(id);
-  el.classList.add('hidden');
-  el.classList.remove('flex');
-}
-
-async function loadTaxonomy() {
-  const data = await adminFetch('taxonomy');
-  taxonomyState.exams = data.exams || [];
-  taxonomyState.subjects = data.subjects || [];
-  taxonomyState.topics = data.topics || [];
-
-  if (taxonomyState.subjects.length > 0) {
-    const stillExists = taxonomyState.subjects.some(s => Number(s.id) === Number(taxonomyState.selectedSubjectId));
-    if (!stillExists) {
-      taxonomyState.selectedSubjectId = Number(taxonomyState.subjects[0].id);
-    }
-  } else {
-    taxonomyState.selectedSubjectId = null;
-  }
-
-  renderExams();
-  renderSubjects();
-  renderTopicsDetail();
-}
-
-function renderExams() {
-  const grid = document.getElementById('exams-grid');
-  document.getElementById('exams-count-pill').textContent = `${taxonomyState.exams.length} Exam${taxonomyState.exams.length === 1 ? '' : 's'}`;
-
-  if (!taxonomyState.exams.length) {
-    grid.innerHTML = '<div class="col-span-full py-6 text-center text-xs text-slate-400">No exams configured yet.</div>';
-    return;
-  }
-
-  grid.innerHTML = taxonomyState.exams.map(e => {
-    const qCount = Number(e.question_count || 0);
-    const tCount = Number(e.test_count || 0);
-    const actionsHtml = taxonomyState.canEdit ? `
-      <div class="mt-3 flex items-center justify-end gap-1.5 border-t border-slate-100 pt-2.5">
-        <button type="button" onclick="openExamModal(${Number(e.id)})" class="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-emerald-50 hover:text-navy">Edit</button>
-        <button type="button" onclick="confirmDeleteExam(${Number(e.id)})" class="rounded-lg bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-600 hover:bg-red-100">Delete</button>
-      </div>` : '';
-
-    return `
-      <div class="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/40 p-3.5 transition hover:border-emerald-700/30 hover:bg-white hover:shadow-xs">
-        <div>
-          <div class="flex items-start justify-between gap-2">
-            <h3 class="text-sm font-extrabold text-navy leading-snug">${escapeHtml(e.name)}</h3>
-            <span class="shrink-0 rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-navy">${escapeHtml(e.code)}</span>
-          </div>
-          <div class="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
-            <span class="rounded-full bg-white px-2 py-0.5 font-semibold ring-1 ring-slate-200">${qCount} PYQs</span>
-            <span class="rounded-full bg-white px-2 py-0.5 font-semibold ring-1 ring-slate-200">${tCount} Tests</span>
-            <span class="text-slate-400">-${Number(e.default_negative_ratio ?? 0.333)}</span>
-          </div>
-        </div>
-        ${actionsHtml}
-      </div>`;
-  }).join('');
-}
-
-function getSubjectTopicCounts(subjectId) {
-  const rows = taxonomyState.topics.filter(t => Number(t.subject_id) === Number(subjectId));
-  const units = rows.filter(t => t.level === 'unit').length;
-  const topics = rows.filter(t => t.level !== 'unit').length;
-  return { total: rows.length, units, topics };
-}
-
-function renderSubjects() {
-  const listEl = document.getElementById('subjects-list');
-  const query = (document.getElementById('subject-search').value || '').trim().toLowerCase();
-  document.getElementById('subjects-count-pill').textContent = `${taxonomyState.subjects.length} Subjects`;
-  document.getElementById('topics-count-pill').textContent = `${taxonomyState.topics.length} Units/Topics`;
-
-  const filtered = taxonomyState.subjects.filter(s => {
-    if (!query) return true;
-    return (s.name || '').toLowerCase().includes(query) || (s.name_hi || '').toLowerCase().includes(query);
-  });
-
-  if (!filtered.length) {
-    listEl.innerHTML = '<div class="py-8 text-center text-xs text-slate-400">No matching subjects.</div>';
-    return;
-  }
-
-  listEl.innerHTML = filtered.map(s => {
-    const sid = Number(s.id);
-    const active = sid === Number(taxonomyState.selectedSubjectId);
-    const counts = getSubjectTopicCounts(sid);
-    const editBtns = taxonomyState.canEdit ? `
-      <div class="flex items-center gap-1 opacity-0 transition group-hover:opacity-100" onclick="event.stopPropagation()">
-        <button type="button" title="Edit Subject" onclick="openSubjectModal(${sid})" class="rounded p-1 text-[11px] font-bold text-slate-500 hover:bg-white hover:text-navy">Edit</button>
-        <button type="button" title="Delete Subject" onclick="confirmDeleteSubject(${sid})" class="rounded p-1 text-[11px] font-bold text-red-500 hover:bg-red-50">Del</button>
-      </div>` : '';
-
-    return `
-      <div onclick="selectSubject(${sid})"
-        class="group flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition ${active ? 'border-navy bg-emerald-50/90 shadow-xs' : 'border-transparent bg-white hover:border-slate-200'}">
-        <div class="min-w-0">
-          <div class="truncate text-sm font-bold ${active ? 'text-navy' : 'text-slate-800'}">${escapeHtml(s.name)}</div>
-          ${s.name_hi ? `<div class="truncate text-xs text-slate-500">${escapeHtml(s.name_hi)}</div>` : ''}
-        </div>
-        <div class="flex shrink-0 items-center gap-1.5">
-          ${editBtns}
-          <span class="rounded-full px-2 py-0.5 text-[11px] font-bold ${active ? 'bg-navy text-white' : 'bg-slate-100 text-slate-600'}">${counts.total}</span>
-        </div>
-      </div>`;
-  }).join('');
-}
-
-function selectSubject(subjectId) {
-  taxonomyState.selectedSubjectId = Number(subjectId);
-  renderSubjects();
-  renderTopicsDetail();
-}
-
-function setTopicTypeFilter(type) {
-  taxonomyState.topicTypeFilter = type;
-  document.querySelectorAll('.topic-filter-btn').forEach(btn => {
-    const isActive = btn.dataset.typeFilter === type;
-    btn.className = isActive
-      ? 'topic-filter-btn rounded-md bg-navy px-3 py-1.5 text-white'
-      : 'topic-filter-btn rounded-md px-3 py-1.5 text-slate-600 hover:text-navy';
-  });
-  renderTopicsDetail();
-}
-
-function toggleUnitCollapse(unitId) {
-  taxonomyState.collapsedUnits[unitId] = !taxonomyState.collapsedUnits[unitId];
-  renderTopicsDetail();
-}
-
-function renderTopicRow(item, isUnit = false) {
-  const id = Number(item.id);
-  const badge = isUnit
-    ? '<span class="rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold uppercase text-navy">Unit</span>'
-    : '<span class="rounded-md bg-orange-50 px-2 py-0.5 text-[10px] font-bold uppercase text-saffron">Topic</span>';
-
-  const actions = taxonomyState.canEdit ? `
-    <div class="flex shrink-0 items-center gap-1.5">
-      <button type="button" onclick="openTopicModal(${id})" class="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-emerald-50 hover:text-navy">Edit</button>
-      <button type="button" onclick="confirmDeleteTopic(${id})" class="rounded-lg bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-600 hover:bg-red-100">Delete</button>
-    </div>` : '';
-
-  return `
-    <div class="flex items-center justify-between gap-3 rounded-lg border border-slate-100 bg-white px-3 py-2 hover:border-slate-200">
-      <div class="flex min-w-0 items-center gap-2.5">
-        ${badge}
-        <div class="min-w-0">
-          <div class="truncate text-sm font-semibold text-slate-800">${escapeHtml(item.name)}</div>
-          ${item.name_hi ? `<div class="truncate text-xs text-slate-500">${escapeHtml(item.name_hi)}</div>` : ''}
-        </div>
-      </div>
-      ${actions}
-    </div>`;
-}
-
-function renderTopicsDetail() {
-  const container = document.getElementById('topics-detail-container');
-  const subject = taxonomyState.subjects.find(s => Number(s.id) === Number(taxonomyState.selectedSubjectId));
-
-  if (!subject) {
-    document.getElementById('selected-subject-title').textContent = 'No Subject Selected';
-    document.getElementById('selected-subject-hi').textContent = '';
-    document.getElementById('selected-subject-meta').textContent = 'Create or select a subject from the left panel.';
-    container.innerHTML = '<div class="py-10 text-center text-xs text-slate-400">No subject selected.</div>';
-    return;
-  }
-
-  const counts = getSubjectTopicCounts(subject.id);
-  document.getElementById('selected-subject-title').textContent = subject.name;
-  document.getElementById('selected-subject-hi').textContent = subject.name_hi ? `(${subject.name_hi})` : '';
-  document.getElementById('selected-subject-meta').textContent = `${counts.units} Units • ${counts.topics} Topics`;
-
-  const query = (document.getElementById('topic-search').value || '').trim().toLowerCase();
-  const typeFilter = taxonomyState.topicTypeFilter;
-  const scoped = taxonomyState.topics.filter(t => Number(t.subject_id) === Number(subject.id));
-
-  const matchesQuery = (item) => {
-    if (!query) return true;
-    return (item.name || '').toLowerCase().includes(query) || (item.name_hi || '').toLowerCase().includes(query);
+  const SUBJECT_PILLS = {
+    'History': 'bg-amber-50 border-amber-200 text-amber-900',
+    'Polity': 'bg-blue-50 border-blue-200 text-blue-900',
+    'Geography': 'bg-emerald-50 border-emerald-200 text-emerald-900',
+    'Economy': 'bg-purple-50 border-purple-200 text-purple-900',
+    'Science and Technology': 'bg-cyan-50 border-cyan-200 text-cyan-900',
+    'Environment': 'bg-teal-50 border-teal-200 text-teal-900',
+    'Current Affairs': 'bg-rose-50 border-rose-200 text-rose-900',
   };
 
-  if (!scoped.length) {
-    container.innerHTML = '<div class="rounded-xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-400">No units or topics added for this subject yet.</div>';
-    return;
+  async function hFetch(action, options = {}) {
+    const headers = { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN };
+    const token = Auth.getToken();
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const q = options.query ? '&' + options.query : '';
+    const res = await fetch(`../api/hierarchy_api.php?action=${encodeURIComponent(action)}${q}`, {
+      method: options.method || 'GET',
+      headers,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+    });
+    const data = await res.json().catch(() => ({ success: false, error: 'Invalid server response' }));
+    if (!res.ok || data.success === false) throw new Error(data.error || 'Request failed');
+    return data;
   }
 
-  const units = scoped.filter(t => t.level === 'unit');
-  const childTopics = scoped.filter(t => t.level !== 'unit');
-
-  if (typeFilter === 'unit') {
-    const filteredUnits = units.filter(matchesQuery);
-    container.innerHTML = filteredUnits.length
-      ? `<div class="space-y-2">${filteredUnits.map(u => renderTopicRow(u, true)).join('')}</div>`
-      : '<div class="py-8 text-center text-xs text-slate-400">No matching units.</div>';
-    return;
+  async function loadHierarchy() {
+    const data = await hFetch('tree');
+    hState.categories = data.categories || [];
+    hState.subExams = data.sub_exams || [];
+    hState.subjects = data.subjects || [];
+    if (!hState.activeCatId && hState.categories.length) hState.activeCatId = Number(hState.categories[0].id);
+    if (hState.activeCatId && !hState.categories.some(c => Number(c.id) === hState.activeCatId)) {
+      hState.activeCatId = hState.categories.length ? Number(hState.categories[0].id) : 0;
+    }
+    renderCol1Exams();
+    renderCol2SubExams();
+    renderCol3Subjects();
   }
 
-  if (typeFilter === 'topic') {
-    const filteredTopics = childTopics.filter(matchesQuery);
-    container.innerHTML = filteredTopics.length
-      ? `<div class="space-y-2">${filteredTopics.map(t => renderTopicRow(t, false)).join('')}</div>`
-      : '<div class="py-8 text-center text-xs text-slate-400">No matching topics.</div>';
-    return;
+  function renderCol1Exams() {
+    const el = document.getElementById('col1-exams');
+    el.innerHTML = hState.categories.map(c => {
+      const active = Number(c.id) === hState.activeCatId;
+      return `
+        <div onclick="selectCategory(${c.id})"
+             class="p-3 rounded-xl border cursor-pointer transition ${active ? 'bg-[#0A3D2E] text-white border-[#0A3D2E] shadow-xs' : 'bg-slate-50/70 text-slate-800 border-slate-200 hover:border-[#0A3D2E]'}">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-extrabold">${escapeHtml(c.exam_name)}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${active ? 'bg-white/15 text-amber-300' : 'bg-white text-slate-600 border border-slate-200'}">${c.question_count} PYQs</span>
+          </div>
+          <div class="mt-2 flex items-center justify-between text-[10px]">
+            <span class="${active ? 'text-emerald-200' : 'text-slate-500'}">${c.sub_exam_count} Sub-Exams • ${c.paper_count} Papers</span>
+            <div class="flex gap-1.5" onclick="event.stopPropagation()">
+              <button type="button" onclick="openCatModal(${c.id})" class="font-bold underline ${active ? 'text-white' : 'text-[#0A3D2E]'}">Edit</button>
+              <button type="button" onclick="confirmDeleteCategory(${c.id})" class="font-bold underline ${active ? 'text-red-300' : 'text-red-600'}">Del</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('') || '<div class="py-6 text-center text-slate-400">No exam bodies yet.</div>';
   }
 
-  // Hierarchical view: Units as collapsible parent headers with nested child topics
-  let html = '';
-  const unitIds = new Set(units.map(u => Number(u.id)));
+  function selectCategory(id) {
+    hState.activeCatId = Number(id);
+    renderCol1Exams();
+    renderCol2SubExams();
+  }
 
-  units.forEach(u => {
-    const uid = Number(u.id);
-    const children = childTopics.filter(t => Number(t.parent_id) === uid);
-    const unitMatched = matchesQuery(u);
-    const matchedChildren = children.filter(matchesQuery);
-
-    if (query && !unitMatched && matchedChildren.length === 0) {
+  function renderCol2SubExams() {
+    const cat = hState.categories.find(c => Number(c.id) === hState.activeCatId);
+    document.getElementById('col2-title').textContent = cat ? `2. ${cat.exam_name} — Sub-Exams` : '2. Sub-Exams & Pricing';
+    const el = document.getElementById('col2-subexams');
+    if (!cat) {
+      el.innerHTML = '<div class="col-span-full py-6 text-center text-slate-400">Select an Exam Body on the left.</div>';
+      return;
+    }
+    const branches = hState.subExams.filter(se => Number(se.exam_category_id) === Number(cat.id));
+    if (!branches.length) {
+      el.innerHTML = '<div class="col-span-full py-8 text-center text-slate-400">No Sub-Exams yet. Click "+ Add Sub-Exam" above.</div>';
       return;
     }
 
-    const visibleChildren = query && !unitMatched ? matchedChildren : children;
-    const isCollapsed = !!taxonomyState.collapsedUnits[uid] && !query;
-    const actions = taxonomyState.canEdit ? `
-      <div class="flex shrink-0 items-center gap-1.5" onclick="event.stopPropagation()">
-        <button type="button" onclick="openTopicModalForUnit(${uid})" class="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-navy ring-1 ring-emerald-700/20 hover:bg-emerald-50">+ Topic</button>
-        <button type="button" onclick="openTopicModal(${uid})" class="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50">Edit</button>
-        <button type="button" onclick="confirmDeleteTopic(${uid})" class="rounded-lg bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-600 hover:bg-red-100">Delete</button>
-      </div>` : '';
-
-    html += `
-      <div class="overflow-hidden rounded-xl border border-slate-200 bg-slate-50/70">
-        <div onclick="toggleUnitCollapse(${uid})" class="flex cursor-pointer flex-wrap items-center justify-between gap-2 bg-emerald-50/70 px-3.5 py-2.5 hover:bg-emerald-50">
-          <div class="flex min-w-0 items-center gap-2">
-            <span class="text-xs font-extrabold text-navy">${isCollapsed ? '▸' : '▾'}</span>
-            <span class="rounded-md bg-navy px-2 py-0.5 text-[10px] font-extrabold uppercase text-white">Unit</span>
-            <div class="min-w-0">
-              <span class="text-sm font-extrabold text-navy">${escapeHtml(u.name)}</span>
-              ${u.name_hi ? `<span class="ml-1.5 text-xs font-medium text-slate-500">(${escapeHtml(u.name_hi)})</span>` : ''}
+    el.innerHTML = branches.map(b => {
+      const isFree = b.access_type === 'free';
+      const isBuyable = Number(b.is_purchasable) === 1;
+      const valDays = Number(b.validity_days || 365);
+      const yrText = (b.min_year && b.max_year) ? `${b.min_year}–${b.max_year}` : '0 Years';
+      return `
+        <div id="subCard_${b.id}" class="rounded-xl border-2 border-slate-200 bg-slate-50/50 p-3.5 flex flex-col justify-between space-y-2.5 transition">
+          <div class="space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-1.5">
+                  <span class="px-2 py-0.5 rounded bg-[#F97316] text-white text-[10px] font-extrabold">${escapeHtml(b.sub_exam_code)}</span>
+                  <span class="text-[10px] font-bold text-slate-500">${yrText} • ${b.paper_count} Papers</span>
+                </div>
+                <h3 class="font-extrabold text-[#0A3D2E] text-xs mt-1">${escapeHtml(b.sub_exam_full_name)}</h3>
+              </div>
+              <span id="subSavedBadge_${b.id}" class="hidden px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">✓ Saved</span>
             </div>
-            <span class="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-slate-600 ring-1 ring-slate-200">${children.length}</span>
+
+            <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500">Price (₹)</label>
+                <input type="number" min="0" id="scPrice_${b.id}" value="${Number(b.selling_price || 499).toFixed(0)}"
+                  ${isFree ? 'disabled' : ''} oninput="markSubCardDirty(${b.id})"
+                  class="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 font-extrabold text-[#0A3D2E]">
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500">MRP (₹)</label>
+                <input type="number" min="0" id="scMrp_${b.id}" value="${Number(b.mrp_price || 999).toFixed(0)}"
+                  oninput="markSubCardDirty(${b.id})"
+                  class="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 font-bold text-slate-600">
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500">Validity</label>
+                <select id="scVal_${b.id}" onchange="markSubCardDirty(${b.id})" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-bold text-[#0A3D2E]">
+                  <option value="180" ${valDays === 180 ? 'selected' : ''}>180 Days</option>
+                  <option value="365" ${valDays === 365 ? 'selected' : ''}>365 Days</option>
+                  <option value="3650" ${valDays >= 3650 ? 'selected' : ''}>Lifetime</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500">Mode</label>
+                <select id="scAcc_${b.id}" onchange="onCardAccessChange(${b.id})" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-bold text-[#0A3D2E]">
+                  <option value="paid" ${!isFree ? 'selected' : ''}>Paid</option>
+                  <option value="free" ${isFree ? 'selected' : ''}>Free</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5 text-[10px] font-bold">
+              <label class="flex items-center justify-between bg-white border border-slate-200 rounded-lg px-2 py-1.5 cursor-pointer">
+                <span>Buyable</span>
+                <input type="checkbox" id="scBuy_${b.id}" ${isBuyable ? 'checked' : ''} onchange="toggleSubPayment(${b.id}, this.checked)" class="w-3.5 h-3.5 accent-[#0A3D2E]">
+              </label>
+              <label class="flex items-center justify-between bg-emerald-50/70 border border-emerald-200 rounded-lg px-2 py-1.5 text-emerald-800 cursor-pointer">
+                <span>1st Free</span>
+                <input type="checkbox" id="scFree1_${b.id}" ${Number(b.first_paper_free ?? 1) === 1 ? 'checked' : ''} onchange="markSubCardDirty(${b.id})" class="w-3.5 h-3.5 accent-[#0A3D2E]">
+              </label>
+            </div>
           </div>
-          ${actions}
-        </div>
-        ${isCollapsed ? '' : `
-          <div class="space-y-1.5 p-3">
-            ${visibleChildren.length
-              ? visibleChildren.map(c => renderTopicRow(c, false)).join('')
-              : '<div class="py-2 text-center text-xs text-slate-400">No topics inside this unit yet.</div>'}
-          </div>`}
-      </div>`;
-  });
 
-  // Unassigned topics (no parent_id or parent_id not in this subject's units)
-  const unassigned = childTopics.filter(t => !t.parent_id || !unitIds.has(Number(t.parent_id))).filter(matchesQuery);
-  if (unassigned.length) {
-    html += `
-      <div class="overflow-hidden rounded-xl border border-amber-200/80 bg-amber-50/30">
-        <div class="flex items-center justify-between bg-amber-50/80 px-3.5 py-2">
-          <div class="flex items-center gap-2">
-            <span class="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold uppercase text-amber-800">Unassigned Topics</span>
-            <span class="text-xs font-semibold text-amber-800">${unassigned.length} item${unassigned.length === 1 ? '' : 's'}</span>
+          <div class="pt-2 border-t border-slate-200 flex items-center justify-between gap-1.5 text-[11px]">
+            <a href="test-exam-builder.php?exam_category_id=${cat.id}&sub_exam_id=${b.id}" class="font-bold text-[#0A3D2E] hover:underline">Papers &rarr;</a>
+            <div class="flex gap-1.5">
+              <button type="button" id="scSaveBtn_${b.id}" onclick="saveSubCardPricing(${b.id})" disabled
+                class="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-500 font-extrabold disabled:opacity-60">Save</button>
+              <button type="button" onclick="confirmDeleteSubExam(${b.id})"
+                class="px-2 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 font-bold">Del</button>
+            </div>
           </div>
         </div>
-        <div class="space-y-1.5 p-3">
-          ${unassigned.map(t => renderTopicRow(t, false)).join('')}
+      `;
+    }).join('');
+  }
+
+  function renderCol3Subjects() {
+    document.getElementById('col3-subjects').innerHTML = hState.subjects.map(s => {
+      const cls = SUBJECT_PILLS[s.name] || 'bg-slate-50 border-slate-200 text-slate-800';
+      return `
+        <div class="rounded-xl border px-3 py-2.5 flex items-center justify-between ${cls}">
+          <span class="font-extrabold">${escapeHtml(s.name)}</span>
+          <span class="px-2 py-0.5 rounded-full bg-white/85 text-[10px] font-extrabold">${s.question_count} PYQs</span>
         </div>
-      </div>`;
+      `;
+    }).join('');
   }
 
-  container.innerHTML = html || '<div class="py-8 text-center text-xs text-slate-400">No matching units or topics found.</div>';
-}
-
-// ---- Exam Modal & Delete ----
-function openExamModal(id = null) {
-  const exam = id ? taxonomyState.exams.find(e => Number(e.id) === Number(id)) : null;
-  document.getElementById('exam-modal-title').textContent = exam ? 'Edit Exam' : 'Add Exam';
-  document.getElementById('exam-id').value = exam ? exam.id : '';
-  document.getElementById('exam-name').value = exam ? exam.name : '';
-  document.getElementById('exam-code').value = exam ? exam.code : '';
-  document.getElementById('exam-year-range').value = exam ? (exam.year_range || '2011-2026') : '2011-2026';
-  document.getElementById('exam-neg-ratio').value = exam ? (exam.default_negative_ratio ?? 0.333) : 0.333;
-  openModal('exam-modal');
-}
-
-function confirmDeleteExam(id) {
-  const exam = taxonomyState.exams.find(e => Number(e.id) === Number(id));
-  if (!exam) return;
-  const qCount = Number(exam.question_count || 0);
-  const tCount = Number(exam.test_count || 0);
-  document.getElementById('delete-modal-message').textContent = `Are you sure you want to delete exam "${exam.name}" (${exam.code})?`;
-  const warn = document.getElementById('delete-modal-warning');
-  if (qCount > 0 || tCount > 0) {
-    warn.textContent = `Warning: ${qCount} questions and ${tCount} tests are currently linked to this exam. Deletion will be blocked until linked items are reassigned or removed.`;
-    warn.classList.remove('hidden');
-  } else {
-    warn.classList.add('hidden');
+  function onCardAccessChange(id) {
+    const isFree = document.getElementById(`scAcc_${id}`).value === 'free';
+    const pEl = document.getElementById(`scPrice_${id}`);
+    pEl.disabled = isFree;
+    if (isFree) pEl.value = '0';
+    else if (Number(pEl.value) === 0) pEl.value = '499';
+    markSubCardDirty(id);
   }
-  document.getElementById('confirm-delete-btn').onclick = async () => {
-    try {
-      await adminFetch('taxonomy/exam/delete', { method: 'POST', body: JSON.stringify({ id }) });
-      closeModal('delete-modal');
-      showToast('Exam deleted');
-      await loadTaxonomy();
-    } catch (err) {
-      showToast(err.message, true);
+
+  function markSubCardDirty(id) {
+    const card = document.getElementById(`subCard_${id}`);
+    const btn = document.getElementById(`scSaveBtn_${id}`);
+    document.getElementById(`subSavedBadge_${id}`)?.classList.add('hidden');
+    if (card) {
+      card.classList.remove('border-slate-200');
+      card.classList.add('border-amber-400', 'ring-2', 'ring-amber-100');
     }
-  };
-  openModal('delete-modal');
-}
-
-// ---- Subject Modal & Delete ----
-function openSubjectModal(id = null) {
-  const subj = id ? taxonomyState.subjects.find(s => Number(s.id) === Number(id)) : null;
-  document.getElementById('subject-modal-title').textContent = subj ? 'Edit Subject' : 'Add Subject';
-  document.getElementById('subject-id').value = subj ? subj.id : '';
-  document.getElementById('subject-name').value = subj ? subj.name : '';
-  document.getElementById('subject-name-hi').value = subj ? (subj.name_hi || '') : '';
-  openModal('subject-modal');
-}
-
-function confirmDeleteSubject(id) {
-  const subj = taxonomyState.subjects.find(s => Number(s.id) === Number(id));
-  if (!subj) return;
-  const counts = getSubjectTopicCounts(id);
-  document.getElementById('delete-modal-message').textContent = `Delete subject "${subj.name}"?`;
-  const warn = document.getElementById('delete-modal-warning');
-  if (counts.total > 0) {
-    warn.textContent = `Note: This subject has ${counts.units} units and ${counts.topics} topics. Deletion will fail if any questions are still linked to this subject.`;
-    warn.classList.remove('hidden');
-  } else {
-    warn.classList.add('hidden');
-  }
-  document.getElementById('confirm-delete-btn').onclick = async () => {
-    try {
-      await adminFetch('taxonomy/subject/delete', { method: 'POST', body: JSON.stringify({ id }) });
-      closeModal('delete-modal');
-      showToast('Subject deleted');
-      await loadTaxonomy();
-    } catch (err) {
-      showToast(err.message, true);
+    if (btn) {
+      btn.disabled = false;
+      btn.className = 'px-2.5 py-1 rounded-lg bg-[#F97316] hover:bg-orange-600 text-white font-extrabold shadow-xs';
     }
-  };
-  openModal('delete-modal');
-}
+  }
 
-// ---- Topic / Unit Modal & Delete ----
-function populateTopicSubjectSelect(selectedId) {
-  const sel = document.getElementById('topic-subject-id');
-  sel.innerHTML = taxonomyState.subjects.map(s => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('');
-  if (selectedId) sel.value = String(selectedId);
-}
+  async function saveSubCardPricing(id) {
+    const btn = document.getElementById(`scSaveBtn_${id}`);
+    btn.disabled = true; btn.textContent = '...';
+    try {
+      await hFetch('update_sub_exam_pricing', {
+        method: 'POST',
+        body: {
+          id,
+          access_type: document.getElementById(`scAcc_${id}`).value,
+          selling_price: Number(document.getElementById(`scPrice_${id}`).value || 0),
+          mrp_price: Number(document.getElementById(`scMrp_${id}`).value || 0),
+          validity_days: Number(document.getElementById(`scVal_${id}`).value || 365),
+          is_purchasable: document.getElementById(`scBuy_${id}`).checked ? 1 : 0,
+          first_paper_free: document.getElementById(`scFree1_${id}`).checked ? 1 : 0,
+        }
+      });
+      const card = document.getElementById(`subCard_${id}`);
+      if (card) {
+        card.classList.remove('border-amber-400', 'ring-2', 'ring-amber-100');
+        card.classList.add('border-slate-200');
+      }
+      btn.textContent = 'Save';
+      btn.className = 'px-2.5 py-1 rounded-lg bg-slate-200 text-slate-500 font-extrabold disabled:opacity-60';
+      document.getElementById(`subSavedBadge_${id}`)?.classList.remove('hidden');
+      showToast('Sub-Exam pricing saved & synced!');
+    } catch (err) {
+      btn.disabled = false; btn.textContent = 'Save';
+      showToast(err.message, 'error');
+    }
+  }
 
-function refreshParentUnitSelect(selectedParentId = '') {
-  const subjectId = Number(document.getElementById('topic-subject-id').value || 0);
-  const editingId = Number(document.getElementById('topic-id').value || 0);
-  const units = taxonomyState.topics.filter(t => Number(t.subject_id) === subjectId && t.level === 'unit' && Number(t.id) !== editingId);
-  const sel = document.getElementById('topic-parent-id');
-  sel.innerHTML = '<option value="">— Unassigned (No Parent Unit) —</option>' +
-    units.map(u => `<option value="${u.id}">${escapeHtml(u.name)}</option>`).join('');
-  if (selectedParentId) sel.value = String(selectedParentId);
-}
+  async function toggleSubPayment(id, checked) {
+    try {
+      await hFetch('toggle_sub_exam_payment', { method: 'POST', body: { id, is_purchasable: checked ? 1 : 0 } });
+      showToast(checked ? 'Online checkout enabled.' : 'Online checkout disabled.');
+    } catch (err) { showToast(err.message, 'error'); }
+  }
 
-function toggleParentUnitField() {
-  const level = document.getElementById('topic-level').value;
-  document.getElementById('parent-unit-wrapper').classList.toggle('hidden', level === 'unit');
-}
+  function openCatModal(id = 0) {
+    const c = id ? hState.categories.find(x => Number(x.id) === Number(id)) : null;
+    document.getElementById('catModalTitle').textContent = c ? 'Edit Exam Body' : 'Add Exam Body';
+    document.getElementById('cat-id').value = c ? c.id : '';
+    document.getElementById('cat-name').value = c ? c.exam_name : '';
+    document.getElementById('cat-code').value = c ? c.exam_code : '';
+    document.getElementById('catModal').classList.remove('hidden');
+  }
 
-function openTopicModal(id = null) {
-  const item = id ? taxonomyState.topics.find(t => Number(t.id) === Number(id)) : null;
-  document.getElementById('topic-modal-title').textContent = item ? `Edit ${item.level === 'unit' ? 'Unit' : 'Topic'}` : 'Add Unit / Topic';
-  document.getElementById('topic-id').value = item ? item.id : '';
-  populateTopicSubjectSelect(item ? item.subject_id : taxonomyState.selectedSubjectId);
-  document.getElementById('topic-level').value = item ? (item.level === 'unit' ? 'unit' : 'topic') : 'topic';
-  refreshParentUnitSelect(item ? (item.parent_id || '') : '');
-  toggleParentUnitField();
-  document.getElementById('topic-name').value = item ? item.name : '';
-  document.getElementById('topic-name-hi').value = item ? (item.name_hi || '') : '';
-  openModal('topic-modal');
-}
+  async function saveExamCategory(e) {
+    e.preventDefault();
+    const id = Number(document.getElementById('cat-id').value || 0);
+    const res = await hFetch('categories/save', {
+      method: 'POST',
+      body: { id, exam_name: document.getElementById('cat-name').value.trim(), exam_code: document.getElementById('cat-code').value.trim() }
+    });
+    document.getElementById('catModal').classList.add('hidden');
+    hState.activeCatId = Number(res.id || hState.activeCatId);
+    showToast(id ? 'Exam body updated!' : 'Exam body created!');
+    await loadHierarchy();
+  }
 
-function openTopicModalForUnit(unitId) {
-  openTopicModal(null);
-  document.getElementById('topic-level').value = 'topic';
-  toggleParentUnitField();
-  document.getElementById('topic-parent-id').value = String(unitId);
-}
-
-function confirmDeleteTopic(id) {
-  const item = taxonomyState.topics.find(t => Number(t.id) === Number(id));
-  if (!item) return;
-  document.getElementById('delete-modal-message').textContent = `Delete ${item.level === 'unit' ? 'unit' : 'topic'} "${item.name}"?`;
-  const warn = document.getElementById('delete-modal-warning');
-  if (item.level === 'unit') {
-    const childCount = taxonomyState.topics.filter(t => Number(t.parent_id) === Number(id)).length;
-    if (childCount > 0) {
-      warn.textContent = `Warning: ${childCount} child topic(s) belong to this unit and will become Unassigned Topics.`;
+  function confirmDeleteCategory(id) {
+    const c = hState.categories.find(x => Number(x.id) === Number(id));
+    if (!c) return;
+    document.getElementById('delModalMsg').textContent = `Delete exam body "${c.exam_name}" (${c.exam_code})?`;
+    const warn = document.getElementById('delModalWarn');
+    if (Number(c.question_count) > 0 || Number(c.paper_count) > 0) {
+      warn.textContent = `Warning: ${c.question_count} PYQs and ${c.paper_count} Year Papers are linked and will also be deleted.`;
       warn.classList.remove('hidden');
-    } else {
-      warn.classList.add('hidden');
-    }
-  } else {
-    warn.classList.add('hidden');
+    } else warn.classList.add('hidden');
+    document.getElementById('delModalConfirmBtn').onclick = async () => {
+      await hFetch('categories/delete', { method: 'POST', body: { id } });
+      document.getElementById('deleteConfirmModal').classList.add('hidden');
+      showToast('Exam body deleted.');
+      await loadHierarchy();
+    };
+    document.getElementById('deleteConfirmModal').classList.remove('hidden');
   }
-  document.getElementById('confirm-delete-btn').onclick = async () => {
-    try {
-      await adminFetch('taxonomy/topic/delete', { method: 'POST', body: JSON.stringify({ id }) });
-      closeModal('delete-modal');
-      showToast('Deleted successfully');
-      await loadTaxonomy();
-    } catch (err) {
-      showToast(err.message, true);
-    }
-  };
-  openModal('delete-modal');
-}
 
-// ---- Form Submissions ----
-document.getElementById('exam-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  try {
-    const id = document.getElementById('exam-id').value;
-    await adminFetch('taxonomy/exam', {
-      method: 'POST',
-      body: JSON.stringify({
-        id: id ? Number(id) : 0,
-        name: document.getElementById('exam-name').value,
-        code: document.getElementById('exam-code').value,
-        year_range: document.getElementById('exam-year-range').value,
-        default_negative_ratio: Number(document.getElementById('exam-neg-ratio').value || 0.333),
-      }),
-    });
-    closeModal('exam-modal');
-    showToast(id ? 'Exam updated' : 'Exam added');
-    await loadTaxonomy();
-  } catch (err) { showToast(err.message, true); }
-});
-
-document.getElementById('subject-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  try {
-    const id = document.getElementById('subject-id').value;
-    const res = await adminFetch('taxonomy/subject', {
-      method: 'POST',
-      body: JSON.stringify({
-        id: id ? Number(id) : 0,
-        name: document.getElementById('subject-name').value,
-        name_hi: document.getElementById('subject-name-hi').value,
-      }),
-    });
-    if (!id && res.id) {
-      taxonomyState.selectedSubjectId = Number(res.id);
-    }
-    closeModal('subject-modal');
-    showToast(id ? 'Subject updated' : 'Subject added');
-    await loadTaxonomy();
-  } catch (err) { showToast(err.message, true); }
-});
-
-document.getElementById('topic-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  try {
-    const id = document.getElementById('topic-id').value;
-    const subjectId = Number(document.getElementById('topic-subject-id').value);
-    const level = document.getElementById('topic-level').value;
-    const parentId = level === 'topic' ? (document.getElementById('topic-parent-id').value || null) : null;
-    await adminFetch('taxonomy/topic', {
-      method: 'POST',
-      body: JSON.stringify({
-        id: id ? Number(id) : 0,
-        subject_id: subjectId,
-        level,
-        parent_id: parentId ? Number(parentId) : null,
-        name: document.getElementById('topic-name').value,
-        name_hi: document.getElementById('topic-name-hi').value,
-      }),
-    });
-    taxonomyState.selectedSubjectId = subjectId;
-    closeModal('topic-modal');
-    showToast(id ? 'Updated successfully' : 'Added successfully');
-    await loadTaxonomy();
-  } catch (err) { showToast(err.message, true); }
-});
-
-document.addEventListener('DOMContentLoaded', async () => {
-  taxonomyState.canEdit = Auth.hasPerm('taxonomy.create');
-  if (taxonomyState.canEdit) {
-    document.getElementById('open-add-exam-btn').classList.remove('hidden');
-    document.getElementById('open-add-subject-btn').classList.remove('hidden');
-    document.getElementById('open-add-topic-btn').classList.remove('hidden');
+  function openSubModal() {
+    document.getElementById('subForm').reset();
+    document.getElementById('sub-cat-id').innerHTML = hState.categories.map(c => `<option value="${c.id}">${escapeHtml(c.exam_name)}</option>`).join('');
+    if (hState.activeCatId) document.getElementById('sub-cat-id').value = String(hState.activeCatId);
+    onSubAccessChange();
+    document.getElementById('subModal').classList.remove('hidden');
   }
-  await loadTaxonomy();
-});
+
+  function onSubAccessChange() {
+    const isFree = document.getElementById('sub-access').value === 'free';
+    const priceEl = document.getElementById('sub-price');
+    priceEl.disabled = isFree;
+    if (isFree) priceEl.value = '0';
+    else if (Number(priceEl.value) === 0) priceEl.value = '499';
+    updateFormDiscountBadge();
+  }
+
+  function updateFormDiscountBadge() {
+    const price = Number(document.getElementById('sub-price').value || 0);
+    const mrp = Number(document.getElementById('sub-mrp').value || 0);
+    const badge = document.getElementById('form-discount-badge');
+    if (document.getElementById('sub-access').value === 'free') { badge.textContent = 'FREE'; return; }
+    const pct = mrp > price && mrp > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0;
+    badge.textContent = `${pct}% OFF`;
+  }
+
+  async function saveSubExam(e) {
+    e.preventDefault();
+    const catId = Number(document.getElementById('sub-cat-id').value);
+    await hFetch('create_sub_exam', {
+      method: 'POST',
+      body: {
+        exam_category_id: catId,
+        sub_exam_code: document.getElementById('sub-code').value.trim(),
+        sub_exam_full_name: document.getElementById('sub-name').value.trim(),
+        access_type: document.getElementById('sub-access').value,
+        selling_price: Number(document.getElementById('sub-price').value || 0),
+        mrp_price: Number(document.getElementById('sub-mrp').value || 0),
+        validity_days: Number(document.getElementById('sub-validity').value || 365),
+        is_purchasable: document.getElementById('sub-purchasable').checked ? 1 : 0,
+        first_paper_free: document.getElementById('sub-first-free').checked ? 1 : 0,
+      }
+    });
+    document.getElementById('subModal').classList.add('hidden');
+    hState.activeCatId = catId;
+    showToast('Sub-Exam & Pricing created!');
+    await loadHierarchy();
+  }
+
+  function confirmDeleteSubExam(id) {
+    const b = hState.subExams.find(x => Number(x.id) === Number(id));
+    if (!b) return;
+    document.getElementById('delModalMsg').textContent = `Delete Sub-Exam "${b.sub_exam_code} — ${b.sub_exam_full_name}"?`;
+    const warn = document.getElementById('delModalWarn');
+    if (Number(b.question_count) > 0 || Number(b.paper_count) > 0) {
+      warn.textContent = `Warning: ${b.question_count} PYQs and ${b.paper_count} Year Papers are linked to this Sub-Exam and will also be deleted.`;
+      warn.classList.remove('hidden');
+    } else warn.classList.add('hidden');
+    document.getElementById('delModalConfirmBtn').onclick = async () => {
+      await hFetch('delete_sub_exam', { method: 'POST', body: { id } });
+      document.getElementById('deleteConfirmModal').classList.add('hidden');
+      showToast('Sub-Exam deleted.');
+      await loadHierarchy();
+    };
+    document.getElementById('deleteConfirmModal').classList.remove('hidden');
+  }
+
+  loadHierarchy();
 </script>
-<?php require_once __DIR__ . '/includes/admin_footer.php'; ?>

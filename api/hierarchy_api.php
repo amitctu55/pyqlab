@@ -1,0 +1,730 @@
+<?php
+declare(strict_types=1);
+
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
+
+require_once __DIR__ . '/helpers.php';
+setCorsHeaders();
+
+$config = require __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/middleware/AuthMiddleware.php';
+
+$action = trim((string) ($_GET['action'] ?? $_POST['action'] ?? ''), '/');
+
+function syncSubExamToCourse(PDO $pdo, int $subExamId): void
+{
+    $stmt = $pdo->prepare(
+        'SELECT se.*, ec.exam_code
+         FROM sub_exams se
+         JOIN exam_categories ec ON ec.id = se.exam_category_id
+         WHERE se.id = ? LIMIT 1'
+    );
+    $stmt->execute([$subExamId]);
+    $se = $stmt->fetch();
+    if (!$se) {
+        return;
+    }
+
+    $examCat = str_replace('_', ' ', strtoupper((string) $se['exam_code']));
+    $subCode = (string) $se['sub_exam_code'];
+    $title = trim($examCat . ' ' . $subCode . ' (2011–2026)');
+    $slug = slugify($examCat . '-' . $subCode);
+    $price = $se['access_type'] === 'free' ? 0.00 : (float) $se['selling_price'];
+    $mrp = (float) $se['mrp_price'];
+    $isActive = ((int) $se['is_active'] === 1 && (int) $se['is_purchasable'] === 1) ? 1 : 0;
+    $firstFree = isset($se['first_paper_free']) ? ((int) $se['first_paper_free'] ? 1 : 0) : 1;
+
+    $chk = $pdo->prepare('SELECT id FROM courses WHERE REPLACE(UPPER(exam_category), "_", " ") = ? AND UPPER(sub_course_name) = UPPER(?) LIMIT 1');
+    $chk->execute([$examCat, $subCode]);
+    $cid = $chk->fetchColumn();
+    if ($cid) {
+        $pdo->prepare('UPDATE courses SET title = ?, price_inr = ?, mrp_inr = ?, first_test_free = ?, is_active = ? WHERE id = ?')
+            ->execute([$title, $price, $mrp, $firstFree, $isActive, (int) $cid]);
+    } else {
+        $pdo->prepare('INSERT INTO courses (exam_category, sub_course_name, title, slug, price_inr, mrp_inr, first_test_free, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$examCat, $subCode, $title, $slug . '-' . $subExamId, $price, $mrp, $firstFree, $isActive]);
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_SESSION['csrf_token'])) {
+    $csrfHeader = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($_POST['csrf_token'] ?? '');
+    $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+    if (!$authHeader && !hash_equals($_SESSION['csrf_token'], (string) $csrfHeader)) {
+        errorResponse('Invalid or missing CSRF token.', 403);
+    }
+}
+
+try {
+    $user = AuthMiddleware::authenticate($pdo, $config);
+
+    switch ($action) {
+        case 'tree':
+            AuthMiddleware::requirePermission($user, 'taxonomy.view');
+            $categories = $pdo->query(
+                'SELECT ec.*,
+                        (SELECT COUNT(*) FROM sub_exams se WHERE se.exam_category_id = ec.id AND se.is_active = 1) AS sub_exam_count,
+                        (SELECT COUNT(*) FROM year_wise_papers ywp WHERE ywp.exam_category_id = ec.id) AS paper_count,
+                        (SELECT COUNT(*) FROM pyq_questions pq WHERE pq.exam_category_id = ec.id) AS question_count
+                 FROM exam_categories ec
+                 ORDER BY ec.id ASC'
+            )->fetchAll();
+
+            $subExams = $pdo->query(
+                'SELECT se.*, ec.exam_name, ec.exam_code,
+                        (SELECT COUNT(*) FROM year_wise_papers ywp WHERE ywp.sub_exam_id = se.id) AS paper_count,
+                        (SELECT COUNT(*) FROM pyq_questions pq WHERE pq.sub_exam_id = se.id) AS question_count,
+                        (SELECT MIN(ywp.paper_year) FROM year_wise_papers ywp WHERE ywp.sub_exam_id = se.id) AS min_year,
+                        (SELECT MAX(ywp.paper_year) FROM year_wise_papers ywp WHERE ywp.sub_exam_id = se.id) AS max_year
+                 FROM sub_exams se
+                 JOIN exam_categories ec ON ec.id = se.exam_category_id
+                 ORDER BY se.exam_category_id ASC, se.id ASC'
+            )->fetchAll();
+
+            $subjectCountsRaw = $pdo->query('SELECT subject_name, COUNT(*) AS cnt FROM pyq_questions GROUP BY subject_name')->fetchAll();
+            $subjectCounts = [];
+            foreach ($subjectCountsRaw as $sc) {
+                $subjectCounts[(string) $sc['subject_name']] = (int) $sc['cnt'];
+            }
+            $subjects = [];
+            foreach (CORE_SUBJECTS as $idx => $sName) {
+                $subjects[] = [
+                    'id' => $idx + 1,
+                    'name' => $sName,
+                    'question_count' => $subjectCounts[$sName] ?? 0,
+                ];
+            }
+
+            jsonResponse([
+                'success' => true,
+                'categories' => $categories,
+                'sub_exams' => $subExams,
+                'subjects' => $subjects,
+            ]);
+            break;
+
+        case 'categories/save':
+            AuthMiddleware::requirePermission($user, 'taxonomy.create');
+            $body = getJsonBody();
+            $id = (int) ($body['id'] ?? 0);
+            $examName = trim((string) ($body['exam_name'] ?? ''));
+            $examCode = strtoupper(preg_replace('/[^A-Za-z0-9_]+/', '_', trim((string) ($body['exam_code'] ?? ''))) ?? '');
+            $badgeIcon = trim((string) ($body['badge_icon'] ?? 'graduation-cap')) ?: 'graduation-cap';
+            if ($examName === '' || $examCode === '') {
+                errorResponse('Exam Name and Exam Code are required.', 422);
+            }
+            if ($id > 0) {
+                $pdo->prepare('UPDATE exam_categories SET exam_name = ?, exam_code = ?, badge_icon = ? WHERE id = ?')
+                    ->execute([$examName, $examCode, $badgeIcon, $id]);
+                jsonResponse(['success' => true, 'id' => $id]);
+            }
+            $pdo->prepare('INSERT INTO exam_categories (exam_name, exam_code, badge_icon, is_active) VALUES (?, ?, ?, 1)')
+                ->execute([$examName, $examCode, $badgeIcon]);
+            jsonResponse(['success' => true, 'id' => (int) $pdo->lastInsertId()], 201);
+            break;
+
+        case 'categories/delete':
+            AuthMiddleware::requirePermission($user, 'taxonomy.create');
+            $body = getJsonBody();
+            $id = (int) ($body['id'] ?? 0);
+            if ($id <= 0) {
+                errorResponse('Category ID is required.', 422);
+            }
+            $pdo->prepare('DELETE FROM exam_categories WHERE id = ?')->execute([$id]);
+            jsonResponse(['success' => true]);
+            break;
+
+        case 'sub_exams/list':
+            AuthMiddleware::requirePermission($user, 'taxonomy.view');
+            $catId = (int) ($_GET['exam_category_id'] ?? 0);
+            $sql = 'SELECT se.*, ec.exam_name, ec.exam_code,
+                           (SELECT COUNT(*) FROM year_wise_papers ywp WHERE ywp.sub_exam_id = se.id) AS paper_count
+                    FROM sub_exams se
+                    JOIN exam_categories ec ON ec.id = se.exam_category_id';
+            $params = [];
+            if ($catId > 0) {
+                $sql .= ' WHERE se.exam_category_id = ?';
+                $params[] = $catId;
+            }
+            $sql .= ' ORDER BY se.id ASC';
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+            jsonResponse(['success' => true, 'sub_exams' => $stmt->fetchAll()]);
+            break;
+
+        case 'sub_exams/save':
+        case 'create_sub_exam':
+            AuthMiddleware::requirePermission($user, 'taxonomy.create');
+            $body = getJsonBody();
+            $id = (int) ($body['id'] ?? 0);
+            $catId = (int) ($body['exam_category_id'] ?? 0);
+            $code = strtoupper(preg_replace('/[^A-Za-z0-9_]+/', '_', trim((string) ($body['sub_exam_code'] ?? ''))) ?? '');
+            $fullName = trim((string) ($body['sub_exam_full_name'] ?? ''));
+            $accessType = ($body['access_type'] ?? 'paid') === 'free' ? 'free' : 'paid';
+            $sellingPrice = $accessType === 'free' ? 0.00 : max(0.0, (float) ($body['selling_price'] ?? 499.00));
+            $mrpPrice = max($sellingPrice, (float) ($body['mrp_price'] ?? 999.00));
+            $validityDays = max(1, (int) ($body['validity_days'] ?? 365));
+            $isPurchasable = isset($body['is_purchasable']) ? ((int) $body['is_purchasable'] ? 1 : 0) : 1;
+            $firstPaperFree = isset($body['first_paper_free']) ? ((int) $body['first_paper_free'] ? 1 : 0) : 1;
+
+            if ($catId <= 0 || $code === '' || $fullName === '') {
+                errorResponse('Exam Category, Sub-Exam Code, and Full Name are required.', 422);
+            }
+            if ($id > 0) {
+                $pdo->prepare(
+                    'UPDATE sub_exams
+                     SET exam_category_id = ?, sub_exam_code = ?, sub_exam_full_name = ?,
+                         access_type = ?, selling_price = ?, mrp_price = ?, validity_days = ?, is_purchasable = ?, first_paper_free = ?
+                     WHERE id = ?'
+                )->execute([$catId, $code, $fullName, $accessType, $sellingPrice, $mrpPrice, $validityDays, $isPurchasable, $firstPaperFree, $id]);
+                syncSubExamToCourse($pdo, $id);
+                jsonResponse(['success' => true, 'id' => $id]);
+            }
+            $pdo->prepare(
+                'INSERT INTO sub_exams
+                 (exam_category_id, sub_exam_code, sub_exam_full_name, access_type, selling_price, mrp_price, validity_days, is_purchasable, first_paper_free, is_active)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)'
+            )->execute([$catId, $code, $fullName, $accessType, $sellingPrice, $mrpPrice, $validityDays, $isPurchasable, $firstPaperFree]);
+            $newId = (int) $pdo->lastInsertId();
+            syncSubExamToCourse($pdo, $newId);
+            jsonResponse(['success' => true, 'id' => $newId], 201);
+            break;
+
+        case 'update_sub_exam_pricing':
+            AuthMiddleware::requirePermission($user, 'taxonomy.create');
+            $body = getJsonBody();
+            $id = (int) ($body['id'] ?? $body['sub_exam_id'] ?? 0);
+            if ($id <= 0) {
+                errorResponse('Sub-Exam ID is required.', 422);
+            }
+            $accessType = ($body['access_type'] ?? 'paid') === 'free' ? 'free' : 'paid';
+            $sellingPrice = $accessType === 'free' ? 0.00 : max(0.0, (float) ($body['selling_price'] ?? 499.00));
+            $mrpPrice = max($sellingPrice, (float) ($body['mrp_price'] ?? 999.00));
+            $validityDays = max(1, (int) ($body['validity_days'] ?? 365));
+            $isPurchasable = isset($body['is_purchasable']) ? ((int) $body['is_purchasable'] ? 1 : 0) : 1;
+            $firstPaperFree = isset($body['first_paper_free']) ? ((int) $body['first_paper_free'] ? 1 : 0) : 1;
+
+            $pdo->prepare(
+                'UPDATE sub_exams
+                 SET access_type = ?, selling_price = ?, mrp_price = ?, validity_days = ?, is_purchasable = ?, first_paper_free = ?
+                 WHERE id = ?'
+            )->execute([$accessType, $sellingPrice, $mrpPrice, $validityDays, $isPurchasable, $firstPaperFree, $id]);
+            syncSubExamToCourse($pdo, $id);
+            jsonResponse(['success' => true, 'id' => $id, 'selling_price' => $sellingPrice, 'mrp_price' => $mrpPrice]);
+            break;
+
+        case 'toggle_sub_exam_payment':
+            AuthMiddleware::requirePermission($user, 'taxonomy.create');
+            $body = getJsonBody();
+            $id = (int) ($body['id'] ?? $body['sub_exam_id'] ?? 0);
+            $isPurchasable = !empty($body['is_purchasable']) ? 1 : 0;
+            if ($id <= 0) {
+                errorResponse('Sub-Exam ID is required.', 422);
+            }
+            $pdo->prepare('UPDATE sub_exams SET is_purchasable = ? WHERE id = ?')->execute([$isPurchasable, $id]);
+            syncSubExamToCourse($pdo, $id);
+            jsonResponse(['success' => true, 'id' => $id, 'is_purchasable' => $isPurchasable]);
+            break;
+
+        case 'sub_exams/delete':
+        case 'delete_sub_exam':
+            AuthMiddleware::requirePermission($user, 'taxonomy.create');
+            $body = getJsonBody();
+            $id = (int) ($body['id'] ?? $body['sub_exam_id'] ?? 0);
+            if ($id <= 0) {
+                errorResponse('Sub-Exam ID is required.', 422);
+            }
+            $pdo->prepare('DELETE FROM sub_exams WHERE id = ?')->execute([$id]);
+            jsonResponse(['success' => true]);
+            break;
+
+        case 'papers/list':
+            AuthMiddleware::requirePermission($user, 'tests.view');
+            $catId = (int) ($_GET['exam_category_id'] ?? 0);
+            $subId = (int) ($_GET['sub_exam_id'] ?? 0);
+            $sql = 'SELECT ywp.*, ec.exam_name, ec.exam_code, se.sub_exam_code, se.sub_exam_full_name,
+                           (SELECT COUNT(*) FROM pyq_questions pq WHERE pq.paper_id = ywp.id) AS question_count
+                    FROM year_wise_papers ywp
+                    JOIN exam_categories ec ON ec.id = ywp.exam_category_id
+                    JOIN sub_exams se ON se.id = ywp.sub_exam_id
+                    WHERE 1=1';
+            $params = [];
+            if ($catId > 0) {
+                $sql .= ' AND ywp.exam_category_id = ?';
+                $params[] = $catId;
+            }
+            if ($subId > 0) {
+                $sql .= ' AND ywp.sub_exam_id = ?';
+                $params[] = $subId;
+            }
+            $sql .= ' ORDER BY ywp.paper_year ASC, ywp.id ASC';
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+            jsonResponse(['success' => true, 'papers' => $stmt->fetchAll()]);
+            break;
+
+        case 'papers/get':
+            AuthMiddleware::requirePermission($user, 'tests.view');
+            $id = (int) ($_GET['id'] ?? 0);
+            $stmt = $pdo->prepare(
+                'SELECT ywp.*, ec.exam_name, ec.exam_code, se.sub_exam_code, se.sub_exam_full_name
+                 FROM year_wise_papers ywp
+                 JOIN exam_categories ec ON ec.id = ywp.exam_category_id
+                 JOIN sub_exams se ON se.id = ywp.sub_exam_id
+                 WHERE ywp.id = ? LIMIT 1'
+            );
+            $stmt->execute([$id]);
+            $paper = $stmt->fetch();
+            if (!$paper) {
+                errorResponse('Paper not found.', 404);
+            }
+            jsonResponse(['success' => true, 'paper' => $paper]);
+            break;
+
+        case 'papers/save':
+            AuthMiddleware::requirePermission($user, 'tests.create');
+            $body = getJsonBody();
+            $id = (int) ($body['id'] ?? 0);
+            $catId = (int) ($body['exam_category_id'] ?? 0);
+            $subId = (int) ($body['sub_exam_id'] ?? 0);
+            $year = (int) ($body['paper_year'] ?? date('Y'));
+            $title = trim((string) ($body['paper_title'] ?? ''));
+            $duration = max(10, (int) ($body['duration_mins'] ?? 120));
+            $totalMarks = (float) ($body['total_marks'] ?? 200.0);
+            $negMarks = max(0.0, (float) ($body['negative_marks'] ?? 0.66));
+            $isFreeTrial = !empty($body['is_free_trial']) ? 1 : 0;
+            $status = ($body['status'] ?? 'draft') === 'published' ? 'published' : 'draft';
+
+            if ($catId <= 0 || $subId <= 0 || $title === '' || $year < 1990) {
+                errorResponse('Exam Category, Sub-Exam, Year, and Paper Title are required.', 422);
+            }
+
+            if ($id > 0) {
+                $pdo->prepare(
+                    'UPDATE year_wise_papers
+                     SET exam_category_id = ?, sub_exam_id = ?, paper_year = ?, paper_title = ?,
+                         duration_mins = ?, total_marks = ?, negative_marks = ?, is_free_trial = ?, status = ?
+                     WHERE id = ?'
+                )->execute([$catId, $subId, $year, $title, $duration, $totalMarks, $negMarks, $isFreeTrial, $status, $id]);
+                jsonResponse(['success' => true, 'id' => $id]);
+            }
+
+            $pdo->prepare(
+                'INSERT INTO year_wise_papers
+                 (exam_category_id, sub_exam_id, paper_year, paper_title, duration_mins, total_marks, negative_marks, is_free_trial, status)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            )->execute([$catId, $subId, $year, $title, $duration, $totalMarks, $negMarks, $isFreeTrial, $status]);
+            jsonResponse(['success' => true, 'id' => (int) $pdo->lastInsertId()], 201);
+            break;
+
+        case 'papers/delete':
+            AuthMiddleware::requirePermission($user, 'tests.create');
+            $body = getJsonBody();
+            $id = (int) ($body['id'] ?? 0);
+            if ($id <= 0) {
+                errorResponse('Paper ID is required.', 422);
+            }
+            $pdo->prepare('DELETE FROM year_wise_papers WHERE id = ?')->execute([$id]);
+            jsonResponse(['success' => true]);
+            break;
+
+        case 'papers/bulk_generate':
+            AuthMiddleware::requirePermission($user, 'tests.create');
+            $body = getJsonBody();
+            $catId = (int) ($body['exam_category_id'] ?? 0);
+            $subId = (int) ($body['sub_exam_id'] ?? 0);
+            $startYear = max(1990, (int) ($body['start_year'] ?? 2011));
+            $endYear = min(2035, (int) ($body['end_year'] ?? 2026));
+            $duration = max(10, (int) ($body['duration_mins'] ?? 120));
+            $totalMarks = (float) ($body['total_marks'] ?? 200.0);
+            $negMarks = max(0.0, (float) ($body['negative_marks'] ?? 0.66));
+            $status = ($body['status'] ?? 'published') === 'published' ? 'published' : 'draft';
+
+            if ($catId <= 0 || $subId <= 0 || $startYear > $endYear) {
+                errorResponse('Valid Exam Category, Sub-Exam, and Year range are required.', 422);
+            }
+
+            $metaStmt = $pdo->prepare(
+                'SELECT ec.exam_code, se.sub_exam_code
+                 FROM sub_exams se
+                 JOIN exam_categories ec ON ec.id = se.exam_category_id
+                 WHERE se.id = ? AND ec.id = ? LIMIT 1'
+            );
+            $metaStmt->execute([$subId, $catId]);
+            $meta = $metaStmt->fetch();
+            if (!$meta) {
+                errorResponse('Sub-Exam does not belong to selected Exam Category.', 422);
+            }
+
+            $ins = $pdo->prepare(
+                'INSERT IGNORE INTO year_wise_papers
+                 (exam_category_id, sub_exam_id, paper_year, paper_title, duration_mins, total_marks, negative_marks, status)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+            $created = 0;
+            for ($yr = $startYear; $yr <= $endYear; $yr++) {
+                $title = "{$meta['exam_code']} {$meta['sub_exam_code']} {$yr} Paper";
+                $ins->execute([$catId, $subId, $yr, $title, $duration, $totalMarks, $negMarks, $status]);
+                if ($ins->rowCount() > 0) {
+                    $created++;
+                }
+            }
+            jsonResponse(['success' => true, 'created' => $created]);
+            break;
+
+        case 'questions/list':
+            AuthMiddleware::requirePermission($user, 'questions.view');
+            $catId = (int) ($_GET['exam_category_id'] ?? 0);
+            $subId = (int) ($_GET['sub_exam_id'] ?? 0);
+            $paperId = (int) ($_GET['paper_id'] ?? 0);
+            $subj = trim((string) ($_GET['subject_name'] ?? ''));
+            $status = trim((string) ($_GET['status'] ?? ''));
+            $qSearch = trim((string) ($_GET['q'] ?? ''));
+
+            $sql = 'SELECT pq.*, ec.exam_code, ec.exam_name, se.sub_exam_code, ywp.paper_year, ywp.paper_title
+                    FROM pyq_questions pq
+                    JOIN exam_categories ec ON ec.id = pq.exam_category_id
+                    JOIN sub_exams se ON se.id = pq.sub_exam_id
+                    JOIN year_wise_papers ywp ON ywp.id = pq.paper_id
+                    WHERE 1=1';
+            $params = [];
+            if ($catId > 0) { $sql .= ' AND pq.exam_category_id = ?'; $params[] = $catId; }
+            if ($subId > 0) { $sql .= ' AND pq.sub_exam_id = ?'; $params[] = $subId; }
+            if ($paperId > 0) { $sql .= ' AND pq.paper_id = ?'; $params[] = $paperId; }
+            if ($subj !== '') { $sql .= ' AND pq.subject_name = ?'; $params[] = $subj; }
+            if ($status !== '') { $sql .= ' AND pq.status = ?'; $params[] = $status; }
+            if ($qSearch !== '') {
+                $sql .= ' AND (pq.question_en LIKE ? OR pq.question_hi LIKE ? OR pq.question_number LIKE ?)';
+                $like = '%' . $qSearch . '%';
+                $params[] = $like; $params[] = $like; $params[] = $like;
+            }
+            $sql .= ' ORDER BY pq.paper_id DESC, pq.id DESC LIMIT 500';
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+            $rows = $stmt->fetchAll();
+            foreach ($rows as &$r) {
+                $r['options'] = json_decode((string) $r['options_json'], true) ?: [];
+            }
+            jsonResponse(['success' => true, 'questions' => $rows]);
+            break;
+
+        case 'questions/get':
+            AuthMiddleware::requirePermission($user, 'questions.view');
+            $id = (int) ($_GET['id'] ?? 0);
+            $stmt = $pdo->prepare(
+                'SELECT pq.*, ec.exam_code, se.sub_exam_code, ywp.paper_year, ywp.paper_title
+                 FROM pyq_questions pq
+                 JOIN exam_categories ec ON ec.id = pq.exam_category_id
+                 JOIN sub_exams se ON se.id = pq.sub_exam_id
+                 JOIN year_wise_papers ywp ON ywp.id = pq.paper_id
+                 WHERE pq.id = ? LIMIT 1'
+            );
+            $stmt->execute([$id]);
+            $q = $stmt->fetch();
+            if (!$q) {
+                errorResponse('Question not found.', 404);
+            }
+            $q['options'] = json_decode((string) $q['options_json'], true) ?: [];
+            jsonResponse(['success' => true, 'question' => $q]);
+            break;
+
+        case 'questions/save':
+            $body = getJsonBody();
+            $id = (int) ($body['id'] ?? 0);
+            AuthMiddleware::requirePermission($user, $id > 0 ? 'questions.edit' : 'questions.create');
+
+            $paperId = (int) ($body['paper_id'] ?? 0);
+            $pStmt = $pdo->prepare('SELECT id, exam_category_id, sub_exam_id FROM year_wise_papers WHERE id = ? LIMIT 1');
+            $pStmt->execute([$paperId]);
+            $paperRow = $pStmt->fetch();
+            if (!$paperRow) {
+                errorResponse('Valid Year-Wise Paper is required.', 422);
+            }
+            $catId = (int) $paperRow['exam_category_id'];
+            $subId = (int) $paperRow['sub_exam_id'];
+
+            $qNum = trim((string) ($body['question_number'] ?? ''));
+            if ($qNum === '') {
+                $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM pyq_questions WHERE paper_id = ?');
+                $cntStmt->execute([$paperId]);
+                $qNum = 'Q' . (((int) $cntStmt->fetchColumn()) + 1);
+            }
+
+            $qEn = trim((string) ($body['question_en'] ?? ''));
+            $qHi = trim((string) ($body['question_hi'] ?? ''));
+            if ($qEn === '') {
+                errorResponse('English question stem is required.', 422);
+            }
+
+            $rawSubj = trim((string) ($body['subject_name'] ?? ''));
+            $subjectName = normalizeCoreSubjectName($rawSubj);
+            if ($subjectName === null) {
+                $cls = classifyQuestionSubject($qEn, $qHi);
+                $subjectName = $cls['subject'];
+            }
+
+            $qType = strtoupper(trim((string) ($body['question_type'] ?? 'MCQ')));
+            if (!in_array($qType, ['MCQ', 'ASSERTION_REASON', 'MATCH_FOLLOWING'], true)) {
+                $qType = 'MCQ';
+            }
+            $correct = strtoupper(trim((string) ($body['correct_option'] ?? 'A')));
+            if (!in_array($correct, ['A', 'B', 'C', 'D'], true)) {
+                $correct = 'A';
+            }
+            $status = ($body['status'] ?? 'published') === 'draft' ? 'draft' : 'published';
+            $options = $body['options'] ?? [];
+            $optionsJson = json_encode($options, JSON_UNESCAPED_UNICODE);
+            $expEn = trim((string) ($body['explanation_en'] ?? ''));
+            $expHi = trim((string) ($body['explanation_hi'] ?? ''));
+
+            if ($id > 0) {
+                $pdo->prepare(
+                    'UPDATE pyq_questions
+                     SET exam_category_id = ?, sub_exam_id = ?, paper_id = ?, question_number = ?,
+                         subject_name = ?, question_type = ?, question_en = ?, question_hi = ?,
+                         options_json = ?, correct_option = ?, explanation_en = ?, explanation_hi = ?, status = ?
+                     WHERE id = ?'
+                )->execute([
+                    $catId, $subId, $paperId, $qNum, $subjectName, $qType,
+                    $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status, $id
+                ]);
+                jsonResponse(['success' => true, 'id' => $id]);
+            }
+
+            $pdo->prepare(
+                'INSERT INTO pyq_questions
+                 (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
+                  question_en, question_hi, options_json, correct_option, explanation_en, explanation_hi, status)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            )->execute([
+                $catId, $subId, $paperId, $qNum, $subjectName, $qType,
+                $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status
+            ]);
+            jsonResponse(['success' => true, 'id' => (int) $pdo->lastInsertId()], 201);
+            break;
+
+        case 'questions/status':
+            AuthMiddleware::requirePermission($user, 'questions.publish');
+            $body = getJsonBody();
+            $id = (int) ($body['id'] ?? 0);
+            $status = ($body['status'] ?? 'published') === 'published' ? 'published' : 'draft';
+            $pdo->prepare('UPDATE pyq_questions SET status = ? WHERE id = ?')->execute([$status, $id]);
+            jsonResponse(['success' => true]);
+            break;
+
+        case 'questions/delete':
+            AuthMiddleware::requirePermission($user, 'questions.delete');
+            $body = getJsonBody();
+            $id = (int) ($body['id'] ?? 0);
+            $pdo->prepare('DELETE FROM pyq_questions WHERE id = ?')->execute([$id]);
+            jsonResponse(['success' => true]);
+            break;
+
+        case 'questions/bulk_delete':
+            AuthMiddleware::requirePermission($user, 'questions.delete');
+            $body = getJsonBody();
+            $ids = array_values(array_unique(array_filter(array_map('intval', $body['ids'] ?? []), static fn ($v) => $v > 0)));
+            if (empty($ids)) {
+                errorResponse('Select at least one question.', 422);
+            }
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            $stmt = $pdo->prepare("DELETE FROM pyq_questions WHERE id IN ({$ph})");
+            $stmt->execute($ids);
+            jsonResponse(['success' => true, 'deleted' => $stmt->rowCount()]);
+            break;
+
+        case 'questions/bulk_subject':
+            AuthMiddleware::requirePermission($user, 'questions.edit');
+            $body = getJsonBody();
+            $ids = array_values(array_unique(array_filter(array_map('intval', $body['ids'] ?? []), static fn ($v) => $v > 0)));
+            $subjectName = normalizeCoreSubjectName((string) ($body['subject_name'] ?? ''));
+            if (empty($ids) || $subjectName === null) {
+                errorResponse('Select questions and a valid core subject.', 422);
+            }
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            $stmt = $pdo->prepare("UPDATE pyq_questions SET subject_name = ? WHERE id IN ({$ph})");
+            $stmt->execute(array_merge([$subjectName], $ids));
+            jsonResponse(['success' => true, 'updated' => $stmt->rowCount(), 'subject_name' => $subjectName]);
+            break;
+
+        case 'questions/bulk_upload_csv':
+            AuthMiddleware::requirePermission($user, 'questions.create');
+            $body = getJsonBody();
+            $paperId = (int) ($body['paper_id'] ?? 0);
+            $rows = is_array($body['rows'] ?? null) ? $body['rows'] : [];
+            if ($paperId <= 0 || empty($rows)) {
+                errorResponse('Select a target Year-Wise Paper and provide at least one question row.', 422);
+            }
+            $pStmt = $pdo->prepare('SELECT id, exam_category_id, sub_exam_id FROM year_wise_papers WHERE id = ? LIMIT 1');
+            $pStmt->execute([$paperId]);
+            $paperRow = $pStmt->fetch();
+            if (!$paperRow) {
+                errorResponse('Target Year-Wise Paper not found.', 404);
+            }
+
+            $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM pyq_questions WHERE paper_id = ?');
+            $cntStmt->execute([$paperId]);
+            $nextNum = ((int) $cntStmt->fetchColumn()) + 1;
+
+            $ins = $pdo->prepare(
+                'INSERT INTO pyq_questions
+                 (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
+                  question_en, question_hi, options_json, correct_option, explanation_en, explanation_hi, status)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+
+            $inserted = 0;
+            $pdo->beginTransaction();
+            try {
+                foreach ($rows as $r) {
+                    $qEn = trim((string) ($r['question_en'] ?? ''));
+                    if ($qEn === '') {
+                        continue;
+                    }
+                    $qHi = trim((string) ($r['question_hi'] ?? ''));
+                    $subj = normalizeCoreSubjectName((string) ($r['subject'] ?? $r['subject_name'] ?? ''));
+                    if ($subj === null) {
+                        $cls = classifyQuestionSubject($qEn, $qHi);
+                        $subj = $cls['subject'];
+                    }
+                    $qType = strtoupper(trim((string) ($r['question_type'] ?? 'MCQ')));
+                    if (!in_array($qType, ['MCQ', 'ASSERTION_REASON', 'MATCH_FOLLOWING'], true)) {
+                        $qType = 'MCQ';
+                    }
+                    $correct = strtoupper(trim((string) ($r['correct_option'] ?? 'A')));
+                    if (!in_array($correct, ['A', 'B', 'C', 'D'], true)) {
+                        $correct = 'A';
+                    }
+                    $opts = [
+                        'en' => [
+                            'A' => trim((string) ($r['opt_a_en'] ?? $r['option_a_en'] ?? '')),
+                            'B' => trim((string) ($r['opt_b_en'] ?? $r['option_b_en'] ?? '')),
+                            'C' => trim((string) ($r['opt_c_en'] ?? $r['option_c_en'] ?? '')),
+                            'D' => trim((string) ($r['opt_d_en'] ?? $r['option_d_en'] ?? '')),
+                        ],
+                        'hi' => [
+                            'A' => trim((string) ($r['opt_a_hi'] ?? $r['option_a_hi'] ?? '')),
+                            'B' => trim((string) ($r['opt_b_hi'] ?? $r['option_b_hi'] ?? '')),
+                            'C' => trim((string) ($r['opt_c_hi'] ?? $r['option_c_hi'] ?? '')),
+                            'D' => trim((string) ($r['opt_d_hi'] ?? $r['option_d_hi'] ?? '')),
+                        ],
+                    ];
+                    $qNum = trim((string) ($r['question_number'] ?? $r['q_no'] ?? '')) ?: ('Q' . $nextNum++);
+                    $ins->execute([
+                        (int) $paperRow['exam_category_id'],
+                        (int) $paperRow['sub_exam_id'],
+                        $paperId,
+                        $qNum,
+                        $subj,
+                        $qType,
+                        $qEn,
+                        $qHi ?: null,
+                        json_encode($opts, JSON_UNESCAPED_UNICODE),
+                        $correct,
+                        trim((string) ($r['explanation_en'] ?? '')) ?: null,
+                        trim((string) ($r['explanation_hi'] ?? '')) ?: null,
+                        'published',
+                    ]);
+                    $inserted++;
+                }
+                $pdo->commit();
+            } catch (Throwable $e) {
+                $pdo->rollBack();
+                throw $e;
+            }
+            jsonResponse(['success' => true, 'inserted' => $inserted]);
+            break;
+
+        case 'questions/upload_pdf':
+            AuthMiddleware::requirePermission($user, 'questions.create');
+            $paperId = (int) ($_POST['paper_id'] ?? 0);
+            if ($paperId <= 0) {
+                errorResponse('Select a target Year-Wise Paper.', 422);
+            }
+            $pStmt = $pdo->prepare('SELECT id, exam_category_id, sub_exam_id FROM year_wise_papers WHERE id = ? LIMIT 1');
+            $pStmt->execute([$paperId]);
+            $paperRow = $pStmt->fetch();
+            if (!$paperRow) {
+                errorResponse('Target Year-Wise Paper not found.', 404);
+            }
+
+            $pdfUrl = null;
+            if (!empty($_FILES['pdf_file']) && $_FILES['pdf_file']['error'] === UPLOAD_ERR_OK) {
+                $ext = strtolower(pathinfo((string) ($_FILES['pdf_file']['name'] ?? ''), PATHINFO_EXTENSION));
+                if ($ext !== 'pdf') {
+                    errorResponse('Only .pdf files are allowed.', 422);
+                }
+                $uploadDir = __DIR__ . '/../uploads/papers';
+                if (!is_dir($uploadDir)) {
+                    mkdir($uploadDir, 0775, true);
+                }
+                $fileName = 'paper_' . $paperId . '_' . date('YmdHis') . '.pdf';
+                if (!move_uploaded_file($_FILES['pdf_file']['tmp_name'], $uploadDir . '/' . $fileName)) {
+                    errorResponse('Failed to save uploaded PDF file.', 500);
+                }
+                $pdfUrl = 'uploads/papers/' . $fileName;
+                $pdo->prepare('UPDATE year_wise_papers SET pdf_asset_url = ? WHERE id = ?')->execute([$pdfUrl, $paperId]);
+            }
+
+            $stagedRows = json_decode((string) ($_POST['staged_rows'] ?? '[]'), true);
+            $inserted = 0;
+            if (is_array($stagedRows) && !empty($stagedRows)) {
+                $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM pyq_questions WHERE paper_id = ?');
+                $cntStmt->execute([$paperId]);
+                $nextNum = ((int) $cntStmt->fetchColumn()) + 1;
+                $ins = $pdo->prepare(
+                    'INSERT INTO pyq_questions
+                     (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
+                      question_en, question_hi, options_json, correct_option, explanation_en, explanation_hi, status)
+                     VALUES (?, ?, ?, ?, ?, "MCQ", ?, ?, ?, ?, ?, ?, "published")'
+                );
+                foreach ($stagedRows as $sr) {
+                    $qEn = trim((string) ($sr['question_en'] ?? ''));
+                    if ($qEn === '') {
+                        continue;
+                    }
+                    $subj = normalizeCoreSubjectName((string) ($sr['subject_name'] ?? '')) ?? classifyQuestionSubject($qEn)['subject'];
+                    $opts = [
+                        'en' => $sr['options_en'] ?? ['A' => '', 'B' => '', 'C' => '', 'D' => ''],
+                        'hi' => $sr['options_hi'] ?? ['A' => '', 'B' => '', 'C' => '', 'D' => ''],
+                    ];
+                    $ins->execute([
+                        (int) $paperRow['exam_category_id'],
+                        (int) $paperRow['sub_exam_id'],
+                        $paperId,
+                        'Q' . $nextNum++,
+                        $subj,
+                        $qEn,
+                        trim((string) ($sr['question_hi'] ?? '')) ?: null,
+                        json_encode($opts, JSON_UNESCAPED_UNICODE),
+                        strtoupper(trim((string) ($sr['correct_option'] ?? 'A'))) ?: 'A',
+                        trim((string) ($sr['explanation_en'] ?? '')) ?: null,
+                        trim((string) ($sr['explanation_hi'] ?? '')) ?: null,
+                    ]);
+                    $inserted++;
+                }
+            }
+
+            jsonResponse(['success' => true, 'pdf_asset_url' => $pdfUrl, 'inserted' => $inserted]);
+            break;
+
+        case 'classify_subject':
+            AuthMiddleware::requirePermission($user, 'questions.view');
+            $body = getJsonBody();
+            $qEn = trim((string) ($body['question_en'] ?? ''));
+            $qHi = trim((string) ($body['question_hi'] ?? ''));
+            if ($qEn === '' && $qHi === '') {
+                errorResponse('Provide question text to classify.', 422);
+            }
+            $res = classifyQuestionSubject($qEn, $qHi);
+            jsonResponse(['success' => true, 'subject' => $res['subject'], 'confidence' => $res['confidence']]);
+            break;
+
+        default:
+            errorResponse('Unknown hierarchy action: ' . $action, 404);
+    }
+} catch (Throwable $e) {
+    errorResponse($e->getMessage(), 500);
+}

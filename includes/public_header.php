@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (!headers_sent()) {
+    header('Content-Type: text/html; charset=utf-8');
+}
+
 if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
 }

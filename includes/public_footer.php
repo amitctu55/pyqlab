@@ -23,10 +23,32 @@
         <div>
           <h4 class="text-sm font-bold text-white mb-3">Exam Categories</h4>
           <ul class="space-y-2 text-xs text-[#94A3B8]">
-            <li><a href="courses.php?exam=UPSC" class="hover:text-white smooth-200">UPSC CSE &amp; CSAT</a></li>
-            <li><a href="courses.php?exam=UPPSC" class="hover:text-white smooth-200">UPPSC GS &amp; RO/ARO</a></li>
-            <li><a href="courses.php?exam=BPSC" class="hover:text-white smooth-200">BPSC Prelims</a></li>
-            <li><a href="courses.php?exam=UGC+NET" class="hover:text-white smooth-200">UGC NET Humanities</a></li>
+            <?php
+              $footerCats = [];
+              try {
+                  if (isset($pdo)) {
+                      $footerCats = $pdo->query(
+                          'SELECT DISTINCT ec.exam_name, ec.exam_code
+                           FROM exam_categories ec
+                           JOIN sub_exams se ON se.exam_category_id = ec.id AND se.is_active = 1
+                           JOIN year_wise_papers ywp ON ywp.sub_exam_id = se.id AND ywp.status = "published"
+                           WHERE ec.is_active = 1
+                           ORDER BY ec.id ASC'
+                      )->fetchAll();
+                  }
+              } catch (Throwable) {}
+              if (empty($footerCats)) {
+                  $footerCats = [
+                      ['exam_name' => 'UPSC PYQs', 'exam_code' => 'UPSC'],
+                      ['exam_name' => 'UPPSC PYQs', 'exam_code' => 'UPPSC'],
+                      ['exam_name' => 'BPSC PYQs', 'exam_code' => 'BPSC'],
+                      ['exam_name' => 'UGC NET PYQs', 'exam_code' => 'UGC_NET'],
+                  ];
+              }
+              foreach ($footerCats as $fc):
+            ?>
+              <li><a href="courses.php?exam=<?= urlencode(str_replace('_', ' ', (string) $fc['exam_code'])) ?>" class="hover:text-white smooth-200"><?= htmlspecialchars((string) $fc['exam_name'], ENT_QUOTES, 'UTF-8') ?></a></li>
+            <?php endforeach; ?>
           </ul>
         </div>
 

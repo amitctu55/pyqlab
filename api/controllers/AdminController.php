@@ -231,7 +231,11 @@ class AdminController
              ORDER BY e.sort_order, e.id'
         )->fetchAll();
         $stages = $pdo->query('SELECT * FROM exam_stages ORDER BY exam_id, sort_order')->fetchAll();
-        $subjects = $pdo->query('SELECT * FROM subjects ORDER BY id')->fetchAll();
+        $subjects = $pdo->query(
+            "SELECT * FROM subjects
+             WHERE is_active = 1
+             ORDER BY FIELD(name, 'History', 'Polity', 'Geography', 'Economy', 'Science and Technology', 'Environment', 'Current Affairs'), id"
+        )->fetchAll();
         $topics = $pdo->query(
             'SELECT t.*, s.name AS subject_name
              FROM topics t
@@ -281,16 +285,17 @@ class AdminController
         if ($id <= 0) {
             errorResponse('Exam ID is required.', 422);
         }
-        $qStmt = $pdo->prepare('SELECT COUNT(*) FROM questions WHERE exam_id = ?');
-        $qStmt->execute([$id]);
-        $qCount = (int) $qStmt->fetchColumn();
-        $tStmt = $pdo->prepare('SELECT COUNT(*) FROM tests WHERE exam_id = ?');
-        $tStmt->execute([$id]);
-        $tCount = (int) $tStmt->fetchColumn();
-        if ($qCount > 0 || $tCount > 0) {
-            errorResponse("Cannot delete exam: {$qCount} questions and {$tCount} tests are still linked to it.", 422);
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('DELETE FROM tests WHERE exam_id = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM exam_papers WHERE exam_id = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM questions WHERE exam_id = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM exams WHERE id = ?')->execute([$id]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            errorResponse('Failed to delete exam: ' . $e->getMessage(), 500);
         }
-        $pdo->prepare('DELETE FROM exams WHERE id = ?')->execute([$id]);
         logAudit($pdo, (int) $user['id'], 'taxonomy.exam_deleted', 'exam', (string) $id);
         jsonResponse(['success' => true]);
     }
@@ -326,13 +331,15 @@ class AdminController
         if ($id <= 0) {
             errorResponse('Subject ID is required.', 422);
         }
-        $qStmt = $pdo->prepare('SELECT COUNT(*) FROM questions WHERE subject_id = ?');
-        $qStmt->execute([$id]);
-        $qCount = (int) $qStmt->fetchColumn();
-        if ($qCount > 0) {
-            errorResponse("Cannot delete subject: {$qCount} questions are still linked to it.", 422);
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('UPDATE questions SET subject_id = NULL WHERE subject_id = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM subjects WHERE id = ?')->execute([$id]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            errorResponse('Failed to delete subject: ' . $e->getMessage(), 500);
         }
-        $pdo->prepare('DELETE FROM subjects WHERE id = ?')->execute([$id]);
         logAudit($pdo, (int) $user['id'], 'taxonomy.subject_deleted', 'subject', (string) $id);
         jsonResponse(['success' => true]);
     }
@@ -375,13 +382,15 @@ class AdminController
         if ($id <= 0) {
             errorResponse('Topic ID is required.', 422);
         }
-        $qStmt = $pdo->prepare('SELECT COUNT(*) FROM questions WHERE topic_id = ?');
-        $qStmt->execute([$id]);
-        $qCount = (int) $qStmt->fetchColumn();
-        if ($qCount > 0) {
-            errorResponse("Cannot delete unit/topic: {$qCount} questions are still linked to it.", 422);
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('UPDATE questions SET topic_id = NULL WHERE topic_id = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM topics WHERE id = ?')->execute([$id]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            errorResponse('Failed to delete unit/topic: ' . $e->getMessage(), 500);
         }
-        $pdo->prepare('DELETE FROM topics WHERE id = ?')->execute([$id]);
         logAudit($pdo, (int) $user['id'], 'taxonomy.topic_deleted', 'topic', (string) $id);
         jsonResponse(['success' => true]);
     }
@@ -616,6 +625,63 @@ class AdminController
         jsonResponse(['success' => true, 'deleted' => $stmt->rowCount(), 'ids' => $ids]);
     }
 
+    public static function classifySubject(PDO $pdo, array $user): void
+    {
+        AuthMiddleware::requirePermission($user, 'questions.view');
+        $body = getJsonBody();
+        $qEn = trim((string) ($body['question_en'] ?? ''));
+        $qHi = trim((string) ($body['question_hi'] ?? ''));
+        if ($qEn === '' && $qHi === '') {
+            errorResponse('Provide question_en or question_hi text to classify.', 422);
+        }
+        $result = classifyQuestionSubject($qEn, $qHi);
+        $subjectId = resolveCoreSubjectId($pdo, $result['subject']);
+        jsonResponse([
+            'success' => true,
+            'subject' => $result['subject'],
+            'subject_id' => $subjectId,
+            'confidence' => $result['confidence'],
+        ]);
+    }
+
+    public static function bulkUpdateSubject(PDO $pdo, array $user): void
+    {
+        AuthMiddleware::requirePermission($user, 'questions.edit');
+        $body = getJsonBody();
+        $rawIds = is_array($body['ids'] ?? null) ? $body['ids'] : [];
+        $ids = array_values(array_unique(array_filter(array_map('intval', $rawIds), static fn (int $id): bool => $id > 0)));
+        $subjectId = (int) ($body['subject_id'] ?? 0);
+
+        if (empty($ids) || $subjectId <= 0) {
+            errorResponse('Select at least one question and a valid subject.', 422);
+        }
+
+        $chk = $pdo->prepare('SELECT id, name FROM subjects WHERE id = ? AND is_active = 1 LIMIT 1');
+        $chk->execute([$subjectId]);
+        $subRow = $chk->fetch();
+        if (!$subRow) {
+            errorResponse('Invalid or inactive subject selected.', 422);
+        }
+
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $pdo->prepare("UPDATE questions SET subject_id = ? WHERE id IN ({$placeholders})");
+        $stmt->execute(array_merge([$subjectId], $ids));
+
+        logAudit($pdo, (int) $user['id'], 'question.bulk_subject_updated', 'question', implode(',', $ids), [
+            'subject_id' => $subjectId,
+            'subject_name' => $subRow['name'],
+            'count' => $stmt->rowCount(),
+        ]);
+
+        jsonResponse([
+            'success' => true,
+            'updated' => $stmt->rowCount(),
+            'subject_id' => $subjectId,
+            'subject_name' => $subRow['name'],
+            'ids' => $ids,
+        ]);
+    }
+
     public static function bulkImportQuestions(PDO $pdo, array $user): void
     {
         AuthMiddleware::requirePermission($user, 'questions.create');
@@ -667,10 +733,22 @@ class AdminController
                 $rawExam = trim((string) ($cleanRow['exam_id'] ?? $cleanRow['exam_code'] ?? $cleanRow['exam'] ?? ''));
                 $examId = ctype_digit($rawExam) ? ($examById[(int) $rawExam] ?? 0) : ($examByCode[strtoupper($rawExam)] ?? 0);
 
+                $questionEn = trim((string) ($cleanRow['question_en'] ?? ''));
+                $questionHi = trim((string) ($cleanRow['question_hi'] ?? ''));
+
                 $rawSub = trim((string) ($cleanRow['subject_id'] ?? $cleanRow['subject_name'] ?? $cleanRow['subject'] ?? ''));
                 $subjectId = ctype_digit($rawSub) ? ($subjectById[(int) $rawSub] ?? 0) : ($subjectByName[strtolower($rawSub)] ?? 0);
+                if ($subjectId <= 0 && $rawSub !== '') {
+                    $normSub = normalizeCoreSubjectName($rawSub);
+                    if ($normSub !== null) {
+                        $subjectId = $subjectByName[strtolower($normSub)] ?? 0;
+                    }
+                }
+                if ($subjectId <= 0 && $questionEn !== '') {
+                    $autoCls = classifyQuestionSubject($questionEn, $questionHi);
+                    $subjectId = $subjectByName[strtolower($autoCls['subject'])] ?? (resolveCoreSubjectId($pdo, $autoCls['subject']) ?? 0);
+                }
 
-                $questionEn = trim((string) ($cleanRow['question_en'] ?? ''));
                 if ($questionEn === '' || $examId <= 0 || $subjectId <= 0) {
                     $skipped++;
                     continue;

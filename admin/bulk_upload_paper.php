@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../includes/auth_guard.php';
+require_once __DIR__ . '/../api/helpers.php';
 
 $sessionUser = requireAdminAuth();
 if (!hasAdminPerm($sessionUser, 'questions.create')) {
@@ -121,13 +122,27 @@ try {
     ]);
     $paperId = (int) $pdo->lastInsertId();
 
-    // Step B: Insert all bilingual questions linked to paper_id (subject_id = NULL, topic_id = NULL)
+    $subjectOverrides = [];
+    if (!empty($_POST['subject_overrides'])) {
+        $decodedOv = json_decode((string) $_POST['subject_overrides'], true);
+        if (is_array($decodedOv)) {
+            $subjectOverrides = $decodedOv;
+        }
+    }
+
+    // Preload active 7-subject map
+    $subjectIdByName = [];
+    foreach ($pdo->query('SELECT id, name FROM subjects WHERE is_active = 1')->fetchAll() as $sr) {
+        $subjectIdByName[strtolower(trim((string) $sr['name']))] = (int) $sr['id'];
+    }
+
+    // Step B: Insert all bilingual questions linked to paper_id with auto-classified subject_id
     $insQ = $pdo->prepare(
         'INSERT INTO questions
          (exam_id, subject_id, topic_id, paper_id, question_order, exam_year, question_type,
           question_en, question_hi, options_en, options_hi, correct_option,
           explanation_en, explanation_hi, difficulty, marks, negative_marks, status, created_by)
-         VALUES (?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
 
     $lineNumber = 1; // Header is line 1
@@ -180,14 +195,27 @@ try {
             'D' => $row['option_d_hi'] ?? '',
         ] : null;
 
+        $questionHi = ($row['question_hi'] ?? '') !== '' ? $row['question_hi'] : null;
+
+        // Resolve subject_id: 1) Admin preview override -> 2) CSV subject column -> 3) Auto-classify
+        $rowIndexKey = (string) $importedCount;
+        $rawSubj = trim((string) ($subjectOverrides[$rowIndexKey] ?? ($row['subject'] ?? '')));
+        $normSubj = $rawSubj !== '' ? normalizeCoreSubjectName($rawSubj) : null;
+        if ($normSubj === null) {
+            $classified = classifyQuestionSubject($questionEn, (string) ($questionHi ?? ''));
+            $normSubj = $classified['subject'];
+        }
+        $subjectId = $subjectIdByName[strtolower($normSubj)] ?? null;
+
         $insQ->execute([
             $examId,
+            $subjectId,
             $paperId,
             $qOrder,
             $examYear,
             $qType,
             $questionEn,
-            ($row['question_hi'] ?? '') !== '' ? $row['question_hi'] : null,
+            $questionHi,
             json_encode($optsEn, JSON_UNESCAPED_UNICODE),
             $optsHi ? json_encode($optsHi, JSON_UNESCAPED_UNICODE) : null,
             $correctOpt,

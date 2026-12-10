@@ -45,7 +45,9 @@ try {
         case 'questions/status': AdminController::updateQuestionStatus($pdo, $user); break;
         case 'questions/delete': AdminController::deleteQuestion($pdo, $user); break;
         case 'questions/bulk-delete': AdminController::bulkDeleteQuestions($pdo, $user); break;
+        case 'questions/bulk-subject': AdminController::bulkUpdateSubject($pdo, $user); break;
         case 'questions/bulk-import': AdminController::bulkImportQuestions($pdo, $user); break;
+        case 'classify_subject': AdminController::classifySubject($pdo, $user); break;
 
         case 'tests': AdminController::tests($pdo, $user); break;
         case 'tests/get': AdminController::getTest($pdo, $user); break;
