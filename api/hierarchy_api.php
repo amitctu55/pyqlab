@@ -295,6 +295,10 @@ try {
             $totalMarks = (float) ($body['total_marks'] ?? 200.0);
             $negMarks = max(0.0, (float) ($body['negative_marks'] ?? 0.66));
             $isFreeTrial = !empty($body['is_free_trial']) ? 1 : 0;
+            $paperPriceRaw = $body['paper_price'] ?? null;
+            $paperPrice = ($paperPriceRaw !== null && $paperPriceRaw !== '' && (float) $paperPriceRaw > 0)
+                ? round((float) $paperPriceRaw, 2)
+                : null;
             $status = ($body['status'] ?? 'draft') === 'published' ? 'published' : 'draft';
 
             if ($catId <= 0 || $subId <= 0 || $title === '' || $year < 1990) {
@@ -305,17 +309,17 @@ try {
                 $pdo->prepare(
                     'UPDATE year_wise_papers
                      SET exam_category_id = ?, sub_exam_id = ?, paper_year = ?, paper_title = ?,
-                         duration_mins = ?, total_marks = ?, negative_marks = ?, is_free_trial = ?, status = ?
+                         duration_mins = ?, total_marks = ?, negative_marks = ?, is_free_trial = ?, paper_price = ?, status = ?
                      WHERE id = ?'
-                )->execute([$catId, $subId, $year, $title, $duration, $totalMarks, $negMarks, $isFreeTrial, $status, $id]);
+                )->execute([$catId, $subId, $year, $title, $duration, $totalMarks, $negMarks, $isFreeTrial, $paperPrice, $status, $id]);
                 jsonResponse(['success' => true, 'id' => $id]);
             }
 
             $pdo->prepare(
                 'INSERT INTO year_wise_papers
-                 (exam_category_id, sub_exam_id, paper_year, paper_title, duration_mins, total_marks, negative_marks, is_free_trial, status)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-            )->execute([$catId, $subId, $year, $title, $duration, $totalMarks, $negMarks, $isFreeTrial, $status]);
+                 (exam_category_id, sub_exam_id, paper_year, paper_title, duration_mins, total_marks, negative_marks, is_free_trial, paper_price, status)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            )->execute([$catId, $subId, $year, $title, $duration, $totalMarks, $negMarks, $isFreeTrial, $paperPrice, $status]);
             jsonResponse(['success' => true, 'id' => (int) $pdo->lastInsertId()], 201);
             break;
 

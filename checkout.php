@@ -7,6 +7,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 
 require_once __DIR__ . '/config/db.php';
 require_once __DIR__ . '/check_access.php';
+require_once __DIR__ . '/includes/payment_helpers.php';
 
 $sessionId = session_id();
 
@@ -205,15 +206,27 @@ foreach ($verifiedItems as $vi) {
 }
 $hasPassAndCourseConflict = $hasPassInItems && $hasCourseInItems;
 
-// Razorpay settings from cms_settings
-$cms = [];
-try {
-    foreach ($pdo->query("SELECT setting_key, setting_value FROM cms_settings WHERE setting_key IN ('razorpay_key_id','razorpay_mode')")->fetchAll() as $r) {
-        $cms[$r['setting_key']] = $r['setting_value'];
+// Payment gateway settings from payment_settings (with cms_settings fallback)
+$gwSettings = getPaymentSettings($pdo, false);
+$rzpKeyId = (string) ($gwSettings['api_key_id'] ?? '');
+$rzpMode = (string) ($gwSettings['gateway_mode'] ?? 'test');
+$activeGateway = (string) ($gwSettings['active_gateway'] ?? 'demo_test');
+$isRazorpayReady = ($activeGateway === 'razorpay' && $rzpKeyId !== '' && !empty($gwSettings['has_api_secret']));
+
+// Re-hydrate any previously applied coupon in session
+$appliedCoupon = null;
+$initialDiscount = 0.0;
+$initialFinal = $subtotal;
+if (!empty($_SESSION['checkout_coupon'])) {
+    $cCheck = validateAndCalculateCoupon($pdo, (string) $_SESSION['checkout_coupon'], $userId, $verifiedItems, $subtotal);
+    if ($cCheck['valid']) {
+        $appliedCoupon = $cCheck;
+        $initialDiscount = (float) $cCheck['discount_amount'];
+        $initialFinal = (float) $cCheck['final_amount'];
+    } else {
+        unset($_SESSION['checkout_coupon']);
     }
-} catch (Throwable) {}
-$rzpKeyId = trim((string) ($cms['razorpay_key_id'] ?? ''));
-$rzpMode = trim((string) ($cms['razorpay_mode'] ?? 'test'));
+}
 
 // CSRF token for payment_callback.php
 if (empty($_SESSION['checkout_csrf'])) {
@@ -348,16 +361,21 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
 
         <!-- Promo / Coupon Box -->
         <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-          <label for="couponCodeInput" class="block text-xs font-extrabold text-slate-800">Promo / Coupon Code</label>
+          <label for="couponCodeInput" class="block text-xs font-extrabold text-slate-800">Apply Coupon Code</label>
           <div class="flex gap-2">
-            <input id="couponCodeInput" type="text" placeholder="Enter code (e.g. PYQ10, PYQ20)"
-                   class="flex-1 bg-white border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 rounded-xl px-3.5 py-2 text-xs uppercase font-bold outline-none transition">
-            <button type="button" onclick="applyCoupon()"
-                    class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-xs font-bold transition">
+            <input id="couponCodeInput" type="text"
+                   value="<?= htmlspecialchars((string) ($appliedCoupon['coupon_code'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                   placeholder="Enter code (e.g. PYQ50, UPSC2026)"
+                   class="flex-1 bg-white border border-slate-300 focus:border-[#0A3D2E] focus:ring-2 focus:ring-emerald-200 rounded-xl px-3.5 py-2 text-xs uppercase font-bold outline-none transition">
+            <button type="button" id="applyCouponBtn" onclick="applyCoupon()"
+                    class="px-4 py-2 rounded-xl bg-[#0A3D2E] hover:bg-emerald-900 text-white text-xs font-bold transition">
               Apply
             </button>
           </div>
-          <div id="couponOk" class="hidden text-xs font-bold text-emerald-700"></div>
+          <div id="couponOk" class="<?= $appliedCoupon ? '' : 'hidden' ?> flex items-center justify-between gap-2 text-xs font-bold text-emerald-700">
+            <span id="couponOkText"><?= $appliedCoupon ? '✓ ' . htmlspecialchars((string) $appliedCoupon['message'], ENT_QUOTES, 'UTF-8') : '' ?></span>
+            <button type="button" onclick="removeCoupon()" class="text-[11px] font-extrabold text-red-600 hover:underline shrink-0">Remove</button>
+          </div>
           <div id="couponErr" class="hidden text-xs font-semibold text-red-600"></div>
         </div>
 
@@ -365,15 +383,18 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
         <div class="border-t border-slate-200 pt-4 space-y-2 text-xs">
           <div class="flex justify-between text-slate-600">
             <span>Subtotal</span>
-            <span class="font-bold text-slate-900">₹<span id="sumSubtotal"><?= number_format($subtotal, 0, '.', '') ?></span></span>
+            <span class="font-bold text-slate-900">₹<span id="sumSubtotal"><?= number_format($subtotal, 2, '.', '') ?></span></span>
           </div>
-          <div id="sumDiscRow" class="hidden flex justify-between text-emerald-700 font-bold">
-            <span>Promo Discount</span>
-            <span>- ₹<span id="sumDisc">0</span></span>
+          <div id="sumDiscRow" class="<?= $initialDiscount > 0 ? '' : 'hidden' ?> flex justify-between items-center text-emerald-700 font-bold">
+            <span>Coupon Discount <span id="sumDiscCode"><?= $appliedCoupon ? '(' . htmlspecialchars((string) $appliedCoupon['coupon_code'], ENT_QUOTES, 'UTF-8') . ')' : '' ?></span></span>
+            <div class="flex items-center gap-2">
+              <span>-₹<span id="sumDisc"><?= number_format($initialDiscount, 2, '.', '') ?></span></span>
+              <button type="button" onclick="removeCoupon()" class="text-[10px] font-extrabold text-red-500 hover:underline">Remove</button>
+            </div>
           </div>
           <div class="flex justify-between items-center text-base font-black text-slate-900 pt-3 border-t border-slate-200">
-            <span>Final Payable</span>
-            <span class="text-xl text-indigo-700">₹<span id="sumTotal"><?= number_format($subtotal, 0, '.', '') ?></span></span>
+            <span>Final Payable Amount</span>
+            <span class="text-xl text-[#0A3D2E]">₹<span id="sumTotal"><?= number_format($initialFinal, 2, '.', '') ?></span></span>
           </div>
         </div>
       </section>
@@ -440,38 +461,46 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
           </div>
 
           <!-- Payment Gateway Form -->
-          <form id="paymentForm" action="payment_callback.php" method="POST" class="space-y-4">
-            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
-            <input type="hidden" name="checkout_mode" value="<?= $isDirectMode ? 'direct' : 'cart' ?>">
-            <?php if ($isDirectMode): ?>
-              <input type="hidden" name="direct_type" value="<?= htmlspecialchars($directType, ENT_QUOTES, 'UTF-8') ?>">
-              <input type="hidden" name="direct_id" value="<?= $directId ?>">
-            <?php endif; ?>
-            <input type="hidden" name="coupon_code" id="hiddenCouponCode" value="">
+          <div id="paymentStatusBanner" class="hidden rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs font-semibold text-red-700"></div>
 
-            <div class="space-y-2.5">
+          <form id="paymentForm" class="space-y-4">
+            <input type="hidden" name="csrf_token" id="checkoutCsrf" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+            <input type="hidden" name="checkout_mode" id="checkoutMode" value="<?= $isDirectMode ? 'direct' : 'cart' ?>">
+            <?php if ($isDirectMode): ?>
+              <input type="hidden" name="direct_type" id="directType" value="<?= htmlspecialchars($directType, ENT_QUOTES, 'UTF-8') ?>">
+              <input type="hidden" name="direct_id" id="directId" value="<?= $directId ?>">
+            <?php endif; ?>
+            <input type="hidden" name="coupon_code" id="hiddenCouponCode" value="<?= htmlspecialchars((string) ($appliedCoupon['coupon_code'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+
+            <div id="gatewaySelectionWrap" class="space-y-2.5 <?= $initialFinal <= 0 ? 'hidden' : '' ?>">
               <div class="text-xs font-extrabold text-slate-800">Select Payment Method</div>
 
-              <label class="flex items-start gap-3 p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/40 cursor-pointer">
-                <input type="radio" name="payment_mode" value="razorpay" class="mt-0.5 text-indigo-600 focus:ring-indigo-500" checked>
-                <div class="text-xs">
-                  <div class="font-extrabold text-slate-900">Pay Online via Razorpay (UPI / Cards / NetBanking — <?= htmlspecialchars(ucfirst($rzpMode), ENT_QUOTES, 'UTF-8') ?> Mode)</div>
-                  <div class="text-slate-500 mt-0.5">Instant UPI, Debit/Credit Card, and NetBanking verification</div>
-                </div>
-              </label>
+              <?php if ($isRazorpayReady): ?>
+                <label class="flex items-start gap-3 p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/40 cursor-pointer">
+                  <input type="radio" name="payment_mode" value="razorpay" class="mt-0.5 text-[#0A3D2E] focus:ring-[#0A3D2E]" checked>
+                  <div class="text-xs">
+                    <div class="font-extrabold text-slate-900">Pay Online via Razorpay (UPI / Cards / NetBanking — <?= htmlspecialchars(ucfirst($rzpMode), ENT_QUOTES, 'UTF-8') ?> Mode)</div>
+                    <div class="text-slate-500 mt-0.5">Instant UPI, Debit/Credit Card, and NetBanking verification</div>
+                  </div>
+                </label>
+              <?php endif; ?>
 
-              <label class="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 hover:border-indigo-200 cursor-pointer">
-                <input type="radio" name="payment_mode" value="simulate" class="mt-0.5 text-indigo-600 focus:ring-indigo-500">
+              <label class="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 hover:border-emerald-300 cursor-pointer">
+                <input type="radio" name="payment_mode" value="sandbox" class="mt-0.5 text-[#0A3D2E] focus:ring-[#0A3D2E]" <?= !$isRazorpayReady ? 'checked' : '' ?>>
                 <div class="text-xs">
-                  <div class="font-extrabold text-slate-900">Simulate Instant Payment (Localhost Dev Mode)</div>
-                  <div class="text-slate-500 mt-0.5">Creates a verified paid order in MySQL offline without external gateway calls</div>
+                  <div class="font-extrabold text-slate-900">Localhost Test / Sandbox Mode (HMAC-SHA256 Verified)</div>
+                  <div class="text-slate-500 mt-0.5">Simulates payment success or failure on localhost without live gateway keys</div>
                 </div>
               </label>
             </div>
 
             <button type="submit" id="payCtaBtn"
-                    class="w-full py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm shadow-md transition">
-              Pay ₹<span id="btnPayAmount"><?= number_format($subtotal, 0, '.', '') ?></span> &amp; Unlock Instantly &rarr;
+                    class="w-full py-3.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white font-extrabold text-sm shadow-md transition">
+              <?php if ($initialFinal <= 0): ?>
+                Claim Free Access &amp; Unlock Instantly &rarr;
+              <?php else: ?>
+                Pay ₹<span id="btnPayAmount"><?= number_format($initialFinal, 2, '.', '') ?></span> &amp; Unlock Instantly &rarr;
+              <?php endif; ?>
             </button>
           </form>
         <?php endif; ?>
@@ -479,8 +508,55 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
     </div>
   </main>
 
+  <!-- Built-in Localhost Sandbox Payment Modal -->
+  <div id="sandboxModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+    <div class="w-full max-w-md rounded-3xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="bg-[#0A3D2E] text-white px-6 py-4 flex items-center justify-between">
+        <div>
+          <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-200">PYQLAB Localhost Sandbox</div>
+          <div class="text-base font-extrabold">Simulated Payment Gateway</div>
+        </div>
+        <button type="button" onclick="closeSandboxModal('cancelled')" class="text-white/80 hover:text-white text-xl font-bold">&times;</button>
+      </div>
+      <div class="p-6 space-y-4 text-xs">
+        <div class="rounded-2xl bg-slate-50 border border-slate-200 p-4 flex items-center justify-between">
+          <div>
+            <div class="text-slate-500 font-semibold">Order Reference</div>
+            <div id="sbxOrderNum" class="font-mono font-extrabold text-slate-900 mt-0.5">-</div>
+          </div>
+          <div class="text-right">
+            <div class="text-slate-500 font-semibold">Amount Payable</div>
+            <div class="text-xl font-black text-[#0A3D2E]">₹<span id="sbxAmount">0</span></div>
+          </div>
+        </div>
+        <p class="text-slate-600 leading-relaxed">
+          Choose an outcome below to test server-side HMAC-SHA256 verification, coupon redemption, and automatic course unlocking in <code>student.php</code>.
+        </p>
+        <div class="grid grid-cols-1 gap-2.5 pt-1">
+          <button type="button" id="sbxSuccessBtn" onclick="confirmSandboxPayment('paid')"
+                  class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm transition">
+            ✓ Simulate Payment Success
+          </button>
+          <button type="button" onclick="confirmSandboxPayment('failed')"
+                  class="w-full py-2.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 font-bold transition">
+            ✕ Simulate Payment Failure / Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <?php if ($isRazorpayReady): ?>
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <?php endif; ?>
+
   <script>
     const baseSubtotal = <?= json_encode(round($subtotal, 2)) ?>;
+    const checkoutCsrf = <?= json_encode($csrfToken) ?>;
+    const checkoutMode = <?= json_encode($isDirectMode ? 'direct' : 'cart') ?>;
+    const directType = <?= json_encode($directType) ?>;
+    const directId = <?= json_encode($directId) ?>;
+    let currentSandboxPayload = null;
 
     function switchCoAuth(tab) {
       const isL = tab === 'login';
@@ -518,38 +594,230 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
       } catch (ex) { err.textContent = ex.message; err.classList.remove('hidden'); }
     });
 
+    function updatePriceUI(finalAmt, discountAmt, couponCode) {
+      const fStr = Number(finalAmt).toFixed(2);
+      const dStr = Number(discountAmt).toFixed(2);
+      const hiddenCoupon = document.getElementById('hiddenCouponCode');
+      if (hiddenCoupon) hiddenCoupon.value = couponCode || '';
+
+      document.getElementById('sumTotal').textContent = fStr;
+      if (Number(discountAmt) > 0) {
+        document.getElementById('sumDisc').textContent = dStr;
+        document.getElementById('sumDiscCode').textContent = couponCode ? `(${couponCode})` : '';
+        document.getElementById('sumDiscRow').classList.remove('hidden');
+      } else {
+        document.getElementById('sumDiscRow').classList.add('hidden');
+      }
+
+      const gwWrap = document.getElementById('gatewaySelectionWrap');
+      const payBtn = document.getElementById('payCtaBtn');
+      if (gwWrap) gwWrap.classList.toggle('hidden', Number(finalAmt) <= 0);
+      if (payBtn) {
+        if (Number(finalAmt) <= 0) {
+          payBtn.innerHTML = 'Claim Free Access &amp; Unlock Instantly &rarr;';
+        } else {
+          payBtn.innerHTML = `Pay ₹<span id="btnPayAmount">${fStr}</span> &amp; Unlock Instantly &rarr;`;
+        }
+      }
+    }
+
     async function applyCoupon() {
       const code = document.getElementById('couponCodeInput').value.trim();
       const ok = document.getElementById('couponOk');
+      const okText = document.getElementById('couponOkText');
       const err = document.getElementById('couponErr');
       ok.classList.add('hidden'); err.classList.add('hidden');
       try {
-        const res = await fetch('api/checkout_api.php?action=apply_coupon', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code, subtotal: baseSubtotal })
+        const res = await fetch('api/apply-coupon.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': checkoutCsrf },
+          body: JSON.stringify({
+            action: 'apply',
+            code,
+            checkout_mode: checkoutMode,
+            direct_type: directType,
+            direct_id: directId,
+            csrf_token: checkoutCsrf
+          })
         });
         const d = await res.json();
         if (!res.ok || !d.success) throw new Error(d.error || 'Invalid coupon');
-        const finalAmt = Number(d.final_amount).toFixed(0);
-        const hiddenCoupon = document.getElementById('hiddenCouponCode');
-        if (hiddenCoupon) hiddenCoupon.value = d.coupon_code;
-        document.getElementById('sumDisc').textContent = Number(d.discount_amount).toFixed(0);
-        document.getElementById('sumDiscRow').classList.remove('hidden');
-        document.getElementById('sumTotal').textContent = finalAmt;
-        const btnPay = document.getElementById('btnPayAmount');
-        if (btnPay) btnPay.textContent = finalAmt;
-        ok.textContent = `✓ ${d.message}`;
+        updatePriceUI(d.final_amount, d.discount_amount, d.coupon_code);
+        okText.textContent = `✓ ${d.message}`;
         ok.classList.remove('hidden');
       } catch (ex) {
-        const hiddenCoupon = document.getElementById('hiddenCouponCode');
-        if (hiddenCoupon) hiddenCoupon.value = '';
-        document.getElementById('sumDiscRow').classList.add('hidden');
-        const baseStr = baseSubtotal.toFixed(0);
-        document.getElementById('sumTotal').textContent = baseStr;
-        const btnPay = document.getElementById('btnPayAmount');
-        if (btnPay) btnPay.textContent = baseStr;
+        updatePriceUI(baseSubtotal, 0, '');
         err.textContent = ex.message;
         err.classList.remove('hidden');
+      }
+    }
+
+    async function removeCoupon() {
+      const ok = document.getElementById('couponOk');
+      const err = document.getElementById('couponErr');
+      ok.classList.add('hidden'); err.classList.add('hidden');
+      document.getElementById('couponCodeInput').value = '';
+      try {
+        const res = await fetch('api/apply-coupon.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': checkoutCsrf },
+          body: JSON.stringify({
+            action: 'remove',
+            checkout_mode: checkoutMode,
+            direct_type: directType,
+            direct_id: directId,
+            csrf_token: checkoutCsrf
+          })
+        });
+        const d = await res.json();
+        updatePriceUI(d.final_amount ?? baseSubtotal, 0, '');
+      } catch {
+        updatePriceUI(baseSubtotal, 0, '');
+      }
+    }
+
+    function showPaymentError(msg) {
+      const banner = document.getElementById('paymentStatusBanner');
+      if (!banner) return;
+      banner.textContent = msg;
+      banner.classList.remove('hidden');
+    }
+
+    function hidePaymentError() {
+      const banner = document.getElementById('paymentStatusBanner');
+      if (banner) banner.classList.add('hidden');
+    }
+
+    document.getElementById('paymentForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hidePaymentError();
+      const payBtn = document.getElementById('payCtaBtn');
+      const origHtml = payBtn.innerHTML;
+      payBtn.disabled = true;
+      payBtn.textContent = 'Creating Secure Order...';
+
+      try {
+        const selectedMode = document.querySelector('input[name="payment_mode"]:checked')?.value || 'sandbox';
+        const couponCode = document.getElementById('hiddenCouponCode')?.value || '';
+
+        const res = await fetch('api/create-payment-order.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': checkoutCsrf },
+          body: JSON.stringify({
+            csrf_token: checkoutCsrf,
+            checkout_mode: checkoutMode,
+            direct_type: directType,
+            direct_id: directId,
+            coupon_code: couponCode,
+            payment_mode: selectedMode
+          })
+        });
+        const d = await res.json();
+        if (!res.ok || !d.success) throw new Error(d.error || 'Could not initialize payment.');
+
+        if (d.free_order && d.redirect_url) {
+          window.location.href = d.redirect_url;
+          return;
+        }
+
+        if (d.mode === 'razorpay' && typeof Razorpay !== 'undefined') {
+          const rzp = new Razorpay({
+            key: d.key_id,
+            amount: d.amount_paise,
+            currency: d.currency || 'INR',
+            name: 'PYQLAB',
+            description: 'Order ' + d.order_number,
+            order_id: d.razorpay_order_id,
+            prefill: d.prefill || {},
+            theme: { color: '#0A3D2E' },
+            handler: async function (response) {
+              await verifyGatewayPayment({
+                order_id: d.order_id,
+                status: 'paid',
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature
+              });
+            },
+            modal: {
+              ondismiss: async function () {
+                await verifyGatewayPayment({ order_id: d.order_id, status: 'cancelled' });
+              }
+            }
+          });
+          rzp.on('payment.failed', async function () {
+            await verifyGatewayPayment({ order_id: d.order_id, status: 'failed' });
+          });
+          rzp.open();
+          payBtn.disabled = false;
+          payBtn.innerHTML = origHtml;
+        } else {
+          currentSandboxPayload = d;
+          document.getElementById('sbxOrderNum').textContent = d.order_number;
+          document.getElementById('sbxAmount').textContent = Number(d.final_amount).toFixed(2);
+          const modal = document.getElementById('sandboxModal');
+          modal.classList.remove('hidden');
+          modal.classList.add('flex');
+          payBtn.disabled = false;
+          payBtn.innerHTML = origHtml;
+        }
+      } catch (ex) {
+        showPaymentError(ex.message);
+        payBtn.disabled = false;
+        payBtn.innerHTML = origHtml;
+      }
+    });
+
+    async function closeSandboxModal(status) {
+      const modal = document.getElementById('sandboxModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      if (status && currentSandboxPayload) {
+        await verifyGatewayPayment({ order_id: currentSandboxPayload.order_id, status });
+      }
+      currentSandboxPayload = null;
+    }
+
+    async function confirmSandboxPayment(outcome) {
+      if (!currentSandboxPayload) return;
+      const d = currentSandboxPayload;
+      const modal = document.getElementById('sandboxModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      currentSandboxPayload = null;
+
+      if (outcome === 'paid') {
+        await verifyGatewayPayment({
+          order_id: d.order_id,
+          status: 'paid',
+          gateway_order_id: d.gateway_order_id,
+          gateway_payment_id: d.sandbox_payment_id,
+          gateway_signature: d.sandbox_signature
+        });
+      } else {
+        await verifyGatewayPayment({ order_id: d.order_id, status: 'failed' });
+      }
+    }
+
+    async function verifyGatewayPayment(payload) {
+      try {
+        const res = await fetch('api/verify-payment.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': checkoutCsrf },
+          body: JSON.stringify({
+            ...payload,
+            csrf_token: checkoutCsrf,
+            checkout_mode: checkoutMode
+          })
+        });
+        const d = await res.json();
+        if (d.success && d.redirect_url) {
+          window.location.href = d.redirect_url;
+          return;
+        }
+        showPaymentError(d.error || 'Payment verification failed. Please try again.');
+      } catch (ex) {
+        showPaymentError(ex.message || 'Verification error.');
       }
     }
   </script>

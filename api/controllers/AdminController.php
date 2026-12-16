@@ -1254,16 +1254,24 @@ class AdminController
         $body = getJsonBody();
         $settings = $body['settings'] ?? [];
         $stmt = $pdo->prepare(
-            'INSERT INTO cms_settings (setting_key, setting_value, updated_by) VALUES (?, ?, ?)
-             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_by = VALUES(updated_by)'
+            'INSERT INTO cms_settings (setting_key, setting_value, is_active, updated_by) VALUES (?, ?, 1, ?)
+             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), is_active = 1, updated_by = VALUES(updated_by)'
         );
         foreach ($settings as $key => $val) {
-            if (is_bool($val)) {
+            $k = (string) $key;
+            if (str_starts_with($k, 'show_')) {
+                if (is_bool($val)) {
+                    $strVal = $val ? '1' : '0';
+                } else {
+                    $norm = strtolower(trim((string) $val));
+                    $strVal = in_array($norm, ['0', 'false', 'off', 'no', ''], true) ? '0' : '1';
+                }
+            } elseif (is_bool($val)) {
                 $strVal = $val ? '1' : '0';
             } else {
                 $strVal = (string) $val;
             }
-            $stmt->execute([(string) $key, $strVal, (int) $user['id']]);
+            $stmt->execute([$k, $strVal, (int) $user['id']]);
         }
         logAudit($pdo, (int) $user['id'], 'cms.updated', 'cms_settings', null, ['keys' => array_keys($settings)]);
         jsonResponse(['success' => true]);

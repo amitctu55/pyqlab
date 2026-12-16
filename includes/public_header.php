@@ -215,7 +215,7 @@ $publicNavTabs = [
         </nav>
 
         <?php if ($cmsEnabled('show_header_search')): ?>
-        <div class="hidden 2xl:block relative w-44">
+        <div class="hidden xl:block relative w-44">
           <div class="flex items-center bg-[#F1F5F9] border border-transparent focus-within:border-[#CBD5E1] focus-within:bg-white rounded-lg px-3 py-1.5 smooth-200">
             <svg class="w-4 h-4 text-[#94A3B8] mr-2 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>

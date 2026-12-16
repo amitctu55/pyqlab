@@ -6,6 +6,12 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 }
 
 require_once __DIR__ . '/config/db.php';
+require_once __DIR__ . '/includes/payment_helpers.php';
+
+if (empty($_SESSION['checkout_csrf'])) {
+    $_SESSION['checkout_csrf'] = bin2hex(random_bytes(16));
+}
+$cartCsrf = $_SESSION['checkout_csrf'];
 
 $sessionId = session_id();
 
@@ -107,6 +113,20 @@ $_SESSION['cart'] = array_map(static fn (array $x): array => [
 
 $totalSavings = max(0.0, $mrpTotal - $subtotal);
 $userId = !empty($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0;
+
+$cartCoupon = null;
+$cartDiscount = 0.0;
+$cartFinal = $subtotal;
+if (!empty($items) && !empty($_SESSION['checkout_coupon'])) {
+    $cChk = validateAndCalculateCoupon($pdo, (string) $_SESSION['checkout_coupon'], $userId, array_values($items), $subtotal);
+    if ($cChk['valid']) {
+        $cartCoupon = $cChk;
+        $cartDiscount = (float) $cChk['discount_amount'];
+        $cartFinal = (float) $cChk['final_amount'];
+    } else {
+        unset($_SESSION['checkout_coupon']);
+    }
+}
 
 $fromTestId = !empty($_GET['from_test']) ? (int) $_GET['from_test'] : 0;
 $fromYwpId = !empty($_GET['from_ywp']) ? (int) $_GET['from_ywp'] : 0;
@@ -331,14 +351,34 @@ try {
                 <span>-₹<?= number_format($totalSavings, 0) ?></span>
               </div>
             <?php endif; ?>
+            <div id="cartDiscRow" class="<?= $cartDiscount > 0 ? '' : 'hidden' ?> flex justify-between items-center text-emerald-700 font-bold">
+              <span>Coupon Discount <span id="cartDiscCode"><?= $cartCoupon ? '(' . htmlspecialchars((string) $cartCoupon['coupon_code'], ENT_QUOTES, 'UTF-8') . ')' : '' ?></span></span>
+              <div class="flex items-center gap-2">
+                <span>-₹<span id="cartDisc"><?= number_format($cartDiscount, 2, '.', '') ?></span></span>
+                <button type="button" onclick="removeCartCoupon()" class="text-[10px] font-extrabold text-red-500 hover:underline">Remove</button>
+              </div>
+            </div>
             <div class="flex justify-between text-base font-black text-[#0F172A] border-t border-[#E2E8F0] pt-3">
               <span>Total Payable</span>
-              <span>₹<?= number_format($subtotal, 0) ?></span>
+              <span>₹<span id="cartFinalTotal"><?= number_format($cartFinal, 2, '.', '') ?></span></span>
             </div>
           </div>
 
-          <div class="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3 text-[11px] text-[#475569]">
-            Have a coupon code (e.g. <strong class="text-[#0F172A]">PYQ20</strong>, <strong class="text-[#0F172A]">UGC50</strong>)? Apply it on the next checkout step.
+          <div class="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3 space-y-2">
+            <label for="cartCouponInput" class="block text-[11px] font-extrabold text-[#0F172A]">Apply Coupon Code</label>
+            <div class="flex gap-1.5">
+              <input id="cartCouponInput" type="text"
+                     value="<?= htmlspecialchars((string) ($cartCoupon['coupon_code'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                     placeholder="e.g. PYQ50"
+                     class="flex-1 bg-white border border-[#CBD5E1] rounded-lg px-2.5 py-1.5 text-xs font-bold uppercase outline-none focus:border-[#0284C7]">
+              <button type="button" onclick="applyCartCoupon()" class="px-3 py-1.5 rounded-lg bg-[#0F172A] hover:bg-[#0284C7] text-white text-xs font-bold transition">
+                Apply
+              </button>
+            </div>
+            <div id="cartCouponOk" class="<?= $cartCoupon ? '' : 'hidden' ?> text-[11px] font-bold text-emerald-700">
+              <?= $cartCoupon ? '✓ ' . htmlspecialchars((string) $cartCoupon['message'], ENT_QUOTES, 'UTF-8') : '' ?>
+            </div>
+            <div id="cartCouponErr" class="hidden text-[11px] font-semibold text-red-600"></div>
           </div>
 
           <a href="checkout.php" class="block w-full py-3.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-center text-sm font-extrabold shadow-sm transition">
@@ -354,5 +394,55 @@ try {
       </div>
     <?php endif; ?>
   </main>
+  <script>
+    const cartCsrf = <?= json_encode($cartCsrf) ?>;
+    const cartSubtotal = <?= json_encode(round($subtotal, 2)) ?>;
+
+    async function applyCartCoupon() {
+      const code = document.getElementById('cartCouponInput').value.trim();
+      const ok = document.getElementById('cartCouponOk');
+      const err = document.getElementById('cartCouponErr');
+      ok.classList.add('hidden'); err.classList.add('hidden');
+      try {
+        const res = await fetch('api/apply-coupon.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': cartCsrf },
+          body: JSON.stringify({ action: 'apply', code, checkout_mode: 'cart', csrf_token: cartCsrf })
+        });
+        const d = await res.json();
+        if (!res.ok || !d.success) throw new Error(d.error || 'Invalid coupon');
+        document.getElementById('cartDisc').textContent = Number(d.discount_amount).toFixed(2);
+        document.getElementById('cartDiscCode').textContent = `(${d.coupon_code})`;
+        document.getElementById('cartDiscRow').classList.remove('hidden');
+        document.getElementById('cartFinalTotal').textContent = Number(d.final_amount).toFixed(2);
+        ok.textContent = `✓ ${d.message}`;
+        ok.classList.remove('hidden');
+      } catch (ex) {
+        document.getElementById('cartDiscRow').classList.add('hidden');
+        document.getElementById('cartFinalTotal').textContent = cartSubtotal.toFixed(2);
+        err.textContent = ex.message;
+        err.classList.remove('hidden');
+      }
+    }
+
+    async function removeCartCoupon() {
+      document.getElementById('cartCouponInput').value = '';
+      document.getElementById('cartCouponOk').classList.add('hidden');
+      document.getElementById('cartCouponErr').classList.add('hidden');
+      try {
+        const res = await fetch('api/apply-coupon.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': cartCsrf },
+          body: JSON.stringify({ action: 'remove', checkout_mode: 'cart', csrf_token: cartCsrf })
+        });
+        const d = await res.json();
+        document.getElementById('cartDiscRow').classList.add('hidden');
+        document.getElementById('cartFinalTotal').textContent = Number(d.final_amount ?? cartSubtotal).toFixed(2);
+      } catch {
+        document.getElementById('cartDiscRow').classList.add('hidden');
+        document.getElementById('cartFinalTotal').textContent = cartSubtotal.toFixed(2);
+      }
+    }
+  </script>
 </body>
 </html>

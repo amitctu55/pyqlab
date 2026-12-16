@@ -13,7 +13,7 @@ require_once __DIR__ . '/includes/admin_header.php';
       <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
         <h1 class="text-2xl font-extrabold text-navy">Super Admin Overview</h1>
         <div class="flex flex-wrap gap-2 text-xs">
-          <a href="pyq-question-bank.php" class="px-3.5 py-2 rounded-lg bg-navy text-white font-bold">+ Add PYQ / Bulk Import</a>
+          <a href="exam-studio.php?tab=questions" class="px-3.5 py-2 rounded-lg bg-navy text-white font-bold">+ Add PYQ / Bulk Import</a>
           <a href="payments-transactions.php" class="px-3.5 py-2 rounded-lg bg-saffron text-white font-bold">Payments Ledger</a>
           <a href="question-disputes.php" class="px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-navy font-bold">Review Disputes (${m.open_disputes})</a>
         </div>

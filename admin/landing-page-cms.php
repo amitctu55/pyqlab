@@ -283,6 +283,7 @@ async function saveCmsSettings() {
   try {
     await adminFetch('cms/save', { method: 'POST', body: JSON.stringify({ settings }) });
     cmsState.settings = { ...cmsState.settings, ...settings };
+    renderVisibilityToggles();
     cmsState.dirty = false;
     document.getElementById('cms-dirty-label').textContent = 'All CMS settings saved.';
     showToast('Landing Page CMS saved!');

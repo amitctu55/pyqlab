@@ -11,13 +11,15 @@ $coursesByExam = [];
 try {
     $cRows = $pdo->query(
         'SELECT se.id AS sub_exam_id, ec.exam_code, ec.exam_name, se.sub_exam_code, se.sub_exam_full_name,
-                se.access_type, se.selling_price, se.mrp_price, se.first_paper_free,
+                se.access_type, se.selling_price, se.mrp_price, se.validity_days, se.first_paper_free,
                 c.id AS course_id,
                 COUNT(DISTINCT ywp.id) AS paper_count,
+                MIN(ywp.paper_year) AS min_year,
+                MAX(ywp.paper_year) AS max_year,
                 (SELECT COUNT(*) FROM pyq_questions pq JOIN year_wise_papers yp ON yp.id = pq.paper_id WHERE pq.sub_exam_id = se.id AND yp.status = "published" AND pq.status = "published") AS question_count
          FROM sub_exams se
          JOIN exam_categories ec ON ec.id = se.exam_category_id
-         JOIN year_wise_papers ywp ON ywp.sub_exam_id = se.id AND ywp.status = "published"
+         LEFT JOIN year_wise_papers ywp ON ywp.sub_exam_id = se.id AND ywp.status = "published"
          LEFT JOIN courses c ON REPLACE(UPPER(c.exam_category), "_", " ") = REPLACE(UPPER(ec.exam_code), "_", " ") AND UPPER(c.sub_course_name) = UPPER(se.sub_exam_code)
          WHERE ec.is_active = 1 AND se.is_active = 1 AND se.is_purchasable = 1
          GROUP BY se.id
@@ -36,8 +38,11 @@ try {
             'full_name' => (string) $r['sub_exam_full_name'],
             'price' => ($r['access_type'] === 'free') ? 0.0 : (float) $r['selling_price'],
             'mrp' => (float) $r['mrp_price'],
+            'validity_days' => (int) ($r['validity_days'] ?? 365),
             'first_test_free' => (int) $r['first_paper_free'],
             'paper_count' => (int) $r['paper_count'],
+            'min_year' => !empty($r['min_year']) ? (int) $r['min_year'] : null,
+            'max_year' => !empty($r['max_year']) ? (int) $r['max_year'] : null,
             'question_count' => (int) $r['question_count'],
         ];
     }
@@ -90,7 +95,7 @@ if (empty($passPlans)) {
       <p class="text-sm text-[#475569] mt-1">Choose a sub-course to try its 1st paper free or unlock the complete 16-year bilingual PYQ bank.</p>
     </div>
 
-    <div class="grid md:grid-cols-2 gap-5" id="coursesGrid">
+    <div class="space-y-8" id="coursesGrid">
       <?php
         $renderedAnyCourse = false;
         foreach ($coursesByExam as $examKey => $subCourses):
@@ -98,55 +103,96 @@ if (empty($passPlans)) {
           if (empty($subCourses)) continue;
           $renderedAnyCourse = true;
           $meta = $examMeta[$examKey] ?? ['eyebrow' => 'EXAM PROGRAM', 'desc' => 'Authentic bilingual PYQ papers with official keys and explanations.'];
-          $first = $subCourses[0];
       ?>
-      <div class="bg-[#F8FAFC] rounded-2xl border border-[#E2E8F0] p-6 flex flex-col justify-between gap-4 accent-border-hover" data-exam-card="<?= htmlspecialchars($examKey, ENT_QUOTES, 'UTF-8') ?>">
-        <div>
-          <div class="text-[11px] font-bold uppercase tracking-[0.06em] accent-text"><?= htmlspecialchars($meta['eyebrow'], ENT_QUOTES, 'UTF-8') ?></div>
-          <h3 class="text-xl font-extrabold text-[#0F172A] mt-1"><?= htmlspecialchars($examCategories[$examKey] ?? ($examKey . ' PYQs'), ENT_QUOTES, 'UTF-8') ?></h3>
-          <p class="text-xs text-[#475569] mt-1 leading-relaxed"><?= htmlspecialchars($meta['desc'], ENT_QUOTES, 'UTF-8') ?></p>
-
-          <label class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mt-4 mb-1.5">Select Sub-Course</label>
-          <select class="course-sub-select w-full px-3 py-2.5 rounded-xl border border-[#CBD5E1] bg-white text-xs font-bold text-[#0F172A] outline-none">
-            <?php foreach ($subCourses as $sc): ?>
-              <option value="<?= (int) $sc['id'] ?>"
-                      data-sub-exam-id="<?= (int) $sc['sub_exam_id'] ?>"
-                      data-sub="<?= htmlspecialchars($sc['sub'], ENT_QUOTES, 'UTF-8') ?>"
-                      data-price="<?= number_format((float) $sc['price'], 0, '.', '') ?>">
-                <?= htmlspecialchars($sc['sub'], ENT_QUOTES, 'UTF-8') ?> (<?= (int) $sc['paper_count'] ?> Papers • <?= (int) $sc['question_count'] ?> Qs) — ₹<?= number_format((float) $sc['price'], 0) ?>
-              </option>
-            <?php endforeach; ?>
-          </select>
+      <div class="rounded-3xl border border-[#E2E8F0] bg-[#F8FAFC] p-5 sm:p-6 space-y-5" data-exam-card="<?= htmlspecialchars($examKey, ENT_QUOTES, 'UTF-8') ?>">
+        <div class="flex flex-wrap items-end justify-between gap-3 border-b border-[#E2E8F0] pb-4">
+          <div>
+            <div class="text-[11px] font-bold uppercase tracking-[0.06em] accent-text"><?= htmlspecialchars($meta['eyebrow'], ENT_QUOTES, 'UTF-8') ?></div>
+            <h3 class="text-xl font-extrabold text-[#0F172A] mt-0.5"><?= htmlspecialchars($examCategories[$examKey] ?? ($examKey . ' PYQs'), ENT_QUOTES, 'UTF-8') ?></h3>
+            <p class="text-xs text-[#475569] mt-1"><?= htmlspecialchars($meta['desc'], ENT_QUOTES, 'UTF-8') ?></p>
+          </div>
+          <span class="px-3 py-1 rounded-full bg-white border border-[#E2E8F0] text-xs font-extrabold text-[#0F172A]">
+            <?= count($subCourses) ?> Sub-Exam<?= count($subCourses) === 1 ? '' : 's' ?>
+          </span>
         </div>
 
-        <div class="pt-3.5 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <span class="course-sub-badge text-xs font-bold text-[#0F172A]"><?= htmlspecialchars($first['sub'], ENT_QUOTES, 'UTF-8') ?></span>
-            <span class="course-price-badge px-2.5 py-1 rounded-lg bg-white border border-[#E2E8F0] text-sm font-extrabold text-[#0F172A]">₹<?= number_format((float) $first['price'], 0) ?></span>
+        <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <?php foreach ($subCourses as $sc):
+            $isFree = ((float) $sc['price']) <= 0.0;
+            $mrp = (float) $sc['mrp'];
+            $price = (float) $sc['price'];
+            $offPct = (!$isFree && $mrp > $price) ? (int) round((($mrp - $price) / $mrp) * 100) : 0;
+            $yrRange = ($sc['min_year'] && $sc['max_year']) ? ($sc['min_year'] . '–' . $sc['max_year']) : '2011–2026';
+            $paperUrl = 'course_papers.php?sub_exam_id=' . (int) $sc['sub_exam_id'] . '&course_id=' . (int) $sc['id'];
+          ?>
+          <div class="bg-white rounded-2xl border border-[#E2E8F0] p-5 flex flex-col justify-between gap-4 accent-border-hover">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <span class="px-2.5 py-0.5 rounded-full accent-soft-bg accent-text text-[10px] font-extrabold uppercase">
+                  <?= htmlspecialchars($sc['exam'] . ' • ' . $sc['sub'], ENT_QUOTES, 'UTF-8') ?>
+                </span>
+                <?php if ($isFree): ?>
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">FREE</span>
+                <?php elseif ($sc['first_test_free']): ?>
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">1st Paper Free</span>
+                <?php endif; ?>
+              </div>
+
+              <a href="<?= htmlspecialchars($paperUrl, ENT_QUOTES, 'UTF-8') ?>" class="block group">
+                <h4 class="text-base font-extrabold text-[#0F172A] group-hover:underline"><?= htmlspecialchars($sc['sub'], ENT_QUOTES, 'UTF-8') ?></h4>
+                <p class="text-xs text-[#475569] mt-0.5 line-clamp-1"><?= htmlspecialchars($sc['full_name'], ENT_QUOTES, 'UTF-8') ?></p>
+              </a>
+
+              <div class="mt-3 flex flex-wrap gap-1.5 text-[11px] font-semibold text-[#64748B]">
+                <span class="px-2 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0]"><?= htmlspecialchars($yrRange, ENT_QUOTES, 'UTF-8') ?></span>
+                <span class="px-2 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0]"><?= (int) $sc['paper_count'] ?> Paper(s)</span>
+                <span class="px-2 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0]"><?= (int) $sc['question_count'] ?> Qs</span>
+              </div>
+
+              <div class="flex items-baseline gap-2 mt-3">
+                <?php if ($isFree): ?>
+                  <span class="text-2xl font-extrabold text-emerald-700">FREE</span>
+                <?php else: ?>
+                  <span class="text-2xl font-extrabold text-[#0F172A]">₹<?= number_format($price, 0) ?></span>
+                  <?php if ($mrp > $price): ?>
+                    <span class="text-xs text-[#94A3B8] line-through">₹<?= number_format($mrp, 0) ?></span>
+                  <?php endif; ?>
+                  <?php if ($offPct > 0): ?>
+                    <span class="text-[10px] font-bold accent-text accent-soft-bg px-2 py-0.5 rounded"><?= $offPct ?>% OFF</span>
+                  <?php endif; ?>
+                <?php endif; ?>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-[#E2E8F0] space-y-2">
+              <a href="<?= htmlspecialchars($paperUrl, ENT_QUOTES, 'UTF-8') ?>"
+                 class="block w-full py-2 rounded-xl bg-[#F8FAFC] hover:bg-slate-100 border border-[#CBD5E1] text-[#0F172A] text-center text-xs font-bold transition">
+                View Year-Wise Papers &rarr;
+              </a>
+              <?php if (!$isFree): ?>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <button type="button" onclick="addToCartAjax('course', <?= (int) $sc['id'] ?>)"
+                  class="py-2 rounded-xl bg-white border border-[#CBD5E1] hover:border-[#94A3B8] text-[#0F172A] font-semibold smooth-200">
+                  Add to Cart
+                </button>
+                <form action="cart_action.php" method="POST">
+                  <input type="hidden" name="item_type" value="course">
+                  <input type="hidden" name="item_id" value="<?= (int) $sc['id'] ?>">
+                  <input type="hidden" name="action_mode" value="buy_now">
+                  <button type="submit" class="w-full py-2 rounded-xl accent-bg text-white font-bold">
+                    Buy Now
+                  </button>
+                </form>
+              </div>
+              <?php endif; ?>
+            </div>
           </div>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <a href="course_papers.php?sub_exam_id=<?= (int) $first['sub_exam_id'] ?>&course_id=<?= (int) $first['id'] ?>&free=1"
-               class="course-free-link px-3 py-1.5 rounded-lg bg-white border border-[#CBD5E1] hover:border-[#94A3B8] text-[#0F172A] text-xs font-semibold smooth-200">
-              View Papers
-            </a>
-            <button type="button" onclick="handleCourseCartClick(this)"
-              class="px-3 py-1.5 rounded-lg bg-white border border-[#CBD5E1] hover:border-[#94A3B8] text-[#0F172A] text-xs font-semibold smooth-200">
-              Add to Cart
-            </button>
-            <form action="cart_action.php" method="POST" class="inline">
-              <input type="hidden" name="item_type" value="course">
-              <input type="hidden" name="item_id" class="course-buy-id" value="<?= (int) $first['id'] ?>">
-              <input type="hidden" name="action_mode" value="buy_now">
-              <button type="submit" class="px-3.5 py-1.5 rounded-lg accent-bg text-white text-xs font-bold">
-                Buy Now
-              </button>
-            </form>
-          </div>
+          <?php endforeach; ?>
         </div>
       </div>
       <?php endforeach; ?>
       <?php if (!$renderedAnyCourse): ?>
-        <div class="col-span-full rounded-2xl bg-[#F8FAFC] border border-dashed border-[#CBD5E1] p-10 text-center text-sm text-[#64748B]">
+        <div class="rounded-2xl bg-[#F8FAFC] border border-dashed border-[#CBD5E1] p-10 text-center text-sm text-[#64748B]">
           No published courses are available for this exam category yet.
         </div>
       <?php endif; ?>

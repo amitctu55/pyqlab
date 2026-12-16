@@ -246,6 +246,51 @@ try {
     </section>
     <?php endif; ?>
 
+    <?php if ($cmsEnabled('show_achievements_section') && !empty($homeAchievements)): ?>
+    <!-- Achievements / Milestones -->
+    <section class="bg-white rounded-3xl border border-[#E2E8F0] p-6 sm:p-8 card-elevation">
+      <div class="flex flex-wrap items-end justify-between gap-3 mb-6">
+        <div>
+          <div class="text-[11px] font-bold uppercase tracking-[0.06em] accent-text">MILESTONES</div>
+          <h2 class="text-2xl font-extrabold text-[#0F172A] mt-1">Achievements &amp; Impact</h2>
+        </div>
+      </div>
+      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <?php foreach ($homeAchievements as $ach): ?>
+        <div class="bg-[#F8FAFC] rounded-2xl border border-[#E2E8F0] p-5 space-y-1.5">
+          <div class="text-2xl font-black accent-text"><?= htmlspecialchars((string) $ach['stat_number'], ENT_QUOTES, 'UTF-8') ?></div>
+          <h3 class="font-extrabold text-[#0F172A] text-sm"><?= htmlspecialchars((string) $ach['title_en'], ENT_QUOTES, 'UTF-8') ?></h3>
+          <p class="text-xs text-[#475569] leading-relaxed"><?= htmlspecialchars((string) ($ach['description'] ?? ''), ENT_QUOTES, 'UTF-8') ?></p>
+        </div>
+        <?php endforeach; ?>
+      </div>
+    </section>
+    <?php endif; ?>
+
+    <?php if ($cmsEnabled('show_achievers_section') && !empty($homeAchievers)): ?>
+    <!-- Our Achievers / Toppers -->
+    <section class="bg-white rounded-3xl border border-[#E2E8F0] p-6 sm:p-8 card-elevation">
+      <div class="flex flex-wrap items-end justify-between gap-3 mb-6">
+        <div>
+          <div class="text-[11px] font-bold uppercase tracking-[0.06em] accent-text">TOPPERS SHOWCASE</div>
+          <h2 class="text-2xl font-extrabold text-[#0F172A] mt-1">Our Top Achievers</h2>
+        </div>
+        <a href="our-stories.php" class="text-xs font-bold accent-text hover:underline">View All Stories &rarr;</a>
+      </div>
+      <div class="grid md:grid-cols-3 gap-5">
+        <?php foreach ($homeAchievers as $top): ?>
+        <div class="bg-[#F8FAFC] rounded-2xl border border-[#E2E8F0] p-5 space-y-2">
+          <div class="text-[11px] font-extrabold uppercase accent-text">
+            <?= htmlspecialchars((string) ($top['rank_badge'] ?? ''), ENT_QUOTES, 'UTF-8') ?> &bull; <?= htmlspecialchars((string) ($top['exam_year'] ?? ''), ENT_QUOTES, 'UTF-8') ?>
+          </div>
+          <h3 class="font-extrabold text-[#0F172A] text-sm"><?= htmlspecialchars((string) $top['full_name'], ENT_QUOTES, 'UTF-8') ?></h3>
+          <p class="text-xs text-[#475569] italic leading-relaxed">&ldquo;<?= htmlspecialchars((string) ($top['quote_en'] ?? ''), ENT_QUOTES, 'UTF-8') ?>&rdquo;</p>
+        </div>
+        <?php endforeach; ?>
+      </div>
+    </section>
+    <?php endif; ?>
+
     <?php if ($cmsEnabled('show_gallery_section') && !empty($homeGallery)): ?>
     <!-- Photo Gallery Preview -->
     <section class="bg-white rounded-3xl border border-[#E2E8F0] p-6 sm:p-8 card-elevation">

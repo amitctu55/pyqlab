@@ -109,7 +109,26 @@ function getStudentActiveSubscriptions(PDO $pdo, int $studentId): array
         }
     } catch (Throwable) {}
 
-    return $rows;
+    $deduped = [];
+    $seenKeys = [];
+    foreach ($rows as $r) {
+        $typeKey = strtolower(trim((string) ($r['item_type'] ?? '')));
+        if (in_array($typeKey, ['pass_plan', 'pass'], true)) {
+            $typeKey = 'pass';
+        } elseif (in_array($typeKey, ['sub_course', 'course', 'sub_exam'], true)) {
+            $typeKey = 'course';
+        }
+        $idKey = strtolower(trim((string) ($r['item_id'] ?? '')));
+        $nameKey = strtolower(trim((string) ($r['item_name'] ?? '')));
+        $dedupKey = $typeKey . '|' . ($idKey !== '' ? $idKey : $nameKey);
+        if (isset($seenKeys[$dedupKey])) {
+            continue;
+        }
+        $seenKeys[$dedupKey] = true;
+        $deduped[] = $r;
+    }
+
+    return $deduped;
 }
 
 function hasStudentTestAccess(PDO $pdo, int $studentId, int $testId = 0, int $ywpId = 0, int $paperId = 0): array
@@ -225,9 +244,9 @@ function hasStudentTestAccess(PDO $pdo, int $studentId, int $testId = 0, int $yw
             return ['allowed' => true, 'reason' => 'pass_plan', 'subscription' => $sub, 'sub_exam' => $subExamRow];
         }
 
-        // Rule B: Specific Sub-Exam / Course Purchase
+        // Rule B: Specific Sub-Exam / Course Purchase (strictly scoped to that Sub-Exam)
         if (in_array($type, ['sub_course', 'course', 'sub_exam'], true)) {
-            if ($subExamId > 0 && $itemId === (string) $subExamId) {
+            if ($type === 'sub_exam' && $subExamId > 0 && $itemId === (string) $subExamId) {
                 return ['allowed' => true, 'reason' => 'sub_exam', 'subscription' => $sub, 'sub_exam' => $subExamRow];
             }
             if ($targetCourseId > 0 && $itemId === (string) $targetCourseId) {
@@ -237,17 +256,23 @@ function hasStudentTestAccess(PDO $pdo, int $studentId, int $testId = 0, int $yw
                 return ['allowed' => true, 'reason' => 'test_purchase', 'subscription' => $sub, 'sub_exam' => $subExamRow];
             }
             if (str_contains($itemId, '::')) {
-                [$subExamPart] = explode('::', $itemId, 2);
-                if (normExamCode($subExamPart) === $normTargetExam) {
+                [$subExamPart, $subCodePart] = array_pad(explode('::', $itemId, 2), 2, '');
+                $targetSubCode = strtoupper(trim((string) ($subExamRow['sub_exam_code'] ?? '')));
+                if (normExamCode($subExamPart) === $normTargetExam && ($subCodePart === '' || strtoupper(trim($subCodePart)) === $targetSubCode || $targetSubCode === '')) {
                     return ['allowed' => true, 'reason' => 'legacy_course', 'subscription' => $sub, 'sub_exam' => $subExamRow];
                 }
             }
             if (ctype_digit($itemId)) {
-                $cStmt = $pdo->prepare('SELECT exam_category FROM courses WHERE id = ? LIMIT 1');
+                $cStmt = $pdo->prepare('SELECT exam_category, sub_course_name FROM courses WHERE id = ? LIMIT 1');
                 $cStmt->execute([(int) $itemId]);
-                $cCat = (string) ($cStmt->fetchColumn() ?: '');
-                if ($cCat !== '' && normExamCode($cCat) === $normTargetExam) {
-                    return ['allowed' => true, 'reason' => 'exam_course', 'subscription' => $sub, 'sub_exam' => $subExamRow];
+                $cRow = $cStmt->fetch();
+                if ($cRow) {
+                    $cCat = (string) ($cRow['exam_category'] ?? '');
+                    $cSub = strtoupper(trim((string) ($cRow['sub_course_name'] ?? '')));
+                    $targetSubCode = strtoupper(trim((string) ($subExamRow['sub_exam_code'] ?? '')));
+                    if ($cCat !== '' && normExamCode($cCat) === $normTargetExam && ($cSub === '' || $cSub === 'FULL' || $cSub === $targetSubCode)) {
+                        return ['allowed' => true, 'reason' => 'exam_course', 'subscription' => $sub, 'sub_exam' => $subExamRow];
+                    }
                 }
             }
         }

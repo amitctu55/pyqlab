@@ -194,18 +194,23 @@ if ($subExamId > 0) {
             <?php elseif ($canOpen): ?>
               <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">✓ Unlocked</span>
             <?php else: ?>
-              <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold">🔒 Locked</span>
+              <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">🔒 Locked — Buy Sub-Exam to Unlock</span>
             <?php endif; ?>
           </div>
           <div class="text-xs font-bold text-slate-700"><?= htmlspecialchars((string) $yp['paper_title'], ENT_QUOTES, 'UTF-8') ?></div>
-          <div class="text-[11px] text-slate-500 mt-1"><?= (int) $yp['question_count'] ?> Qs • <?= (int) $yp['duration_mins'] ?> Mins • Bilingual EN / हिंदी</div>
+          <div class="text-[11px] text-slate-500 mt-1">
+            <?= (int) $yp['question_count'] ?> Qs &bull; <?= (int) $yp['duration_mins'] ?> Mins &bull; Bilingual EN / हिंदी
+            <?php if (!$isFirstFree && !$canOpen && !empty($yp['paper_price']) && (float) $yp['paper_price'] > 0): ?>
+              &bull; <span class="font-bold text-navy">₹<?= number_format((float) $yp['paper_price'], 0) ?> / Paper</span>
+            <?php endif; ?>
+          </div>
         </div>
 
         <div class="mt-4 pt-3 border-t border-slate-100">
           <?php if ($canOpen): ?>
             <a href="<?= $launchUrl ?>"
                class="block w-full py-2 rounded-lg <?= $isFirstFree ? 'bg-[#064E3B] hover:bg-emerald-900' : 'bg-[#F97316] hover:bg-orange-600' ?> text-white text-center text-xs font-extrabold transition">
-              <?= $isFirstFree ? 'Attempt Free Test →' : 'Start Paper →' ?>
+              <?= $isFirstFree ? 'Attempt Free &rarr;' : 'Start Paper &rarr;' ?>
             </a>
           <?php else: ?>
             <form action="cart_action.php" method="POST">

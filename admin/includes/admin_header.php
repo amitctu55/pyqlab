@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+if (!headers_sent()) {
+    header('Content-Type: text/html; charset=utf-8');
+}
+
 require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../includes/auth_guard.php';
 $sessionUser = requireAdminAuth();
@@ -10,14 +14,14 @@ $pageTitle = $pageTitle ?? 'PYQLAB Admin & Staff Panel';
 
 $navItems = [
     ['file' => 'dashboard.php', 'label' => 'Dashboard', 'perm' => 'dashboard.view'],
-    ['file' => 'pyq-question-bank.php', 'label' => 'PYQ Question Bank', 'perm' => 'questions.view'],
-    ['file' => 'test-exam-builder.php', 'label' => 'Test & Exam Builder', 'perm' => 'tests.view'],
-    ['file' => 'academic-taxonomy.php', 'label' => 'Academic Taxonomy', 'perm' => 'taxonomy.view'],
+    ['file' => 'exam-studio.php', 'label' => 'Exam & Content Studio', 'perm' => 'questions.view'],
     ['file' => 'question-disputes.php', 'label' => 'Question Disputes', 'perm' => 'reports.view'],
     ['file' => 'result-analytics.php', 'label' => 'Result Analytics', 'perm' => 'analytics.view'],
     ['file' => 'users-students.php', 'label' => 'Users & Students', 'perm' => 'rbac.view'],
     ['file' => 'rbac-staff.php', 'label' => 'RBAC & Staff', 'perm' => 'rbac.view'],
     ['file' => 'pyqlab-pass-plans.php', 'label' => 'PYQLAB Pass Plans', 'perm' => 'rbac.view'],
+    ['file' => 'coupons.php', 'label' => 'Coupon Manager', 'perm' => 'rbac.view'],
+    ['file' => 'payment-settings.php', 'label' => 'Payment Settings', 'perm' => 'rbac.view'],
     ['file' => 'payments-transactions.php', 'label' => 'Payments & Transactions', 'perm' => 'rbac.view'],
     ['file' => 'gallery-achievers.php', 'label' => 'Gallery & Achievers', 'perm' => 'cms.view'],
     ['file' => 'landing-page-cms.php', 'label' => 'Landing Page CMS', 'perm' => 'cms.view'],
