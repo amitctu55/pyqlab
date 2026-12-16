@@ -59,6 +59,15 @@ jobs:
             file_put_contents("config/env.prod.php", "<?php\nreturn " . var_export($cfg, true) . ";\n");
           '
 
+      - name: Enable maintenance mode (.htaccess) on live server
+        run: |
+          cat << 'EOF' > .htaccess
+          RewriteEngine On
+          RewriteCond %{REQUEST_URI} !^/maintenance\.html$ [NC]
+          RewriteRule ^ /maintenance.html [R=503,L]
+          ErrorDocument 503 /maintenance.html
+          EOF
+
       - name: Normalize FTP target directory
         id: ftp_dir
         run: |
