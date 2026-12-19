@@ -51,7 +51,7 @@ declare(strict_types=1);
     <div class="flex-1 min-w-0 w-full space-y-5">
 
       <!-- Sub-Exam Pricing & Access Matrix -->
-      <section class="tax-card rounded-2xl overflow-hidden">
+      <section class="tax-card rounded-2xl">
         <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 class="text-base font-extrabold text-[#0A3D2E]" id="col2-title">Sub-Exam Pricing &amp; Access Matrix</h2>
@@ -140,17 +140,18 @@ declare(strict_types=1);
   </div>
 </div>
 
-<!-- Modal: Create Sub-Exam & Pricing -->
+<!-- Modal: Add / Edit Sub-Exam & Pricing -->
 <div id="subModal" class="hidden fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-xs flex items-center justify-center p-4">
   <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
     <div class="flex items-center justify-between border-b border-slate-100 pb-3">
       <div class="flex items-center gap-2">
-        <h3 class="text-base font-extrabold text-[#0A3D2E]">Add Sub-Exam &amp; Pricing</h3>
+        <h3 id="subModalTitle" class="text-base font-extrabold text-[#0A3D2E]">Add Sub-Exam &amp; Pricing</h3>
         <span id="form-discount-badge" class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-extrabold">50% OFF</span>
       </div>
       <button type="button" onclick="document.getElementById('subModal').classList.add('hidden')" class="text-lg font-bold text-slate-400">&times;</button>
     </div>
     <form id="subForm" onsubmit="saveSubExam(event)" class="space-y-3 text-xs">
+      <input type="hidden" id="sub-id" value="">
       <div class="grid sm:grid-cols-2 gap-3">
         <div>
           <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Parent Exam *</label>
@@ -161,9 +162,18 @@ declare(strict_types=1);
           <input id="sub-code" required placeholder="e.g. CSE, CSAT, NDA" class="w-full rounded-xl border border-slate-200 px-3 py-2 font-bold uppercase">
         </div>
       </div>
-      <div>
-        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Sub-Exam Full Name *</label>
-        <input id="sub-name" required placeholder="Civil Services Examination" class="w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold">
+      <div class="grid sm:grid-cols-3 gap-3">
+        <div class="sm:col-span-2">
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Sub-Exam Full Name *</label>
+          <input id="sub-name" required placeholder="Civil Services Examination" class="w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold">
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Status</label>
+          <select id="sub-active" class="w-full rounded-xl border border-slate-200 px-2.5 py-2 font-bold bg-white">
+            <option value="1">Active</option>
+            <option value="0">Archived</option>
+          </select>
+        </div>
       </div>
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <div>
@@ -202,7 +212,7 @@ declare(strict_types=1);
       </div>
       <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
         <button type="button" onclick="document.getElementById('subModal').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-600 font-bold">Cancel</button>
-        <button type="submit" class="px-4 py-2 rounded-xl bg-[#F97316] text-white font-extrabold">+ Create Sub-Exam &amp; Pricing</button>
+        <button type="submit" id="subSaveBtn" class="px-4 py-2 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white font-extrabold transition">+ Create Sub-Exam &amp; Pricing</button>
       </div>
     </form>
   </div>
@@ -404,11 +414,15 @@ declare(strict_types=1);
               Save
             </button>
             <div class="relative">
-              <button type="button" onclick="toggleRowMenu(${b.id})" class="px-2 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 font-extrabold">
+              <button type="button" onclick="toggleRowMenu(event, ${b.id})" class="px-2 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 font-extrabold">
                 •••
               </button>
-              <div id="rowMenu_${b.id}" class="hidden absolute right-0 mt-1 w-28 rounded-xl bg-white border border-slate-200 shadow-lg py-1 z-30">
-                <button type="button" onclick="toggleRowMenu(${b.id}); confirmDeleteSubExam(${b.id})"
+              <div id="rowMenu_${b.id}" onclick="event.stopPropagation()" class="hidden absolute right-0 mt-1 w-32 rounded-xl bg-white border border-slate-200 shadow-lg py-1 z-40">
+                <button type="button" onclick="closeAllRowMenus(); openSubModal(${b.id})"
+                        class="w-full text-left px-3 py-1.5 text-[#0A3D2E] hover:bg-slate-50 font-bold">
+                  Edit
+                </button>
+                <button type="button" onclick="closeAllRowMenus(); confirmDeleteSubExam(${b.id})"
                         class="w-full text-left px-3 py-1.5 text-rose-600 hover:bg-rose-50 font-bold">
                   Delete
                 </button>
@@ -432,12 +446,19 @@ declare(strict_types=1);
     }).join('');
   }
 
-  function toggleRowMenu(id) {
+  function closeAllRowMenus() {
+    document.querySelectorAll('[id^="rowMenu_"]').forEach(el => el.classList.add('hidden'));
+  }
+
+  function toggleRowMenu(e, id) {
+    if (e && e.stopPropagation) e.stopPropagation();
     const m = document.getElementById(`rowMenu_${id}`);
     if (!m) return;
     document.querySelectorAll('[id^="rowMenu_"]').forEach(el => { if (el !== m) el.classList.add('hidden'); });
     m.classList.toggle('hidden');
   }
+
+  document.addEventListener('click', closeAllRowMenus);
 
   function onRowPriceInput(id) {
     const isFree = document.getElementById(`scAcc_${id}`).value === 'free';
@@ -635,19 +656,59 @@ declare(strict_types=1);
       warn.classList.remove('hidden');
     } else warn.classList.add('hidden');
     document.getElementById('delModalConfirmBtn').onclick = async () => {
-      await hFetch('categories/delete', { method: 'POST', body: { id } });
-      document.getElementById('deleteConfirmModal').classList.add('hidden');
-      showToast('Exam body deleted.');
-      await loadHierarchy();
+      const btn = document.getElementById('delModalConfirmBtn');
+      btn.disabled = true;
+      btn.textContent = 'Deleting...';
+      try {
+        await hFetch('categories/delete', { method: 'POST', body: { id } });
+        document.getElementById('deleteConfirmModal').classList.add('hidden');
+        showToast('Exam body deleted.');
+        await loadHierarchy();
+      } catch (err) {
+        showToast(err.message || 'Failed to delete exam body.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Delete';
+      }
     };
     document.getElementById('deleteConfirmModal').classList.remove('hidden');
   }
 
-  function openSubModal() {
+  function openSubModal(id = 0) {
+    const b = id ? hState.subExams.find(x => Number(x.id) === Number(id)) : null;
     document.getElementById('subForm').reset();
     document.getElementById('sub-cat-id').innerHTML = hState.categories.map(c => `<option value="${c.id}">${escapeHtml(c.exam_name)}</option>`).join('');
-    if (hState.activeCatId) document.getElementById('sub-cat-id').value = String(hState.activeCatId);
+
+    document.getElementById('sub-id').value = b ? String(b.id) : '';
+    document.getElementById('subModalTitle').textContent = b ? `Edit Sub-Exam: ${b.sub_exam_code}` : 'Add Sub-Exam & Pricing';
+    document.getElementById('subSaveBtn').textContent = b ? 'Save Sub-Exam Changes' : '+ Create Sub-Exam & Pricing';
+
+    if (b) {
+      document.getElementById('sub-cat-id').value = String(b.exam_category_id);
+      document.getElementById('sub-code').value = b.sub_exam_code || '';
+      document.getElementById('sub-name').value = b.sub_exam_full_name || '';
+      document.getElementById('sub-access').value = b.access_type || 'paid';
+      document.getElementById('sub-price').value = String(Number(b.selling_price || 0));
+      document.getElementById('sub-mrp').value = String(Number(b.mrp_price || 0));
+      const valSel = document.getElementById('sub-validity');
+      const valStr = String(b.validity_days || 365);
+      if (!Array.from(valSel.options).some(o => o.value === valStr)) {
+        valSel.insertAdjacentHTML('beforeend', `<option value="${valStr}">${valStr} Days</option>`);
+      }
+      valSel.value = valStr;
+      document.getElementById('sub-purchasable').checked = Number(b.is_purchasable) === 1;
+      document.getElementById('sub-first-free').checked = Number(b.first_paper_free) === 1;
+      document.getElementById('sub-active').value = String(Number(b.is_active ?? 1) === 1 ? 1 : 0);
+    } else {
+      if (hState.activeCatId) document.getElementById('sub-cat-id').value = String(hState.activeCatId);
+      document.getElementById('sub-active').value = '1';
+    }
+
     onSubAccessChange();
+    if (b && b.access_type !== 'free') {
+      document.getElementById('sub-price').value = String(Number(b.selling_price || 0));
+      updateFormDiscountBadge();
+    }
     document.getElementById('subModal').classList.remove('hidden');
   }
 
@@ -671,41 +732,80 @@ declare(strict_types=1);
 
   async function saveSubExam(e) {
     e.preventDefault();
+    const id = Number(document.getElementById('sub-id').value || 0);
     const catId = Number(document.getElementById('sub-cat-id').value);
-    await hFetch('create_sub_exam', {
-      method: 'POST',
-      body: {
-        exam_category_id: catId,
-        sub_exam_code: document.getElementById('sub-code').value.trim(),
-        sub_exam_full_name: document.getElementById('sub-name').value.trim(),
-        access_type: document.getElementById('sub-access').value,
-        selling_price: Number(document.getElementById('sub-price').value || 0),
-        mrp_price: Number(document.getElementById('sub-mrp').value || 0),
-        validity_days: Number(document.getElementById('sub-validity').value || 365),
-        is_purchasable: document.getElementById('sub-purchasable').checked ? 1 : 0,
-        first_paper_free: document.getElementById('sub-first-free').checked ? 1 : 0,
-      }
-    });
-    document.getElementById('subModal').classList.add('hidden');
-    hState.activeCatId = catId;
-    showToast('Sub-Exam & Pricing created!');
-    await loadHierarchy();
+    const accessType = document.getElementById('sub-access').value;
+    const sellingPrice = Number(document.getElementById('sub-price').value || 0);
+    const mrpPrice = Number(document.getElementById('sub-mrp').value || 0);
+
+    if (accessType === 'paid' && mrpPrice > 0 && sellingPrice > mrpPrice) {
+      showToast('Selling Price cannot exceed MRP.', 'error');
+      return;
+    }
+
+    const btn = document.getElementById('subSaveBtn');
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+
+    try {
+      await hFetch('sub_exams/save', {
+        method: 'POST',
+        body: {
+          id,
+          exam_category_id: catId,
+          sub_exam_code: document.getElementById('sub-code').value.trim(),
+          sub_exam_full_name: document.getElementById('sub-name').value.trim(),
+          access_type: accessType,
+          selling_price: sellingPrice,
+          mrp_price: mrpPrice,
+          validity_days: Number(document.getElementById('sub-validity').value || 365),
+          is_purchasable: document.getElementById('sub-purchasable').checked ? 1 : 0,
+          first_paper_free: document.getElementById('sub-first-free').checked ? 1 : 0,
+          is_active: Number(document.getElementById('sub-active').value || 1),
+        }
+      });
+      document.getElementById('subModal').classList.add('hidden');
+      hState.activeCatId = catId;
+      showToast(id ? 'Sub-Exam updated!' : 'Sub-Exam & Pricing created!');
+      await loadHierarchy();
+    } catch (err) {
+      showToast(err.message || 'Failed to save Sub-Exam.', 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
   }
 
   function confirmDeleteSubExam(id) {
     const b = hState.subExams.find(x => Number(x.id) === Number(id));
     if (!b) return;
-    document.getElementById('delModalMsg').textContent = `Delete Sub-Exam "${b.sub_exam_code} — ${b.sub_exam_full_name}"?`;
+    const paperCount = Number(b.paper_count || 0);
+    const questionCount = Number(b.question_count || 0);
+    document.getElementById('delModalMsg').textContent = `Delete "${b.sub_exam_code} — ${b.sub_exam_full_name}" (${paperCount} Papers)? This action cannot be undone.`;
     const warn = document.getElementById('delModalWarn');
-    if (Number(b.question_count) > 0 || Number(b.paper_count) > 0) {
-      warn.textContent = `Warning: ${b.question_count} PYQs and ${b.paper_count} Year Papers are linked to this Sub-Exam and will also be deleted.`;
+    if (questionCount > 0 || paperCount > 0) {
+      warn.textContent = `Blocked: ${paperCount} Paper(s) and ${questionCount} PYQ(s) are linked. Move/delete them first or Archive this Sub-Exam via Edit.`;
       warn.classList.remove('hidden');
-    } else warn.classList.add('hidden');
+    } else {
+      warn.classList.add('hidden');
+    }
+
     document.getElementById('delModalConfirmBtn').onclick = async () => {
-      await hFetch('delete_sub_exam', { method: 'POST', body: { id } });
-      document.getElementById('deleteConfirmModal').classList.add('hidden');
-      showToast('Sub-Exam deleted.');
-      await loadHierarchy();
+      const btn = document.getElementById('delModalConfirmBtn');
+      btn.disabled = true;
+      btn.textContent = 'Deleting...';
+      try {
+        await hFetch('delete_sub_exam', { method: 'POST', body: { id } });
+        document.getElementById('deleteConfirmModal').classList.add('hidden');
+        showToast('Sub-Exam deleted.');
+        await loadHierarchy();
+      } catch (err) {
+        showToast(err.message || 'Failed to delete Sub-Exam.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Delete';
+      }
     };
     document.getElementById('deleteConfirmModal').classList.remove('hidden');
   }

@@ -226,32 +226,40 @@ try {
             $fullName = trim((string) ($body['sub_exam_full_name'] ?? ''));
             $accessType = ($body['access_type'] ?? 'paid') === 'free' ? 'free' : 'paid';
             $sellingPrice = $accessType === 'free' ? 0.00 : max(0.0, (float) ($body['selling_price'] ?? 499.00));
-            $mrpPrice = max($sellingPrice, (float) ($body['mrp_price'] ?? 999.00));
+            $mrpPrice = max(0.0, (float) ($body['mrp_price'] ?? 999.00));
             $validityDays = max(1, (int) ($body['validity_days'] ?? 365));
             $isPurchasable = isset($body['is_purchasable']) ? ((int) $body['is_purchasable'] ? 1 : 0) : 1;
             $firstPaperFree = isset($body['first_paper_free']) ? ((int) $body['first_paper_free'] ? 1 : 0) : 1;
+            $isActive = isset($body['is_active']) ? ((int) $body['is_active'] ? 1 : 0) : 1;
 
             if ($catId <= 0 || $code === '' || $fullName === '') {
                 errorResponse('Exam Category, Sub-Exam Code, and Full Name are required.', 422);
+            }
+            if ($accessType === 'paid' && $mrpPrice > 0 && $sellingPrice > $mrpPrice) {
+                errorResponse('Selling Price cannot exceed MRP.', 422);
+            }
+            if ($mrpPrice < $sellingPrice) {
+                $mrpPrice = $sellingPrice;
             }
             if ($id > 0) {
                 $pdo->prepare(
                     'UPDATE sub_exams
                      SET exam_category_id = ?, sub_exam_code = ?, sub_exam_full_name = ?,
-                         access_type = ?, selling_price = ?, mrp_price = ?, validity_days = ?, is_purchasable = ?, first_paper_free = ?
+                         access_type = ?, selling_price = ?, mrp_price = ?, validity_days = ?,
+                         is_purchasable = ?, first_paper_free = ?, is_active = ?
                      WHERE id = ?'
-                )->execute([$catId, $code, $fullName, $accessType, $sellingPrice, $mrpPrice, $validityDays, $isPurchasable, $firstPaperFree, $id]);
+                )->execute([$catId, $code, $fullName, $accessType, $sellingPrice, $mrpPrice, $validityDays, $isPurchasable, $firstPaperFree, $isActive, $id]);
                 syncSubExamToCourse($pdo, $id);
-                jsonResponse(['success' => true, 'id' => $id]);
+                jsonResponse(['success' => true, 'id' => $id, 'message' => 'Sub-Exam updated successfully!']);
             }
             $pdo->prepare(
                 'INSERT INTO sub_exams
                  (exam_category_id, sub_exam_code, sub_exam_full_name, access_type, selling_price, mrp_price, validity_days, is_purchasable, first_paper_free, is_active)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)'
-            )->execute([$catId, $code, $fullName, $accessType, $sellingPrice, $mrpPrice, $validityDays, $isPurchasable, $firstPaperFree]);
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            )->execute([$catId, $code, $fullName, $accessType, $sellingPrice, $mrpPrice, $validityDays, $isPurchasable, $firstPaperFree, $isActive]);
             $newId = (int) $pdo->lastInsertId();
             syncSubExamToCourse($pdo, $newId);
-            jsonResponse(['success' => true, 'id' => $newId], 201);
+            jsonResponse(['success' => true, 'id' => $newId, 'message' => 'Sub-Exam created successfully!'], 201);
             break;
 
         case 'update_sub_exam_pricing':
@@ -263,7 +271,13 @@ try {
             }
             $accessType = ($body['access_type'] ?? 'paid') === 'free' ? 'free' : 'paid';
             $sellingPrice = $accessType === 'free' ? 0.00 : max(0.0, (float) ($body['selling_price'] ?? 499.00));
-            $mrpPrice = max($sellingPrice, (float) ($body['mrp_price'] ?? 999.00));
+            $mrpPrice = max(0.0, (float) ($body['mrp_price'] ?? 999.00));
+            if ($accessType === 'paid' && $mrpPrice > 0 && $sellingPrice > $mrpPrice) {
+                errorResponse('Selling Price cannot exceed MRP.', 422);
+            }
+            if ($mrpPrice < $sellingPrice) {
+                $mrpPrice = $sellingPrice;
+            }
             $validityDays = max(1, (int) ($body['validity_days'] ?? 365));
             $isPurchasable = isset($body['is_purchasable']) ? ((int) $body['is_purchasable'] ? 1 : 0) : 1;
             $firstPaperFree = isset($body['first_paper_free']) ? ((int) $body['first_paper_free'] ? 1 : 0) : 1;
@@ -274,7 +288,7 @@ try {
                  WHERE id = ?'
             )->execute([$accessType, $sellingPrice, $mrpPrice, $validityDays, $isPurchasable, $firstPaperFree, $id]);
             syncSubExamToCourse($pdo, $id);
-            jsonResponse(['success' => true, 'id' => $id, 'selling_price' => $sellingPrice, 'mrp_price' => $mrpPrice]);
+            jsonResponse(['success' => true, 'id' => $id, 'selling_price' => $sellingPrice, 'mrp_price' => $mrpPrice, 'message' => 'Sub-Exam pricing saved & synced!']);
             break;
 
         case 'toggle_sub_exam_payment':
@@ -292,14 +306,56 @@ try {
 
         case 'sub_exams/delete':
         case 'delete_sub_exam':
-            AuthMiddleware::requirePermission($user, 'taxonomy.create');
+            if (($user['role_slug'] ?? '') !== 'super_admin') {
+                errorResponse('Only Super Admin can delete Sub-Exams.', 403);
+            }
             $body = getJsonBody();
             $id = (int) ($body['id'] ?? $body['sub_exam_id'] ?? 0);
             if ($id <= 0) {
                 errorResponse('Sub-Exam ID is required.', 422);
             }
-            $pdo->prepare('DELETE FROM sub_exams WHERE id = ?')->execute([$id]);
-            jsonResponse(['success' => true]);
+
+            $seStmt = $pdo->prepare(
+                'SELECT se.id, se.sub_exam_code, ec.exam_code
+                 FROM sub_exams se
+                 JOIN exam_categories ec ON ec.id = se.exam_category_id
+                 WHERE se.id = ? LIMIT 1'
+            );
+            $seStmt->execute([$id]);
+            $seRow = $seStmt->fetch();
+            if (!$seRow) {
+                errorResponse('Sub-Exam not found.', 404);
+            }
+
+            $pChk = $pdo->prepare('SELECT COUNT(*) FROM year_wise_papers WHERE sub_exam_id = ?');
+            $pChk->execute([$id]);
+            $paperCount = (int) $pChk->fetchColumn();
+
+            $qChk = $pdo->prepare('SELECT COUNT(*) FROM pyq_questions WHERE sub_exam_id = ?');
+            $qChk->execute([$id]);
+            $questionCount = (int) $qChk->fetchColumn();
+
+            if ($paperCount > 0 || $questionCount > 0) {
+                errorResponse(
+                    "Cannot delete: {$paperCount} paper(s) and {$questionCount} question(s) are linked. Move or delete them first, or Archive this Sub-Exam via Edit.",
+                    409
+                );
+            }
+
+            $pdo->beginTransaction();
+            try {
+                $examCat = str_replace('_', ' ', strtoupper((string) $seRow['exam_code']));
+                $subCode = (string) $seRow['sub_exam_code'];
+                $pdo->prepare('DELETE FROM courses WHERE REPLACE(UPPER(exam_category), "_", " ") = ? AND UPPER(sub_course_name) = UPPER(?)')
+                    ->execute([$examCat, $subCode]);
+                $pdo->prepare('DELETE FROM sub_exams WHERE id = ?')->execute([$id]);
+                $pdo->commit();
+            } catch (Throwable $txErr) {
+                $pdo->rollBack();
+                errorResponse('Could not delete Sub-Exam: ' . $txErr->getMessage(), 409);
+            }
+
+            jsonResponse(['success' => true, 'message' => 'Sub-Exam deleted successfully.']);
             break;
 
         case 'papers/list':
