@@ -228,7 +228,16 @@ class MailerService
 
             $fromEmail = (string) ($config['from_email'] ?? '');
             $fromName = (string) ($config['from_name'] ?? 'System');
+            if (str_contains($fromEmail, '@')) {
+                $fromDomain = strtolower(substr(strrchr($fromEmail, '@') ?: '', 1));
+                if ($fromDomain !== '' && $fromDomain !== 'localhost') {
+                    $mail->Hostname = $fromDomain;
+                    $mail->Helo = $fromDomain;
+                }
+            }
+            $mail->Sender = $fromEmail;
             $mail->setFrom($fromEmail, $fromName);
+            $mail->addReplyTo($fromEmail, $fromName);
             $mail->addAddress($to);
 
             $mail->isHTML(true);
