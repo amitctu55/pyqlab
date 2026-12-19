@@ -55,13 +55,17 @@ function healMissingSubscriptions(PDO $pdo, int $studentId): void
         return;
     }
 
-    // 1. Heal from `orders` (status = paid) + `order_items`
+    // 1. Heal from `orders` (paid / completed / approved / success) + `order_items`
     try {
         $ordStmt = $pdo->prepare(
             'SELECT o.id AS order_id, oi.item_type, oi.item_id, oi.item_title
              FROM orders o
              JOIN order_items oi ON oi.order_id = o.id
-             WHERE o.user_id = ? AND o.status = "paid"'
+             WHERE o.user_id = ?
+               AND (
+                 o.status IN ("paid", "completed", "approved", "success")
+                 OR o.payment_status IN ("paid", "completed", "approved", "success")
+               )'
         );
         $ordStmt->execute([$studentId]);
         $chkSub = $pdo->prepare(
@@ -76,6 +80,34 @@ function healMissingSubscriptions(PDO $pdo, int $studentId): void
             $chkSub->execute([$studentId, (int) $row['order_id'], (string) $row['item_id']]);
             if (!$chkSub->fetchColumn()) {
                 $insSub->execute([$studentId, (int) $row['order_id'], $subType, (string) $row['item_id'], (string) $row['item_title']]);
+            }
+        }
+    } catch (Throwable) {}
+
+    // 1b. Heal from `user_courses` (active course enrollments missing from `user_subscriptions`)
+    try {
+        $ucStmt = $pdo->prepare(
+            'SELECT uc.course_id, COALESCE(uc.order_id, 0) AS order_id, COALESCE(c.title, CONCAT("Course #", uc.course_id)) AS item_title
+             FROM user_courses uc
+             LEFT JOIN courses c ON c.id = uc.course_id
+             WHERE uc.user_id = ? AND uc.status = "active"'
+        );
+        $ucStmt->execute([$studentId]);
+        $chkUc = $pdo->prepare(
+            'SELECT id FROM user_subscriptions WHERE student_id = ? AND item_type = "sub_course" AND item_id = ? AND status = "active" LIMIT 1'
+        );
+        $insUc = $pdo->prepare(
+            'INSERT INTO user_subscriptions (student_id, order_id, item_type, item_id, item_name, valid_until, status)
+             VALUES (?, ?, "sub_course", ?, ?, DATE_ADD(NOW(), INTERVAL 365 DAY), "active")'
+        );
+        foreach ($ucStmt->fetchAll() as $uc) {
+            $cidStr = (string) (int) $uc['course_id'];
+            if ($cidStr === '0') {
+                continue;
+            }
+            $chkUc->execute([$studentId, $cidStr]);
+            if (!$chkUc->fetchColumn()) {
+                $insUc->execute([$studentId, (int) $uc['order_id'], $cidStr, (string) $uc['item_title']]);
             }
         }
     } catch (Throwable) {}

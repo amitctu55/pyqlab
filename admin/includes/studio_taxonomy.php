@@ -6,19 +6,21 @@ declare(strict_types=1);
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-  .tax-scope { font-family: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, sans-serif; }
-  .tax-card { background: #FFFFFF; border: 1px solid #E2E8F0; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04); }
+  .tax-scope { font-family: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, sans-serif; width: 100%; min-width: 0; max-width: 100%; }
+  .tax-scope *, .tax-scope *::before, .tax-scope *::after { box-sizing: border-box; }
+  .tax-card { background: #FFFFFF; border: 1px solid #E2E8F0; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04); min-width: 0; max-width: 100%; }
+  .tax-wrap-title { overflow-wrap: anywhere; word-break: break-word; }
 </style>
 
 <div class="tax-scope space-y-5">
   <!-- Compact Header -->
-  <div class="flex flex-wrap items-center justify-between gap-4">
-    <div>
+  <div class="flex flex-wrap items-center justify-between gap-4 min-w-0 max-w-full">
+    <div class="min-w-0 max-w-full">
       <div class="text-[11px] font-extrabold uppercase tracking-wider text-saffron">Steps 1 &amp; 2 • Master-Detail Taxonomy &amp; Pricing</div>
       <h1 class="text-2xl font-extrabold text-[#0A3D2E] tracking-tight">Academic Taxonomy</h1>
       <p class="mt-0.5 text-xs sm:text-sm text-slate-500">Select an Exam Body on the left to manage its Sub-Exam pricing, validity, and access rules.</p>
     </div>
-    <div class="flex flex-wrap items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
       <button type="button" onclick="openCatModal(0)" class="px-4 py-2.5 rounded-xl bg-[#0A3D2E] hover:bg-emerald-900 text-white text-xs font-extrabold shadow-xs transition">
         + Add Exam Body
       </button>
@@ -29,47 +31,47 @@ declare(strict_types=1);
   </div>
 
   <!-- Master-Detail 2-Column Split Layout -->
-  <div class="flex flex-col lg:flex-row gap-5 items-start">
+  <div class="grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] xl:grid-cols-[280px_minmax(0,1fr)] gap-5 items-start w-full min-w-0 max-w-full">
 
-    <!-- Left Rail: Sticky 280px Exam Bodies -->
-    <aside class="w-full lg:w-[280px] shrink-0 lg:sticky lg:top-20 tax-card rounded-2xl p-4 space-y-3">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <div>
+    <!-- Left Rail: Sticky Exam Bodies -->
+    <aside class="w-full min-w-0 lg:sticky lg:top-20 tax-card rounded-2xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 min-w-0">
+        <div class="min-w-0">
           <h2 class="text-sm font-extrabold text-[#0A3D2E]">Exam Bodies</h2>
           <p class="text-[11px] text-slate-400">Hover row to edit or delete</p>
         </div>
-        <button type="button" onclick="openCatModal(0)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-[#0A3D2E] hover:text-white text-[#0A3D2E] text-[11px] font-extrabold transition">
+        <button type="button" onclick="openCatModal(0)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-[#0A3D2E] hover:text-white text-[#0A3D2E] text-[11px] font-extrabold transition shrink-0">
           + Add
         </button>
       </div>
-      <div id="col1-exams" class="space-y-2 text-xs">
+      <div id="col1-exams" class="space-y-2 text-xs min-w-0">
         <div class="py-6 text-center text-slate-400">Loading...</div>
       </div>
     </aside>
 
     <!-- Right Workspace: Sub-Exam Matrix + Core Subjects Strip -->
-    <div class="flex-1 min-w-0 w-full space-y-5">
+    <div class="min-w-0 w-full max-w-full space-y-5">
 
       <!-- Sub-Exam Pricing & Access Matrix -->
-      <section class="tax-card rounded-2xl">
-        <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 class="text-base font-extrabold text-[#0A3D2E]" id="col2-title">Sub-Exam Pricing &amp; Access Matrix</h2>
+      <section class="tax-card rounded-2xl min-w-0 w-full max-w-full">
+        <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 min-w-0">
+          <div class="min-w-0 max-w-full">
+            <h2 class="text-base font-extrabold text-[#0A3D2E] tax-wrap-title" id="col2-title">Sub-Exam Pricing &amp; Access Matrix</h2>
             <p class="text-[11px] text-slate-500">Edit Price, MRP, Validity, Mode, or Access toggles inline.</p>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
             <button type="button" onclick="copyFirstRowPricingToAll()"
                     title="Copy the first Sub-Exam's Price, MRP, Validity, Mode, and Access toggles to all Sub-Exams in this Exam Body"
-                    class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition">
+                    class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition max-w-full text-left">
               Copy pricing &amp; rules to all sub-exams
             </button>
-            <button type="button" onclick="openSubModal()" class="px-3.5 py-1.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-xs font-extrabold transition">
+            <button type="button" onclick="openSubModal()" class="px-3.5 py-1.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-xs font-extrabold transition shrink-0">
               + Add Sub-Exam
             </button>
           </div>
         </div>
 
-        <div id="col2-subexams" class="divide-y divide-slate-100 text-xs">
+        <div id="col2-subexams" class="divide-y divide-slate-100 text-xs min-w-0 max-w-full">
           <div class="py-8 text-center text-slate-400">Select an Exam Body on the left.</div>
         </div>
       </section>
@@ -350,47 +352,47 @@ declare(strict_types=1);
       const discTxt = calcDiscountLabel(priceVal, mrpVal, isFree);
 
       return `
-        <div id="subCard_${b.id}" class="p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3 hover:bg-slate-50/50 transition">
+        <div id="subCard_${b.id}" class="p-4 flex flex-wrap items-center justify-between gap-3 min-w-0 max-w-full hover:bg-slate-50/50 transition">
           <!-- 1. Sub-Exam Info -->
-          <div class="min-w-0 xl:w-[230px] shrink-0 space-y-1">
+          <div class="min-w-0 flex-1 basis-[200px] max-w-full space-y-1">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="px-2 py-0.5 rounded bg-[#0A3D2E] text-white text-[10px] font-extrabold uppercase">${escapeHtml(b.sub_exam_code)}</span>
               <span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${statusCls}">${statusText}</span>
               <span id="subSavedBadge_${b.id}" class="hidden px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">✓ Saved</span>
             </div>
-            <div class="font-extrabold text-[#0F172A] text-xs truncate" title="${escapeHtml(b.sub_exam_full_name)}">${escapeHtml(b.sub_exam_full_name)}</div>
+            <div class="font-extrabold text-[#0F172A] text-xs tax-wrap-title" title="${escapeHtml(b.sub_exam_full_name)}">${escapeHtml(b.sub_exam_full_name)}</div>
           </div>
 
           <!-- 2. Connected Price & MRP Inputs + Live Discount Pill -->
-          <div class="flex flex-wrap items-center gap-2 shrink-0">
-            <div class="flex items-center rounded-xl border border-slate-200 bg-white overflow-hidden">
+          <div class="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+            <div class="flex flex-wrap sm:flex-nowrap items-center rounded-xl border border-slate-200 bg-white overflow-hidden max-w-full min-w-0">
               <span class="px-2 py-1.5 bg-slate-50 text-slate-500 font-bold border-r border-slate-200">₹</span>
               <input type="number" min="0" id="scPrice_${b.id}" value="${priceVal.toFixed(0)}" ${isFree ? 'disabled' : ''}
                      oninput="onRowPriceInput(${b.id})" title="Selling Price (₹)"
-                     class="w-16 px-2 py-1.5 font-extrabold text-[#0A3D2E] outline-none disabled:bg-slate-50">
+                     class="w-16 min-w-[3.5rem] max-w-full px-2 py-1.5 font-extrabold text-[#0A3D2E] outline-none disabled:bg-slate-50">
               <span class="px-2 py-1.5 bg-slate-50 text-slate-400 font-bold border-x border-slate-200">MRP ₹</span>
               <input type="number" min="0" id="scMrp_${b.id}" value="${mrpVal.toFixed(0)}"
                      oninput="onRowPriceInput(${b.id})" title="MRP (₹)"
-                     class="w-16 px-2 py-1.5 font-bold text-slate-500 outline-none">
+                     class="w-16 min-w-[3.5rem] max-w-full px-2 py-1.5 font-bold text-slate-500 outline-none">
             </div>
             <span id="scDisc_${b.id}" class="px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-extrabold whitespace-nowrap">${discTxt}</span>
           </div>
 
           <!-- 3. Validity & Mode -->
-          <div class="flex items-center gap-2 shrink-0">
-            <select id="scVal_${b.id}" onchange="markSubCardDirty(${b.id})" class="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-[#0A3D2E]">
+          <div class="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+            <select id="scVal_${b.id}" onchange="markSubCardDirty(${b.id})" class="max-w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-[#0A3D2E]">
               <option value="180" ${valDays === 180 ? 'selected' : ''}>180 Days</option>
               <option value="365" ${valDays === 365 ? 'selected' : ''}>365 Days</option>
               <option value="3650" ${valDays >= 3650 ? 'selected' : ''}>Lifetime</option>
             </select>
-            <select id="scAcc_${b.id}" onchange="onCardAccessChange(${b.id})" class="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-[#0A3D2E]">
+            <select id="scAcc_${b.id}" onchange="onCardAccessChange(${b.id})" class="max-w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-[#0A3D2E]">
               <option value="paid" ${!isFree ? 'selected' : ''}>Paid</option>
               <option value="free" ${isFree ? 'selected' : ''}>Free</option>
             </select>
           </div>
 
           <!-- 4. Sleek Pill Toggle Switches (Buyable & 1st Free) -->
-          <div class="flex items-center gap-3 shrink-0">
+          <div class="flex flex-wrap items-center gap-3 min-w-0 max-w-full">
             <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
               <input type="checkbox" id="scBuy_${b.id}" ${isBuyable ? 'checked' : ''} onchange="markSubCardDirty(${b.id})" class="sr-only peer">
               <span class="w-8 h-4.5 rounded-full bg-slate-200 peer-checked:bg-[#0A3D2E] relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3.5 after:h-3.5 after:bg-white after:rounded-full after:transition-all peer-checked:after:translate-x-3.5"></span>
@@ -404,7 +406,7 @@ declare(strict_types=1);
           </div>
 
           <!-- 5. Row Actions: [Papers ->] [Save] [••• Delete] -->
-          <div class="flex items-center gap-1.5 shrink-0 justify-end">
+          <div class="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full sm:ml-auto justify-end">
             <a href="exam-studio.php?tab=tests&exam_category_id=${cat.id}&sub_exam_id=${b.id}"
                class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0A3D2E] font-bold transition whitespace-nowrap">
               Papers &rarr;

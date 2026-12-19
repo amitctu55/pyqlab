@@ -1118,7 +1118,7 @@ class AdminController
         $where = ['ta.status IN ("submitted", "auto_submitted")'];
         $params = [];
         if ($examId > 0) {
-            $where[] = 't.exam_id = ?';
+            $where[] = 'COALESCE(ywp.exam_category_id, t.exam_id) = ?';
             $params[] = $examId;
         }
         if ($testId > 0) {
@@ -1138,12 +1138,16 @@ class AdminController
             "SELECT ta.id, ta.test_id, ta.score, ta.correct_count, ta.incorrect_count, ta.unattempted_count,
                     ta.accuracy_pct, ta.air_rank, ta.submitted_at,
                     u.full_name AS student_name, r.name AS role_name, r.slug AS role_slug,
-                    t.title AS test_title, t.exam_id, e.code AS exam_code
+                    t.title AS test_title,
+                    COALESCE(ywp.exam_category_id, t.exam_id) AS exam_id,
+                    COALESCE(REPLACE(ec.exam_code, '_', ' '), e.code, 'EXAM') AS exam_code
              FROM test_attempts ta
              JOIN users u ON u.id = ta.user_id
              JOIN roles r ON r.id = u.role_id
              JOIN tests t ON t.id = ta.test_id
-             JOIN exams e ON e.id = t.exam_id
+             LEFT JOIN year_wise_papers ywp ON (ta.paper_id = ywp.id OR t.slug = CONCAT('ywp-', ywp.id))
+             LEFT JOIN exam_categories ec ON ec.id = ywp.exam_category_id
+             LEFT JOIN exams e ON e.id = t.exam_id
              WHERE {$whereSql}
              ORDER BY ta.id DESC LIMIT 100"
         );
@@ -1158,13 +1162,23 @@ class AdminController
              JOIN users u ON u.id = ta.user_id
              JOIN roles r ON r.id = u.role_id
              JOIN tests t ON t.id = ta.test_id
+             LEFT JOIN year_wise_papers ywp ON (ta.paper_id = ywp.id OR t.slug = CONCAT('ywp-', ywp.id))
              WHERE {$whereSql}"
         );
         $kpiStmt->execute($params);
         $kpiRow = $kpiStmt->fetch() ?: ['total_attempts' => 0, 'avg_accuracy' => 0, 'active_students' => 0];
 
+        // Dual-axis chart: aggregate submitted attempts per active exam_category
         $eaWhere = ['ta.status IN ("submitted", "auto_submitted")'];
         $eaParams = [];
+        if ($examId > 0) {
+            $eaWhere[] = 'COALESCE(ywp.exam_category_id, t.exam_id) = ?';
+            $eaParams[] = $examId;
+        }
+        if ($testId > 0) {
+            $eaWhere[] = 'ta.test_id = ?';
+            $eaParams[] = $testId;
+        }
         if ($hideAdmin) {
             $eaWhere[] = 'r.slug = "student"';
         }
@@ -1175,22 +1189,30 @@ class AdminController
         $eaWhereSql = implode(' AND ', $eaWhere);
 
         $eaStmt = $pdo->prepare(
-            "SELECT e.id, e.code AS exam_code, COUNT(ta.id) AS attempt_count,
-                    COALESCE(ROUND(AVG(ta.accuracy_pct), 1), 0) AS avg_accuracy
-             FROM exams e
-             LEFT JOIN tests t ON t.exam_id = e.id
-             LEFT JOIN test_attempts ta ON ta.test_id = t.id
-             LEFT JOIN users u ON u.id = ta.user_id
-             LEFT JOIN roles r ON r.id = u.role_id AND {$eaWhereSql}
-             WHERE (ta.id IS NULL OR ({$eaWhereSql}))
-             GROUP BY e.id
-             ORDER BY e.sort_order, e.id"
+            "SELECT ec.id, REPLACE(ec.exam_code, '_', ' ') AS exam_code, ec.exam_name,
+                    COALESCE(agg.attempt_count, 0) AS attempt_count,
+                    COALESCE(agg.avg_accuracy, 0) AS avg_accuracy
+             FROM exam_categories ec
+             LEFT JOIN (
+                 SELECT COALESCE(ywp.exam_category_id, t.exam_id) AS cat_id,
+                        COUNT(ta.id) AS attempt_count,
+                        ROUND(AVG(ta.accuracy_pct), 1) AS avg_accuracy
+                 FROM test_attempts ta
+                 JOIN users u ON u.id = ta.user_id
+                 JOIN roles r ON r.id = u.role_id
+                 JOIN tests t ON t.id = ta.test_id
+                 LEFT JOIN year_wise_papers ywp ON (ta.paper_id = ywp.id OR t.slug = CONCAT('ywp-', ywp.id))
+                 WHERE {$eaWhereSql}
+                 GROUP BY cat_id
+             ) agg ON agg.cat_id = ec.id
+             WHERE ec.is_active = 1
+             ORDER BY ec.id ASC"
         );
-        $eaStmt->execute(array_merge($eaParams, $eaParams));
+        $eaStmt->execute($eaParams);
         $examAccuracy = $eaStmt->fetchAll();
 
         $topExam = '—';
-        $bestAcc = -1;
+        $bestAcc = -1.0;
         foreach ($examAccuracy as $ea) {
             if ((int) $ea['attempt_count'] > 0 && (float) $ea['avg_accuracy'] > $bestAcc) {
                 $bestAcc = (float) $ea['avg_accuracy'];
@@ -1198,11 +1220,11 @@ class AdminController
             }
         }
 
-        // Most-missed PYQs: only genuinely low-accuracy questions (< 50% accuracy), never 100% correct
+        // Most-missed PYQs (< 50% accuracy) from pyq_questions + student_answers
         $hqWhere = ['sa.selected_option IS NOT NULL', 'ta.status IN ("submitted", "auto_submitted")'];
         $hqParams = [];
         if ($examId > 0) {
-            $hqWhere[] = 'q.exam_id = ?';
+            $hqWhere[] = 'pq.exam_category_id = ?';
             $hqParams[] = $examId;
         }
         if ($testId > 0) {
@@ -1212,22 +1234,28 @@ class AdminController
         if ($hideAdmin) {
             $hqWhere[] = 'r.slug = "student"';
         }
+        if (in_array($dateRange, ['7d', '30d', '90d'], true)) {
+            $days = (int) rtrim($dateRange, 'd');
+            $hqWhere[] = "ta.submitted_at >= DATE_SUB(NOW(), INTERVAL {$days} DAY)";
+        }
         $hqWhereSql = implode(' AND ', $hqWhere);
 
-        $hqSql = "SELECT q.id, LEFT(q.question_en, 130) AS snippet, e.code AS exam_code, q.exam_year,
-                         s.name AS subject_name,
+        $hqSql = "SELECT pq.id, LEFT(pq.question_en, 130) AS snippet,
+                         REPLACE(ec.exam_code, '_', ' ') AS exam_code,
+                         COALESCE(ywp.paper_year, 0) AS exam_year,
+                         pq.subject_name,
                          COUNT(sa.id) AS total_responses,
                          SUM(CASE WHEN sa.is_correct = 1 THEN 1 ELSE 0 END) AS correct_responses,
                          ROUND((SUM(CASE WHEN sa.is_correct = 1 THEN 1 ELSE 0 END) / COUNT(sa.id)) * 100, 1) AS accuracy_pct
-                  FROM questions q
-                  JOIN exams e ON e.id = q.exam_id
-                  LEFT JOIN subjects s ON s.id = q.subject_id
-                  JOIN student_answers sa ON sa.question_id = q.id
+                  FROM pyq_questions pq
+                  JOIN exam_categories ec ON ec.id = pq.exam_category_id
+                  LEFT JOIN year_wise_papers ywp ON ywp.id = pq.paper_id
+                  JOIN student_answers sa ON sa.question_id = pq.id
                   JOIN test_attempts ta ON ta.id = sa.attempt_id
                   JOIN users u ON u.id = ta.user_id
                   JOIN roles r ON r.id = u.role_id
                   WHERE {$hqWhereSql}
-                  GROUP BY q.id
+                  GROUP BY pq.id
                   HAVING COUNT(sa.id) >= 2 AND (SUM(CASE WHEN sa.is_correct = 1 THEN 1 ELSE 0 END) / COUNT(sa.id)) < 0.50
                   ORDER BY accuracy_pct ASC, total_responses DESC
                   LIMIT 10";
@@ -1242,8 +1270,20 @@ class AdminController
             $hardQuestions = $hqFbStmt->fetchAll();
         }
 
-        $exams = $pdo->query('SELECT id, code, name FROM exams ORDER BY sort_order, id')->fetchAll();
-        $tests = $pdo->query('SELECT id, title, exam_id FROM tests ORDER BY id DESC LIMIT 100')->fetchAll();
+        $exams = $pdo->query(
+            'SELECT id, REPLACE(exam_code, "_", " ") AS code, exam_name AS name
+             FROM exam_categories
+             WHERE is_active = 1
+             ORDER BY id ASC'
+        )->fetchAll();
+
+        $tests = $pdo->query(
+            'SELECT t.id, t.title, COALESCE(ywp.exam_category_id, t.exam_id) AS exam_id
+             FROM tests t
+             LEFT JOIN year_wise_papers ywp ON t.slug = CONCAT("ywp-", ywp.id)
+             WHERE t.status = "published"
+             ORDER BY t.id DESC LIMIT 200'
+        )->fetchAll();
 
         jsonResponse([
             'success' => true,

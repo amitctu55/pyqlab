@@ -9,7 +9,7 @@ if ($subExamId <= 0) {
 
 $pageTitle = 'Year-Wise Papers — PYQLAB';
 $pageBreadcrumb = 'My Subscribed Papers / Year-Wise Papers';
-$pageHeading = 'Year-Wise Papers (2011–2026)';
+$pageHeading = 'Year-Wise Papers';
 $showTopSearch = false;
 $showTargetSwitcher = false;
 
@@ -22,8 +22,8 @@ $seStmt = $pdo->prepare(
             ec.exam_code, ec.exam_name,
             (SELECT c.id FROM courses c
              WHERE c.is_active = 1
-               AND REPLACE(UPPER(c.exam_category), "_", " ") = REPLACE(UPPER(ec.exam_code), "_", " ")
-               AND (REPLACE(UPPER(c.sub_course_name), "_", " ") = REPLACE(UPPER(se.sub_exam_code), "_", " ")
+               AND REPLACE(REPLACE(UPPER(c.exam_category), "_", " "), "/", " ") = REPLACE(REPLACE(UPPER(ec.exam_code), "_", " "), "/", " ")
+               AND (REPLACE(REPLACE(UPPER(c.sub_course_name), "_", " "), "/", " ") = REPLACE(REPLACE(UPPER(se.sub_exam_code), "_", " "), "/", " ")
                     OR UPPER(c.title) LIKE CONCAT("%", UPPER(se.sub_exam_code), "%"))
              ORDER BY c.id ASC LIMIT 1) AS course_id
      FROM sub_exams se
@@ -36,7 +36,7 @@ $subExam = $seStmt->fetch();
 
 if (!$subExam) {
     $_SESSION['portal_error'] = 'Selected Sub-Exam was not found.';
-    header('Location: student.php');
+    header('Location: subscribed-papers.php');
     exit;
 }
 
@@ -49,33 +49,41 @@ $accessProfile = getUserAccessProfile($pdo, $userId);
 $activeSubs = getStudentActiveSubscriptions($pdo, $userId);
 $validUntil = null;
 $isAuthorized = false;
+$hasPaidSub = false;
 
 if ($accessProfile['has_all_pass']) {
     $isAuthorized = true;
+    $hasPaidSub = true;
     $validUntil = $accessProfile['active_pass']['valid_until'] ?? null;
 } elseif (($subExam['access_type'] ?? 'paid') === 'free') {
     $isAuthorized = true;
 } elseif ($courseId > 0 && !empty($accessProfile['unlocked_course_ids'][$courseId])) {
     $isAuthorized = true;
+    $hasPaidSub = true;
 } elseif (!empty($accessProfile['unlocked_exams'][$examCodeClean])) {
     $isAuthorized = true;
+    $hasPaidSub = true;
 }
 
-// Resolve validity date from activeSubs if matched
+// Resolve exact validity date from activeSubs if matched
 foreach ($activeSubs as $sub) {
+    $subType = strtolower((string) ($sub['item_type'] ?? ''));
     $rawId = trim((string) ($sub['item_id'] ?? ''));
-    $nameUpper = strtoupper((string) ($sub['item_name'] ?? ''));
-    if (($courseId > 0 && ctype_digit($rawId) && (int) $rawId === $courseId)
-        || (str_contains($nameUpper, $examCodeClean) && str_contains($nameUpper, strtoupper($subCode)))) {
+    $nameUpper = str_replace(['_', '/'], ' ', strtoupper((string) ($sub['item_name'] ?? '')));
+    $subCodeNorm = str_replace(['_', '/'], ' ', strtoupper($subCode));
+    if (($subType === 'sub_exam' && ctype_digit($rawId) && (int) $rawId === $subExamId)
+        || ($courseId > 0 && ctype_digit($rawId) && (int) $rawId === $courseId)
+        || (str_contains($nameUpper, $examCodeClean) && str_contains($nameUpper, $subCodeNorm))) {
         $isAuthorized = true;
+        $hasPaidSub = true;
         $validUntil = $sub['valid_until'] ?? $validUntil;
         break;
     }
 }
 
 if (!$isAuthorized) {
-    $_SESSION['portal_error'] = "You do not have an active subscription for {$examCodeClean} {$subCode}. Please unlock it to access all 2011–2026 papers.";
-    header('Location: student.php');
+    $_SESSION['portal_error'] = "You do not have an active subscription for {$examCodeClean} {$subCode}. Please unlock it to access all papers.";
+    header('Location: subscribed-papers.php');
     exit;
 }
 
@@ -83,7 +91,7 @@ if (!$isAuthorized) {
 $ywpAttemptMap = [];
 try {
     $attStmt = $pdo->prepare(
-        'SELECT ta.id, ta.status, ta.score, t.slug, t.total_marks
+        'SELECT ta.id, ta.status, ta.score, t.slug, t.total_marks, ta.paper_id
          FROM test_attempts ta
          JOIN tests t ON t.id = ta.test_id
          WHERE ta.user_id = ?
@@ -91,8 +99,13 @@ try {
     );
     $attStmt->execute([$userId]);
     foreach ($attStmt->fetchAll() as $ar) {
+        $yId = 0;
         if (preg_match('/^ywp-(\d+)$/', (string) ($ar['slug'] ?? ''), $m)) {
             $yId = (int) $m[1];
+        } elseif (!empty($ar['paper_id'])) {
+            $yId = (int) $ar['paper_id'];
+        }
+        if ($yId > 0) {
             $st = (string) $ar['status'];
             if (!isset($ywpAttemptMap[$yId]) || $st === 'in_progress') {
                 $ywpAttemptMap[$yId] = [
@@ -106,58 +119,61 @@ try {
     }
 } catch (Throwable) {}
 
-// 4. Fetch published year_wise_papers for this sub_exam_id (2026 down to 2011)
-$papersByYear = [];
+// 4. Fetch ONLY actual DB year_wise_papers for this sub_exam_id
+$paperCards = [];
 $liveCount = 0;
+$minYear = null;
+$maxYear = null;
+$hasHindiAny = false;
+
 $pStmt = $pdo->prepare(
-    'SELECT ywp.id, ywp.paper_title, ywp.paper_year, ywp.duration_mins, ywp.total_marks, ywp.negative_marks,
-            (SELECT COUNT(*) FROM pyq_questions pq WHERE pq.paper_id = ywp.id AND pq.status = "published") AS q_count
+    'SELECT ywp.id, ywp.paper_title, ywp.paper_year, ywp.duration_mins, ywp.total_marks, ywp.negative_marks, ywp.is_live,
+            (SELECT COUNT(*) FROM pyq_questions pq WHERE pq.paper_id = ywp.id AND pq.status = "published") AS q_count,
+            (SELECT SUM(CASE WHEN COALESCE(NULLIF(TRIM(pq.question_hi), ""), "") != "" THEN 1 ELSE 0 END)
+             FROM pyq_questions pq WHERE pq.paper_id = ywp.id AND pq.status = "published") AS hi_count
      FROM year_wise_papers ywp
-     WHERE ywp.sub_exam_id = ? AND ywp.status = "published"
+     WHERE ywp.sub_exam_id = ? AND ywp.status = "published" AND ywp.is_live = 1
      ORDER BY ywp.paper_year DESC, ywp.id DESC'
 );
 $pStmt->execute([$subExamId]);
 foreach ($pStmt->fetchAll() as $row) {
     $yr = (int) $row['paper_year'];
     $qCount = (int) $row['q_count'];
-    if ($qCount > 0) {
+    $hiCount = (int) ($row['hi_count'] ?? 0);
+    $isLivePaper = ($qCount > 0 && (int) $row['is_live'] === 1);
+    if ($isLivePaper) {
         $liveCount++;
     }
-    $papersByYear[$yr] = [
-        'id'       => (int) $row['id'],
-        'year'     => $yr,
-        'title'    => (string) $row['paper_title'],
-        'q_count'  => $qCount,
-        'duration' => (int) $row['duration_mins'],
-        'marks'    => (float) $row['total_marks'],
-        'neg'      => (float) $row['negative_marks'],
-        'attempt'  => $ywpAttemptMap[(int) $row['id']] ?? null,
+    if ($hiCount > 0) {
+        $hasHindiAny = true;
+    }
+    if ($yr > 0) {
+        $minYear = ($minYear === null) ? $yr : min($minYear, $yr);
+        $maxYear = ($maxYear === null) ? $yr : max($maxYear, $yr);
+    }
+    $paperCards[] = [
+        'id'        => (int) $row['id'],
+        'year'      => $yr,
+        'title'     => (string) $row['paper_title'],
+        'q_count'   => $qCount,
+        'has_hindi' => ($hiCount > 0),
+        'duration'  => (int) $row['duration_mins'],
+        'marks'     => (float) $row['total_marks'],
+        'neg'       => (float) $row['negative_marks'],
+        'is_ready'  => $isLivePaper,
+        'attempt'   => $ywpAttemptMap[(int) $row['id']] ?? null,
     ];
 }
 
-// Build complete 2026 -> 2011 roadmap list
-$yearCards = [];
-for ($yr = 2026; $yr >= 2011; $yr--) {
-    if (isset($papersByYear[$yr])) {
-        $yearCards[] = $papersByYear[$yr];
-    } else {
-        $yearCards[] = [
-            'id'       => 0,
-            'year'     => $yr,
-            'title'    => "{$examCodeClean} {$subCode} {$yr} Paper",
-            'q_count'  => 0,
-            'duration' => 120,
-            'marks'    => 200,
-            'neg'      => 0.66,
-            'attempt'  => null,
-        ];
-    }
+$yearRangeLabel = '';
+if ($minYear !== null && $maxYear !== null) {
+    $yearRangeLabel = ($minYear === $maxYear) ? (string) $minYear : "{$minYear}–{$maxYear}";
 }
 ?>
 
 <!-- Breadcrumb & Back Navigation -->
 <div class="flex flex-wrap items-center justify-between gap-3">
-  <a href="student.php"
+  <a href="subscribed-papers.php"
      class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200 hover:border-[#2563EB] text-xs font-extrabold text-[#0F172A] hover:text-[#2563EB] shadow-xs transition">
     &larr; Back to My Subscribed Papers
   </a>
@@ -175,16 +191,21 @@ for ($yr = 2026; $yr >= 2011; $yr--) {
           <?= htmlspecialchars($examCodeClean . ' • ' . $subCode, ENT_QUOTES, 'UTF-8') ?>
         </span>
         <span class="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[#10B981] text-[10px] font-extrabold uppercase">
-          ✓ Subscribed &amp; Active
+          <?= $hasPaidSub ? '✓ Subscribed &amp; Active' : '✓ Free Access' ?>
         </span>
-        <span class="px-2 py-0.5 rounded-md bg-blue-50 text-[#2563EB] text-[10px] font-bold">EN / हिंदी</span>
+        <?php if ($hasHindiAny): ?>
+          <span class="px-2 py-0.5 rounded-md bg-blue-50 text-[#2563EB] text-[10px] font-bold">EN / हिंदी</span>
+        <?php elseif ($liveCount > 0): ?>
+          <span class="px-2 py-0.5 rounded-md bg-blue-50 text-[#2563EB] text-[10px] font-bold">EN</span>
+        <?php endif; ?>
       </div>
       <h2 class="text-xl sm:text-2xl font-extrabold text-[#0F172A]">
-        <?= htmlspecialchars($examCodeClean . ' • ' . $subCode . ' — ' . $subExam['sub_exam_full_name'] . ' (2011–2026)', ENT_QUOTES, 'UTF-8') ?>
+        <?= htmlspecialchars($examCodeClean . ' • ' . $subCode . ' — ' . $subExam['sub_exam_full_name'] . ($yearRangeLabel !== '' ? " ({$yearRangeLabel})" : ''), ENT_QUOTES, 'UTF-8') ?>
       </h2>
       <p class="text-xs text-slate-500 font-medium">
         <?= $liveCount ?> Live Paper<?= $liveCount === 1 ? '' : 's' ?> Ready &bull;
-        <?= !empty($validUntil) ? 'Valid till ' . date('d M Y', strtotime((string) $validUntil)) : 'Lifetime Access' ?>
+        <?= count($paperCards) ?> Total Paper<?= count($paperCards) === 1 ? '' : 's' ?> &bull;
+        <?= !empty($validUntil) ? 'Valid till ' . date('d M Y', strtotime((string) $validUntil)) : ($hasPaidSub ? 'Lifetime Access' : 'Open Access') ?>
       </p>
     </div>
 
@@ -192,91 +213,100 @@ for ($yr = 2026; $yr >= 2011; $yr--) {
     <div class="flex flex-wrap items-center gap-2.5 text-xs">
       <select id="yearStatusFilter" onchange="filterYearCards()"
               class="rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 font-bold text-slate-700 outline-none focus:border-[#2563EB]">
-        <option value="all">All Years (2011–2026)</option>
+        <option value="all">
+          <?= $yearRangeLabel !== '' ? "All Years ({$yearRangeLabel})" : 'All Papers' ?> (<?= count($paperCards) ?>)
+        </option>
         <option value="live">Live Papers Only (<?= $liveCount ?>)</option>
       </select>
-      <input id="yearSearchInput" type="text" oninput="filterYearCards()" placeholder="Search year (e.g. 2024)..."
+      <input id="yearSearchInput" type="text" oninput="filterYearCards()" placeholder="Search year or title..."
              class="rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2 font-semibold text-slate-800 outline-none focus:border-[#2563EB] w-48">
     </div>
   </div>
 
-  <!-- 2026 -> 2011 Year-Wise Papers Grid -->
-  <div id="yearPapersGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-    <?php foreach ($yearCards as $pc):
-      $isReady = ($pc['id'] > 0 && $pc['q_count'] > 0);
-      $att = $pc['attempt'];
-      $attStatus = $att['status'] ?? 'not_started';
-      $launchUrl = 'exam-simulator.php?ywp_id=' . $pc['id'];
-    ?>
-      <div class="year-paper-card rounded-2xl border p-4 flex flex-col justify-between space-y-4 transition <?= $isReady ? 'border-slate-200 bg-white hover:border-[#2563EB] hover:shadow-md' : 'border-slate-200/80 bg-[#F8FAFC]' ?>"
-           data-live="<?= $isReady ? '1' : '0' ?>"
-           data-year="<?= $pc['year'] ?>"
-           data-search="<?= htmlspecialchars(strtolower($pc['year'] . ' ' . $pc['title']), ENT_QUOTES, 'UTF-8') ?>">
-        <div class="space-y-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="px-2.5 py-1 rounded-lg <?= $isReady ? 'bg-[#0F172A] text-white' : 'bg-slate-200 text-slate-600' ?> text-xs font-extrabold">
-              <?= $pc['year'] ?>
-            </span>
+  <?php if (empty($paperCards)): ?>
+    <div class="rounded-2xl bg-slate-50 border border-dashed border-slate-200 p-10 text-center space-y-2">
+      <div class="text-sm font-extrabold text-[#0F172A]">No papers added for this Sub-Exam yet</div>
+      <p class="text-xs text-slate-500">Published year-wise papers will appear here automatically once added in Exam Studio.</p>
+    </div>
+  <?php else: ?>
+    <!-- Dynamic DB Year-Wise Papers Grid -->
+    <div id="yearPapersGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+      <?php foreach ($paperCards as $pc):
+        $isReady = $pc['is_ready'];
+        $att = $pc['attempt'];
+        $attStatus = $att['status'] ?? 'not_started';
+        $launchUrl = 'exam-simulator.php?ywp_id=' . $pc['id'];
+      ?>
+        <div class="year-paper-card rounded-2xl border p-4 flex flex-col justify-between space-y-4 transition <?= $isReady ? 'border-slate-200 bg-white hover:border-[#2563EB] hover:shadow-md' : 'border-slate-200/80 bg-[#F8FAFC]' ?>"
+             data-live="<?= $isReady ? '1' : '0' ?>"
+             data-year="<?= $pc['year'] ?>"
+             data-search="<?= htmlspecialchars(strtolower($pc['year'] . ' ' . $pc['title']), ENT_QUOTES, 'UTF-8') ?>">
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2.5 py-1 rounded-lg <?= $isReady ? 'bg-[#0F172A] text-white' : 'bg-slate-200 text-slate-600' ?> text-xs font-extrabold">
+                <?= $pc['year'] ?>
+              </span>
+              <?php if ($isReady): ?>
+                <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[#10B981] text-[10px] font-extrabold uppercase">
+                  ✓ Live Paper
+                </span>
+              <?php else: ?>
+                <span class="px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[10px] font-extrabold uppercase">
+                  Coming Soon
+                </span>
+              <?php endif; ?>
+            </div>
+
+            <h3 class="font-extrabold text-sm text-[#0F172A] leading-snug">
+              <?= htmlspecialchars($pc['title'], ENT_QUOTES, 'UTF-8') ?>
+            </h3>
+
             <?php if ($isReady): ?>
-              <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[#10B981] text-[10px] font-extrabold uppercase">
-                ✓ Live Paper
-              </span>
+              <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 font-semibold">
+                <span><?= $pc['q_count'] ?> Qs</span>
+                <span>&bull;</span>
+                <span><?= $pc['duration'] ?> Mins</span>
+                <span>&bull;</span>
+                <span>-<?= rtrim(rtrim(number_format($pc['neg'], 2, '.', ''), '0'), '.') ?: '0' ?> Neg</span>
+                <span class="px-1.5 py-0.5 rounded bg-blue-50 text-[#2563EB] text-[10px] font-bold"><?= $pc['has_hindi'] ? 'EN / हिंदी' : 'EN' ?></span>
+              </div>
+
+              <div class="pt-1 flex items-center justify-between text-[11px]">
+                <?php if ($attStatus === 'in_progress'): ?>
+                  <span class="px-2 py-0.5 rounded-full bg-blue-100 text-[#2563EB] font-bold">In Progress</span>
+                <?php elseif ($attStatus === 'submitted' || $attStatus === 'auto_submitted'): ?>
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
+                    Completed &bull; <?= number_format((float) $att['score'], 1) ?>/<?= number_format((float) $att['total_marks'], 0) ?>
+                  </span>
+                  <a href="results.php?attempt_id=<?= (int) $att['attempt_id'] ?>" class="text-[#2563EB] font-bold hover:underline">Result &rarr;</a>
+                <?php else: ?>
+                  <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-semibold">Not Started</span>
+                <?php endif; ?>
+              </div>
             <?php else: ?>
-              <span class="px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[10px] font-extrabold uppercase">
-                Coming Soon
-              </span>
+              <p class="text-[11px] text-slate-500">0 published questions uploaded yet for <?= $pc['year'] ?>.</p>
             <?php endif; ?>
           </div>
 
-          <h3 class="font-extrabold text-sm text-[#0F172A] leading-snug">
-            <?= htmlspecialchars($pc['title'], ENT_QUOTES, 'UTF-8') ?>
-          </h3>
-
           <?php if ($isReady): ?>
-            <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 font-semibold">
-              <span><?= $pc['q_count'] ?> Qs</span>
-              <span>&bull;</span>
-              <span><?= $pc['duration'] ?> Mins</span>
-              <span>&bull;</span>
-              <span>-<?= $pc['neg'] ?> Neg</span>
-              <span class="px-1.5 py-0.5 rounded bg-blue-50 text-[#2563EB] text-[10px] font-bold">EN / हिंदी</span>
-            </div>
-
-            <div class="pt-1 flex items-center justify-between text-[11px]">
-              <?php if ($attStatus === 'in_progress'): ?>
-                <span class="px-2 py-0.5 rounded-full bg-blue-100 text-[#2563EB] font-bold">In Progress</span>
-              <?php elseif ($attStatus === 'submitted' || $attStatus === 'auto_submitted'): ?>
-                <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
-                  Completed &bull; <?= number_format((float) $att['score'], 1) ?>/<?= number_format((float) $att['total_marks'], 0) ?>
-                </span>
-                <a href="results.php?attempt_id=<?= (int) $att['attempt_id'] ?>" class="text-[#2563EB] font-bold hover:underline">Result &rarr;</a>
-              <?php else: ?>
-                <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-semibold">Not Started</span>
-              <?php endif; ?>
-            </div>
+            <a href="<?= htmlspecialchars($launchUrl, ENT_QUOTES, 'UTF-8') ?>"
+               class="block text-center py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-extrabold transition">
+              <?= $attStatus === 'in_progress' ? 'Resume Test &rarr;' : 'Start Test &rarr;' ?>
+            </a>
           <?php else: ?>
-            <p class="text-[11px] text-slate-500">Questions for <?= $pc['year'] ?> are being digitized &amp; verified.</p>
+            <button type="button" disabled
+                    class="w-full py-2.5 rounded-xl bg-slate-200 text-slate-500 text-xs font-extrabold cursor-not-allowed">
+              Coming Soon
+            </button>
           <?php endif; ?>
         </div>
+      <?php endforeach; ?>
+    </div>
 
-        <?php if ($isReady): ?>
-          <a href="<?= htmlspecialchars($launchUrl, ENT_QUOTES, 'UTF-8') ?>"
-             class="block text-center py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-extrabold transition">
-            <?= $attStatus === 'in_progress' ? 'Resume Test &rarr;' : 'Start Test &rarr;' ?>
-          </a>
-        <?php else: ?>
-          <button type="button" disabled
-                  class="w-full py-2.5 rounded-xl bg-slate-200 text-slate-500 text-xs font-extrabold cursor-not-allowed">
-            Coming Soon
-          </button>
-        <?php endif; ?>
-      </div>
-    <?php endforeach; ?>
-  </div>
-
-  <div id="noYearMatches" class="hidden py-10 text-center text-xs text-slate-500">
-    No papers match your selected year or filter.
-  </div>
+    <div id="noYearMatches" class="hidden py-10 text-center text-xs text-slate-500">
+      No papers match your selected year or filter.
+    </div>
+  <?php endif; ?>
 </section>
 
 <?php require_once __DIR__ . '/includes/student_footer.php'; ?>

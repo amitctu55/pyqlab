@@ -42,12 +42,12 @@ $studioTabs = [
 
 <!-- Sticky Studio Header & Pill Tab Bar -->
 <div class="sticky top-0 z-30 -mx-5 sm:-mx-8 px-5 sm:px-8 py-3.5 mb-6 bg-[#F8FAFC]/95 backdrop-blur-md border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
-  <div>
+  <div class="min-w-0 max-w-full">
     <div class="text-[10px] font-extrabold uppercase tracking-wider text-saffron">Unified Workflow</div>
     <h1 class="text-xl sm:text-2xl font-extrabold text-[#0A3D2E] tracking-tight leading-tight">Exam &amp; Content Studio</h1>
   </div>
 
-  <nav class="flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs text-xs">
+  <nav class="flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs text-xs max-w-full">
     <?php foreach ($studioTabs as $tabKey => $tabInfo):
       if (!hasAdminPerm($sessionUser, $tabInfo['perm'])) {
           continue;

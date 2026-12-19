@@ -23,8 +23,7 @@ $navItems = [
     ['file' => 'coupons.php', 'label' => 'Coupon Manager', 'perms' => ['rbac.view']],
     ['file' => 'payment-settings.php', 'label' => 'Payment Settings', 'perms' => ['rbac.view']],
     ['file' => 'email-settings.php', 'label' => 'Email Gateway', 'perms' => ['rbac.view']],
-    ['file' => 'email-logs.php', 'label' => 'Email Logs', 'perms' => ['rbac.view']],
-    ['file' => 'email-otp-monitor.php', 'label' => 'Email & OTP Monitor', 'perms' => ['rbac.view']],
+    ['file' => 'email-logs.php', 'label' => 'Email & OTP Logs', 'perms' => ['rbac.view']],
     ['file' => 'payments-transactions.php', 'label' => 'Payments & Transactions', 'perms' => ['rbac.view', 'analytics.view']],
     ['file' => 'gst-management.php', 'label' => 'GST Management', 'perms' => ['gst_management']],
     ['file' => 'gallery-achievers.php', 'label' => 'Gallery & Achievers', 'perms' => ['cms.view', 'questions.publish']],
@@ -54,9 +53,12 @@ $hasAnyAdminPerm = static function (?array $user, array $perms): bool {
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="stylesheet" href="../assets/css/theme.css">
   <style>
-    .admin-shell { display: flex; flex-direction: column; min-height: 100vh; }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { max-width: 100%; overflow-x: clip; }
+    .admin-shell { display: flex; flex-direction: column; min-height: 100vh; width: 100%; max-width: 100vw; overflow-x: clip; }
     .admin-sidebar { width: 100%; flex-shrink: 0; }
-    .admin-main { flex: 1 1 0%; min-width: 0; }
+    .admin-main { flex: 1 1 0%; min-width: 0; max-width: 100%; }
+    #tabContent { width: 100%; min-width: 0; }
     @media (min-width: 768px) {
       .admin-shell { flex-direction: row; align-items: stretch; }
       .admin-sidebar { width: 256px; min-width: 256px; max-width: 256px; }
@@ -112,5 +114,5 @@ $hasAnyAdminPerm = static function (?array $user, array $perms): bool {
   </aside>
 
   <!-- Main Content -->
-  <main class="admin-main p-5 sm:p-8 overflow-y-auto bg-[#EEF2F6]/70">
-    <div id="tabContent" class="max-w-7xl mx-auto">
+  <main class="admin-main p-5 sm:p-8 overflow-y-auto overflow-x-hidden bg-[#EEF2F6]/70">
+    <div id="tabContent" class="w-full min-w-0 max-w-7xl mx-auto">

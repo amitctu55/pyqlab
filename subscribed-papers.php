@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 $pageTitle = 'My Subscribed Papers — PYQLAB';
-$pageBreadcrumb = 'Student Portal / My Subscribed Papers';
+$pageBreadcrumb = 'My Subscribed Papers';
 $pageHeading = 'My Subscribed Papers';
 $showTopSearch = false;
 $showTargetSwitcher = false;
@@ -54,14 +54,22 @@ try {
 // 2. Load active sub-exams + exam metadata + matching course IDs
 $subExamsById = [];
 $subExamByCourseId = [];
+$subExamsByExamCode = [];
+$coursesById = [];
+try {
+    foreach ($pdo->query('SELECT id, title, exam_category, sub_course_name FROM courses WHERE is_active = 1')->fetchAll() as $cr) {
+        $coursesById[(int) $cr['id']] = $cr;
+    }
+} catch (Throwable) {}
+
 try {
     $seStmt = $pdo->query(
         'SELECT se.id AS sub_exam_id, se.sub_exam_code, se.sub_exam_full_name,
                 ec.id AS exam_cat_id, ec.exam_code, ec.exam_name, ec.logo AS exam_logo,
                 (SELECT c.id FROM courses c
                  WHERE c.is_active = 1
-                   AND REPLACE(UPPER(c.exam_category), "_", " ") = REPLACE(UPPER(ec.exam_code), "_", " ")
-                   AND (REPLACE(UPPER(c.sub_course_name), "_", " ") = REPLACE(UPPER(se.sub_exam_code), "_", " ")
+                   AND REPLACE(REPLACE(UPPER(c.exam_category), "_", " "), "/", " ") = REPLACE(REPLACE(UPPER(ec.exam_code), "_", " "), "/", " ")
+                   AND (REPLACE(REPLACE(UPPER(c.sub_course_name), "_", " "), "/", " ") = REPLACE(REPLACE(UPPER(se.sub_exam_code), "_", " "), "/", " ")
                         OR UPPER(c.title) LIKE CONCAT("%", UPPER(se.sub_exam_code), "%"))
                  ORDER BY c.id ASC LIMIT 1) AS course_id
          FROM sub_exams se
@@ -73,14 +81,37 @@ try {
         $seId = (int) $row['sub_exam_id'];
         $row['exam_code_clean'] = str_replace('_', ' ', strtoupper((string) $row['exam_code']));
         $subExamsById[$seId] = $row;
+        $subExamsByExamCode[$row['exam_code_clean']][] = $row;
         if (!empty($row['course_id'])) {
             $subExamByCourseId[(int) $row['course_id']] = $seId;
         }
     }
 } catch (Throwable) {}
 
-// 3. Resolve which Sub-Exams are unlocked for this student
+// Also map any remaining courses to a matching sub-exam via normalized code / GS alias
+foreach ($coursesById as $cid => $cr) {
+    if (isset($subExamByCourseId[$cid])) {
+        continue;
+    }
+    $cExam = str_replace(['_', '/'], ' ', strtoupper(trim((string) ($cr['exam_category'] ?? ''))));
+    $cSub = str_replace(['_', '/'], ' ', strtoupper(trim((string) ($cr['sub_course_name'] ?? ''))));
+    if (!empty($subExamsByExamCode[$cExam])) {
+        foreach ($subExamsByExamCode[$cExam] as $seRow) {
+            $seCodeNorm = str_replace(['_', '/'], ' ', strtoupper(trim((string) $seRow['sub_exam_code'])));
+            if ($seCodeNorm === $cSub
+                || ($cSub === 'GS' && in_array($seCodeNorm, ['PRELIMS', 'PCS', 'CSE'], true))
+                || ($cSub === 'GS 1' && in_array($seCodeNorm, ['PCS', 'PRELIMS', 'CSE'], true))
+            ) {
+                $subExamByCourseId[$cid] = (int) $seRow['sub_exam_id'];
+                break;
+            }
+        }
+    }
+}
+
+// 3. Resolve which Sub-Exams (and fallback Courses) are unlocked for this student
 $unlockedSubExamMeta = []; // sub_exam_id => ['valid_until' => ...]
+$fallbackCourseCards = []; // course_id => card data when no sub_exam_id matched
 $activePassRow = (defined('ENABLE_PASS_PLANS') && ENABLE_PASS_PLANS) ? getActiveUserPass($pdo, $userId) : null;
 
 if (defined('ENABLE_PASS_PLANS') && ENABLE_PASS_PLANS && $activePassRow !== null) {
@@ -95,22 +126,71 @@ if (defined('ENABLE_PASS_PLANS') && ENABLE_PASS_PLANS && $activePassRow !== null
         }
         $rawId = trim((string) ($sub['item_id'] ?? ''));
         $matchedSeId = 0;
-        if (ctype_digit($rawId) && isset($subExamByCourseId[(int) $rawId])) {
+        if ($type === 'sub_exam' && ctype_digit($rawId) && isset($subExamsById[(int) $rawId])) {
+            $matchedSeId = (int) $rawId;
+        } elseif (ctype_digit($rawId) && isset($subExamByCourseId[(int) $rawId])) {
             $matchedSeId = $subExamByCourseId[(int) $rawId];
         } else {
-            $nameUpper = strtoupper((string) ($sub['item_name'] ?? ''));
+            $nameUpper = str_replace(['_', '/'], ' ', strtoupper((string) ($sub['item_name'] ?? '')));
             foreach ($subExamsById as $seId => $se) {
-                if (str_contains($nameUpper, $se['exam_code_clean']) && str_contains($nameUpper, strtoupper((string) $se['sub_exam_code']))) {
+                $seCodeClean = str_replace(['_', '/'], ' ', strtoupper((string) $se['sub_exam_code']));
+                if (str_contains($nameUpper, $se['exam_code_clean']) && str_contains($nameUpper, $seCodeClean)) {
                     $matchedSeId = $seId;
                     break;
                 }
             }
         }
-        if ($matchedSeId > 0 && !isset($unlockedSubExamMeta[$matchedSeId])) {
-            $unlockedSubExamMeta[$matchedSeId] = ['valid_until' => $sub['valid_until'] ?? null];
+        if ($matchedSeId > 0) {
+            if (!isset($unlockedSubExamMeta[$matchedSeId])) {
+                $unlockedSubExamMeta[$matchedSeId] = ['valid_until' => $sub['valid_until'] ?? null];
+            }
+        } elseif (ctype_digit($rawId) && isset($coursesById[(int) $rawId])) {
+            $cid = (int) $rawId;
+            if (!isset($fallbackCourseCards[$cid])) {
+                $cr = $coursesById[$cid];
+                $exCode = strtoupper(trim((string) ($cr['exam_category'] ?: 'COURSE')));
+                $subName = trim((string) ($cr['sub_course_name'] ?: ''));
+                $fallbackCourseCards[$cid] = [
+                    'sub_exam_id' => 0,
+                    'exam_code'   => $exCode,
+                    'exam_badge'  => $subName !== '' ? ($exCode . ' • ' . $subName) : $exCode,
+                    'exam_logo'   => '',
+                    'title'       => (string) ($cr['title'] ?: ($sub['item_name'] ?? 'Subscribed Course')),
+                    'subtitle'    => 'Active Course Subscription',
+                    'valid_until' => $sub['valid_until'] ?? null,
+                    'live_count'  => 0,
+                    'att_count'   => 0,
+                    'url'         => 'course_papers.php?course_id=' . $cid,
+                ];
+            }
         }
     }
 }
+
+// 3b. Fetch pending / under-review orders for this student
+$pendingOrders = [];
+try {
+    $pendStmt = $pdo->prepare(
+        'SELECT o.id, COALESCE(o.order_number, o.order_uid) AS order_ref,
+                COALESCE(o.final_amount, o.total_amount) AS amount,
+                o.status, o.payment_status, o.payment_method, o.utr_number, o.created_at,
+                GROUP_CONCAT(oi.item_title SEPARATOR ", ") AS items_title
+         FROM orders o
+         LEFT JOIN order_items oi ON oi.order_id = o.id
+         WHERE o.user_id = ?
+           AND (
+             o.status IN ("pending_verification", "pending", "under_review")
+             OR o.payment_status IN ("pending_verification", "pending", "under_review")
+           )
+           AND o.status NOT IN ("paid", "completed", "approved", "success", "rejected", "failed", "refunded")
+           AND o.payment_status NOT IN ("paid", "completed", "approved", "success", "rejected", "failed", "refunded")
+         GROUP BY o.id
+         ORDER BY o.id DESC
+         LIMIT 10'
+    );
+    $pendStmt->execute([$userId]);
+    $pendingOrders = $pendStmt->fetchAll();
+} catch (Throwable) {}
 
 // 4. Fetch unlocked published & live year-wise papers grouped by Exam -> Sub-Exam
 $subscribedCards = [];
@@ -194,6 +274,10 @@ if (!empty($unlockedSubExamMeta)) {
         }
     }
 }
+
+foreach ($fallbackCourseCards as $fc) {
+    $subscribedCards[] = $fc;
+}
 ?>
 
 <?php if ($paymentSuccess): ?>
@@ -210,37 +294,61 @@ if (!empty($unlockedSubExamMeta)) {
   </div>
 <?php endif; ?>
 
-<!-- Top Action Bar -->
-<section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
-  <div>
-    <div class="text-[11px] font-extrabold uppercase tracking-wider text-[#2563EB]">Student Portal / My Subscribed Papers</div>
-    <h1 class="text-xl sm:text-2xl font-extrabold text-[#0F172A] mt-0.5">My Subscribed Courses &amp; Unlocked Papers</h1>
-  </div>
-  <div class="flex flex-wrap items-center gap-2 text-xs font-extrabold">
-    <a href="courses.php" class="px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white transition">
-      + Browse Courses &rarr;
-    </a>
-    <a href="cart.php" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0F172A] transition">
-      Cart (<?= $cartCount ?>)
-    </a>
-  </div>
-</section>
+<?php if (!empty($pendingOrders)): ?>
+  <!-- Pending Verification Orders -->
+  <section class="bg-amber-50/80 border border-amber-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/70 pb-3">
+      <div>
+        <h2 class="text-base sm:text-lg font-extrabold text-amber-950">Pending Verification (<?= count($pendingOrders) ?>)</h2>
+        <p class="text-xs text-amber-800">We received your order. Once payment is verified, your papers will unlock automatically below.</p>
+      </div>
+      <span class="px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-extrabold uppercase tracking-wide">
+        Awaiting Approval
+      </span>
+    </div>
 
-<?php if (empty($subscribedCards)): ?>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <?php foreach ($pendingOrders as $po):
+        $stRaw = strtolower((string) ($po['payment_status'] ?: $po['status']));
+        $stLabel = in_array($stRaw, ['pending_verification', 'under_review'], true) ? 'Under Verification' : 'Payment Pending';
+      ?>
+        <div class="bg-white border border-amber-200 rounded-xl p-4 flex flex-col justify-between gap-3">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <div class="text-[11px] font-bold text-slate-400">Order #<?= htmlspecialchars((string) $po['order_ref'], ENT_QUOTES, 'UTF-8') ?></div>
+              <div class="text-sm font-extrabold text-[#0F172A] mt-0.5"><?= htmlspecialchars((string) ($po['items_title'] ?: 'Course Subscription'), ENT_QUOTES, 'UTF-8') ?></div>
+            </div>
+            <span class="shrink-0 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[10px] font-extrabold uppercase">
+              <?= htmlspecialchars($stLabel, ENT_QUOTES, 'UTF-8') ?>
+            </span>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 pt-2 border-t border-slate-100">
+            <span>Amount: <strong class="text-[#0F172A]">₹<?= number_format((float) $po['amount'], 2) ?></strong></span>
+            <?php if (!empty($po['utr_number'])): ?>
+              <span>UTR: <strong class="text-[#0F172A]"><?= htmlspecialchars((string) $po['utr_number'], ENT_QUOTES, 'UTF-8') ?></strong></span>
+            <?php else: ?>
+              <span>Method: <strong><?= htmlspecialchars((string) ($po['payment_method'] ?: 'UPI / QR'), ENT_QUOTES, 'UTF-8') ?></strong></span>
+            <?php endif; ?>
+            <span><?= date('d M Y, h:i A', strtotime((string) $po['created_at'])) ?></span>
+          </div>
+        </div>
+      <?php endforeach; ?>
+    </div>
+  </section>
+<?php endif; ?>
+
+<?php if (empty($subscribedCards) && empty($pendingOrders)): ?>
   <!-- Empty State -->
   <section class="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-4 shadow-xs">
     <div class="w-14 h-14 mx-auto rounded-2xl bg-blue-50 text-[#2563EB] flex items-center justify-center text-2xl font-extrabold">📚</div>
     <div class="space-y-1">
       <h2 class="text-lg font-extrabold text-[#0F172A]">You have no subscribed papers yet</h2>
       <p class="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
-        Unlock individual exam courses (UPSC CSE, CSAT, CAPF, UPPSC, BPSC, UGC NET) to practice all 2011–2026 bilingual papers.
+        Unlock individual exam courses (UPSC CSE, CSAT, CAPF, UPPSC, BPSC, UGC NET) using the catalog in the top bar to practice all 2011–2026 bilingual papers.
       </p>
     </div>
-    <a href="courses.php" class="inline-block px-5 py-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-extrabold shadow-xs transition">
-      + Browse Courses &rarr;
-    </a>
   </section>
-<?php else: ?>
+<?php elseif (!empty($subscribedCards)): ?>
 
   <!-- Section 1: Subscribed Courses Summary -->
   <section class="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-5">

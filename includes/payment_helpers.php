@@ -648,9 +648,13 @@ function fulfillPaidOrder(PDO $pdo, int $orderId, string $gatewayPaymentId, stri
         throw new RuntimeException('Order not found.');
     }
 
-    // Idempotent guard: if already paid, return immediately
-    if (($order['payment_status'] ?? $order['status']) === 'paid') {
-        return $order;
+    // Idempotent guard: only skip if BOTH status & payment_status are paid AND subscriptions exist
+    if (($order['status'] ?? '') === 'paid' && ($order['payment_status'] ?? '') === 'paid') {
+        $subChk = $pdo->prepare('SELECT id FROM user_subscriptions WHERE student_id = ? AND order_id = ? LIMIT 1');
+        $subChk->execute([(int) $order['user_id'], $orderId]);
+        if ($subChk->fetchColumn()) {
+            return $order;
+        }
     }
 
     $userId = (int) $order['user_id'];

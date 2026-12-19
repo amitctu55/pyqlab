@@ -394,7 +394,7 @@ function renderUsersTable() {
         </td>
         <td class="px-4 py-3">
           <span class="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-navy">${escapeHtml(u.role_name)}</span>
-          <div class="mt-1 text-[11px] font-semibold text-slate-500">${escapeHtml(u.preferred_exam || 'UPSC')}</div>
+          <div class="mt-1 text-[11px] font-semibold text-slate-500">${escapeHtml((u.preferred_exam || 'UPSC').replace(/_/g, ' '))}</div>
         </td>
         <td class="px-4 py-3">
           <div class="font-bold text-slate-700">${totalAssigned} Active Assignment${totalAssigned === 1 ? '' : 's'}</div>
@@ -402,7 +402,7 @@ function renderUsersTable() {
         </td>
         <td class="px-4 py-3">
           <div class="font-bold text-navy">${Number(u.attempts_count || 0)} Attempts</div>
-          <div class="text-[11px] text-slate-500">Best: ${Number(u.best_score || 0).toFixed(2)}</div>
+          <div class="text-[11px] text-slate-500">Best: ${Number(u.attempts_count || 0) > 0 && u.best_score !== null ? Number(u.best_score).toFixed(2) : '—'}</div>
         </td>
         <td class="px-4 py-3">
           <span class="rounded-full px-2.5 py-0.5 text-[11px] font-extrabold capitalize ${statusCls}">${escapeHtml(u.status)}</span>
@@ -592,6 +592,7 @@ async function openInspector(uid) {
 
     const testAssigns = res.test_assignments || [];
     const svcAssigns = res.service_assignments || [];
+    const userSubs = res.user_subscriptions || [];
     const attempts = res.attempts || [];
     const mentorships = res.mentorships || [];
     const logs = res.activity_logs || [];
@@ -606,7 +607,7 @@ async function openInspector(uid) {
         <div class="grid grid-cols-2 gap-2 text-slate-700 sm:grid-cols-3">
           <div><span class="text-slate-400">Email:</span> <strong class="block truncate">${escapeHtml(u.email)}</strong></div>
           <div><span class="text-slate-400">Phone:</span> <strong class="block">${escapeHtml(u.phone || '—')}</strong></div>
-          <div><span class="text-slate-400">Target Exam:</span> <strong class="block">${escapeHtml(u.preferred_exam || 'UPSC')}</strong></div>
+          <div><span class="text-slate-400">Target Exam:</span> <strong class="block">${escapeHtml((u.preferred_exam || 'UPSC').replace(/_/g, ' '))}</strong></div>
           <div><span class="text-slate-400">Joined:</span> <strong class="block">${escapeHtml((u.created_at || '').slice(0, 10))}</strong></div>
           <div><span class="text-slate-400">Last Login:</span> <strong class="block">${escapeHtml(u.last_login_at || 'Never')}</strong></div>
           <div><span class="text-slate-400">Bookmarks:</span> <strong class="block">${Number(res.bookmarks_count || 0)} PYQs</strong></div>
@@ -644,7 +645,17 @@ async function openInspector(uid) {
                 : `<span class="text-[10px] font-bold uppercase text-slate-400">${escapeHtml(sa.status)}</span>`}
             </div>
           `).join('')}
-          ${(!testAssigns.length && !svcAssigns.length) ? '<div class="py-3 text-center text-slate-400">No tests or services assigned yet.</div>' : ''}
+          ${userSubs.map(us => `
+            <div class="flex items-center justify-between rounded-xl border border-blue-100 bg-blue-50/40 px-3 py-2">
+              <div>
+                <span class="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-blue-700">${escapeHtml((us.item_type || 'course').replace('_', ' '))}</span>
+                <strong class="ml-1 text-slate-800">${escapeHtml(us.item_name)}</strong>
+                <span class="ml-2 text-[11px] text-slate-400">${us.valid_until ? 'Exp: ' + us.valid_until.slice(0, 10) : 'Lifetime'}</span>
+              </div>
+              <span class="text-[10px] font-bold uppercase ${us.status === 'active' ? 'text-emerald-700' : 'text-slate-400'}">${escapeHtml(us.status)}</span>
+            </div>
+          `).join('')}
+          ${(!testAssigns.length && !svcAssigns.length && !userSubs.length) ? '<div class="py-3 text-center text-slate-400">No tests or services assigned yet.</div>' : ''}
         </div>
       </section>
 

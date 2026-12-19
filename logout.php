@@ -1,8 +1,15 @@
 <?php
 declare(strict_types=1);
 
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
+require_once __DIR__ . '/config/db.php';
+pyqlab_start_session();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $csrf = (string) ($_POST['csrf_token'] ?? '');
+    if (!pyqlab_verify_csrf($csrf)) {
+        header('Location: index.php');
+        exit;
+    }
 }
 
 $_SESSION = [];

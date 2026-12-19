@@ -106,19 +106,46 @@ try {
                 $params[] = $status;
             }
             if ($serviceFilter === 'assigned') {
-                $where[] = '(EXISTS (SELECT 1 FROM user_test_assignments uta WHERE uta.user_id = u.id AND uta.status = "active") OR EXISTS (SELECT 1 FROM user_service_assignments usa WHERE usa.user_id = u.id AND usa.status = "active") OR EXISTS (SELECT 1 FROM subscriptions sub WHERE sub.user_id = u.id AND sub.status = "active"))';
+                $where[] = '(EXISTS (SELECT 1 FROM user_test_assignments uta WHERE uta.user_id = u.id AND uta.status = "active" AND (uta.expires_at IS NULL OR uta.expires_at > NOW()))
+                             OR EXISTS (SELECT 1 FROM user_service_assignments usa WHERE usa.user_id = u.id AND usa.status = "active" AND (usa.expires_at IS NULL OR usa.expires_at > NOW()))
+                             OR EXISTS (SELECT 1 FROM subscriptions sub WHERE sub.user_id = u.id AND sub.status = "active" AND (sub.expires_at IS NULL OR sub.expires_at > NOW()))
+                             OR EXISTS (SELECT 1 FROM user_subscriptions us WHERE us.student_id = u.id AND us.status = "active" AND (us.valid_until IS NULL OR us.valid_until > NOW())))';
             } elseif ($serviceFilter === 'none') {
-                $where[] = '(NOT EXISTS (SELECT 1 FROM user_test_assignments uta WHERE uta.user_id = u.id AND uta.status = "active") AND NOT EXISTS (SELECT 1 FROM user_service_assignments usa WHERE usa.user_id = u.id AND usa.status = "active") AND NOT EXISTS (SELECT 1 FROM subscriptions sub WHERE sub.user_id = u.id AND sub.status = "active"))';
+                $where[] = '(NOT EXISTS (SELECT 1 FROM user_test_assignments uta WHERE uta.user_id = u.id AND uta.status = "active" AND (uta.expires_at IS NULL OR uta.expires_at > NOW()))
+                             AND NOT EXISTS (SELECT 1 FROM user_service_assignments usa WHERE usa.user_id = u.id AND usa.status = "active" AND (usa.expires_at IS NULL OR usa.expires_at > NOW()))
+                             AND NOT EXISTS (SELECT 1 FROM subscriptions sub WHERE sub.user_id = u.id AND sub.status = "active" AND (sub.expires_at IS NULL OR sub.expires_at > NOW()))
+                             AND NOT EXISTS (SELECT 1 FROM user_subscriptions us WHERE us.student_id = u.id AND us.status = "active" AND (us.valid_until IS NULL OR us.valid_until > NOW())))';
             }
 
             $sql = 'SELECT u.id, u.role_id, u.full_name, u.email, u.phone, u.preferred_exam, u.preferred_lang,
                            u.status, u.last_login_at, u.created_at,
                            r.name AS role_name, r.slug AS role_slug,
-                           (SELECT COUNT(*) FROM user_test_assignments uta WHERE uta.user_id = u.id AND uta.status = "active") AS assigned_tests_count,
-                           (SELECT COUNT(*) FROM user_service_assignments usa WHERE usa.user_id = u.id AND usa.status = "active") AS assigned_services_count,
-                           (SELECT COUNT(*) FROM test_attempts ta WHERE ta.user_id = u.id) AS attempts_count,
-                           (SELECT COALESCE(MAX(ta.score), 0) FROM test_attempts ta WHERE ta.user_id = u.id AND ta.status IN ("submitted", "auto_submitted")) AS best_score,
-                           (SELECT p.name FROM subscriptions s JOIN pass_plans p ON p.id = s.plan_id WHERE s.user_id = u.id AND s.status = "active" ORDER BY s.id DESC LIMIT 1) AS active_pass_name
+                           (SELECT COUNT(*) FROM user_test_assignments uta
+                            WHERE uta.user_id = u.id AND uta.status = "active"
+                              AND (uta.expires_at IS NULL OR uta.expires_at > NOW())) AS assigned_tests_count,
+                           ((SELECT COUNT(*) FROM user_service_assignments usa
+                             WHERE usa.user_id = u.id AND usa.status = "active"
+                               AND (usa.expires_at IS NULL OR usa.expires_at > NOW()))
+                            + (SELECT COUNT(*) FROM user_subscriptions us
+                               WHERE us.student_id = u.id AND us.status = "active"
+                                 AND us.item_type NOT IN ("pass_plan", "pass")
+                                 AND (us.valid_until IS NULL OR us.valid_until > NOW()))
+                            + (SELECT COUNT(DISTINCT s2.plan_id) FROM subscriptions s2
+                               WHERE s2.user_id = u.id AND s2.status = "active"
+                                 AND (s2.expires_at IS NULL OR s2.expires_at > NOW()))) AS assigned_services_count,
+                           (SELECT COUNT(*) FROM test_attempts ta
+                            WHERE ta.user_id = u.id AND ta.status IN ("submitted", "auto_submitted")) AS attempts_count,
+                           (SELECT MAX(ta.score) FROM test_attempts ta
+                            WHERE ta.user_id = u.id AND ta.status IN ("submitted", "auto_submitted")) AS best_score,
+                           COALESCE(
+                               (SELECT p.name FROM subscriptions s JOIN pass_plans p ON p.id = s.plan_id
+                                WHERE s.user_id = u.id AND s.status = "active" AND (s.expires_at IS NULL OR s.expires_at > NOW())
+                                ORDER BY s.id DESC LIMIT 1),
+                               (SELECT us.item_name FROM user_subscriptions us
+                                WHERE us.student_id = u.id AND us.item_type IN ("pass_plan", "pass")
+                                  AND us.status = "active" AND (us.valid_until IS NULL OR us.valid_until > NOW())
+                                ORDER BY us.id DESC LIMIT 1)
+                           ) AS active_pass_name
                     FROM users u
                     JOIN roles r ON r.id = u.role_id
                     WHERE ' . implode(' AND ', $where) . '
@@ -128,12 +155,17 @@ try {
             $stmt->execute($params);
             $users = $stmt->fetchAll();
 
+            $activeServicesTotal =
+                (int) $pdo->query('SELECT COUNT(*) FROM user_test_assignments WHERE status = "active" AND (expires_at IS NULL OR expires_at > NOW())')->fetchColumn()
+                + (int) $pdo->query('SELECT COUNT(*) FROM user_service_assignments WHERE status = "active" AND (expires_at IS NULL OR expires_at > NOW())')->fetchColumn()
+                + (int) $pdo->query('SELECT COUNT(*) FROM user_subscriptions WHERE status = "active" AND item_type NOT IN ("pass_plan", "pass") AND (valid_until IS NULL OR valid_until > NOW())')->fetchColumn()
+                + (int) $pdo->query('SELECT COUNT(DISTINCT user_id, plan_id) FROM subscriptions WHERE status = "active" AND (expires_at IS NULL OR expires_at > NOW())')->fetchColumn();
+
             $kpis = [
                 'total_users' => (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn(),
                 'students_count' => (int) $pdo->query('SELECT COUNT(*) FROM users u JOIN roles r ON r.id = u.role_id WHERE r.slug = "student"')->fetchColumn(),
-                'active_services' => (int) $pdo->query('SELECT COUNT(*) FROM user_service_assignments WHERE status = "active"')->fetchColumn()
-                    + (int) $pdo->query('SELECT COUNT(*) FROM subscriptions WHERE status = "active"')->fetchColumn(),
-                'total_attempts' => (int) $pdo->query('SELECT COUNT(*) FROM test_attempts')->fetchColumn(),
+                'active_services' => $activeServicesTotal,
+                'total_attempts' => (int) $pdo->query('SELECT COUNT(*) FROM test_attempts WHERE status IN ("submitted", "auto_submitted")')->fetchColumn(),
             ];
 
             $roles = $pdo->query('SELECT id, name, slug FROM roles ORDER BY id ASC')->fetchAll();
@@ -215,9 +247,30 @@ try {
             );
             $attempts->execute([$uid]);
 
-            $bmStmt = $pdo->prepare('SELECT COUNT(*) FROM bookmarks WHERE user_id = ?');
-            $bmStmt->execute([$uid]);
-            $bookmarksCount = (int) $bmStmt->fetchColumn();
+            $userSubs = [];
+            try {
+                $usStmt = $pdo->prepare(
+                    'SELECT id, order_id, item_type, item_id, item_name, valid_until, status
+                     FROM user_subscriptions
+                     WHERE student_id = ?
+                     ORDER BY id DESC'
+                );
+                $usStmt->execute([$uid]);
+                $userSubs = $usStmt->fetchAll();
+            } catch (Throwable) {}
+
+            $bookmarksCount = 0;
+            try {
+                $bmStmt = $pdo->prepare('SELECT COUNT(*) FROM student_bookmarks WHERE user_id = ?');
+                $bmStmt->execute([$uid]);
+                $bookmarksCount = (int) $bmStmt->fetchColumn();
+            } catch (Throwable) {
+                try {
+                    $bmStmt = $pdo->prepare('SELECT COUNT(*) FROM bookmarks WHERE user_id = ?');
+                    $bmStmt->execute([$uid]);
+                    $bookmarksCount = (int) $bmStmt->fetchColumn();
+                } catch (Throwable) {}
+            }
 
             $mentorships = [];
             try {
@@ -246,6 +299,7 @@ try {
                 'test_assignments' => $tAssign->fetchAll(),
                 'service_assignments' => $sAssign->fetchAll(),
                 'subscriptions' => $subs->fetchAll(),
+                'user_subscriptions' => $userSubs,
                 'attempts' => $attempts->fetchAll(),
                 'bookmarks_count' => $bookmarksCount,
                 'mentorships' => $mentorships,
@@ -268,8 +322,8 @@ try {
                 sendCleanJson(['success' => false, 'error' => 'Full name, valid email, password (min 6 chars), and role are required.'], 422);
             }
             // Only Super Admin can create another Super Admin
-            $tRoleStmt = $pdo->prepare('SELECT r.slug FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1');
-            $tRoleStmt->execute([$uid]);
+            $tRoleStmt = $pdo->prepare('SELECT slug FROM roles WHERE id = ? LIMIT 1');
+            $tRoleStmt->execute([$roleId]);
             $targetRoleSlug = (string) ($tRoleStmt->fetchColumn() ?: '');
             if (($roleId === 1 || $targetRoleSlug === 'super_admin') && $roleSlug !== 'super_admin') {
                 sendCleanJson(['success' => false, 'error' => 'Only Super Admin can modify or assign the Super Admin role.'], 403);

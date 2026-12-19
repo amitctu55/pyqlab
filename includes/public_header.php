@@ -5,11 +5,9 @@ if (!headers_sent()) {
     header('Content-Type: text/html; charset=utf-8');
 }
 
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
-}
-
 require_once __DIR__ . '/../config/db.php';
+pyqlab_start_session();
+$publicCsrfToken = pyqlab_csrf_token();
 
 // Hydrate cart count from session or DB cart table
 $cartCount = isset($_SESSION['cart']) && is_array($_SESSION['cart']) ? count($_SESSION['cart']) : 0;
@@ -34,9 +32,20 @@ if ($cartCount === 0 && session_id() !== '') {
     } catch (Throwable) {}
 }
 
-// Resolve logged-in user (student or admin/staff)
-$loggedUser = $_SESSION['student'] ?? null;
-if (!$loggedUser && !empty($_SESSION['user_id'])) {
+// Resolve logged-in user (Admin/Staff, Student, or User) strictly on the server
+$loggedUser = null;
+$sessionCandidateId = 0;
+if (!empty($_SESSION['staff_id'])) {
+    $sessionCandidateId = (int) $_SESSION['staff_id'];
+} elseif (!empty($_SESSION['student_id'])) {
+    $sessionCandidateId = (int) $_SESSION['student_id'];
+} elseif (!empty($_SESSION['user_id'])) {
+    $sessionCandidateId = (int) $_SESSION['user_id'];
+} elseif (!empty($_SESSION['student']['id'])) {
+    $sessionCandidateId = (int) $_SESSION['student']['id'];
+}
+
+if ($sessionCandidateId > 0) {
     try {
         $uStmt = $pdo->prepare(
             'SELECT u.id, u.full_name, u.email, r.slug AS role_slug, r.name AS role_name
@@ -44,14 +53,49 @@ if (!$loggedUser && !empty($_SESSION['user_id'])) {
              JOIN roles r ON r.id = u.role_id
              WHERE u.id = ? AND u.status = "active" LIMIT 1'
         );
-        $uStmt->execute([(int) $_SESSION['user_id']]);
+        $uStmt->execute([$sessionCandidateId]);
         $loggedUser = $uStmt->fetch() ?: null;
     } catch (Throwable) {
         $loggedUser = null;
     }
 }
-$isLoggedStaff = $loggedUser && (($loggedUser['role_slug'] ?? 'student') !== 'student');
-$loggedFirstName = $loggedUser ? htmlspecialchars(explode(' ', trim((string) ($loggedUser['full_name'] ?? 'User')))[0], ENT_QUOTES, 'UTF-8') : '';
+
+$loggedRoleCategory = 'user'; // 'admin' | 'student' | 'user'
+$loggedRoleLabel = 'User';
+$loggedRoleBadgeCls = 'bg-blue-50 text-blue-700 border border-blue-200';
+$loggedDisplayName = '';
+$loggedInitials = 'U';
+$loggedEmail = '';
+
+if ($loggedUser) {
+    $rawRoleSlug = strtolower(trim((string) ($loggedUser['role_slug'] ?? '')));
+    if (in_array($rawRoleSlug, ['admin', 'super_admin', 'sub_admin', 'sme', 'moderator', 'support'], true)) {
+        $loggedRoleCategory = 'admin';
+        $loggedRoleLabel = 'Admin';
+        $loggedRoleBadgeCls = 'bg-amber-100 text-amber-900 border border-amber-200';
+    } elseif ($rawRoleSlug === 'student') {
+        $loggedRoleCategory = 'student';
+        $loggedRoleLabel = 'Student';
+        $loggedRoleBadgeCls = 'bg-emerald-50 text-emerald-700 border border-emerald-200';
+    } else {
+        $loggedRoleCategory = 'user';
+        $loggedRoleLabel = 'User';
+        $loggedRoleBadgeCls = 'bg-blue-50 text-blue-700 border border-blue-200';
+    }
+
+    $loggedEmail = trim((string) ($loggedUser['email'] ?? ''));
+    $rawName = trim((string) ($loggedUser['full_name'] ?? ''));
+    if ($rawName === '' && $loggedEmail !== '') {
+        $rawName = explode('@', $loggedEmail)[0];
+    }
+    if ($rawName === '') {
+        $rawName = $loggedRoleLabel;
+    }
+    $loggedDisplayName = $rawName;
+    $nameParts = preg_split('/\s+/', $rawName) ?: [$rawName];
+    $ini = strtoupper(substr($nameParts[0], 0, 1) . (isset($nameParts[1]) ? substr($nameParts[1], 0, 1) : ''));
+    $loggedInitials = $ini !== '' ? $ini : 'U';
+}
 
 // Load CMS settings & visibility helper
 $cms = $cms ?? [];
@@ -246,23 +290,60 @@ $publicNavTabs = [
         <?php endif; ?>
 
         <!-- Dynamic Auth Controls -->
-        <div id="desktopAuthControls" class="flex items-center gap-2">
+        <div id="desktopAuthControls" class="flex items-center gap-2 relative">
           <?php if ($loggedUser): ?>
-            <?php if ($isLoggedStaff): ?>
-              <a href="admin/dashboard.php" class="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-bold smooth-200">
-                Admin Panel (<?= $loggedFirstName ?>)
-              </a>
-              <a href="admin/logout.php" onclick="if(window.Auth) Auth.clear();" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold smooth-200">
-                Logout
-              </a>
-            <?php else: ?>
-              <a href="student.php" class="px-3.5 py-2 rounded-lg accent-bg text-white text-xs font-bold smooth-200">
-                Dashboard (<?= $loggedFirstName ?>)
-              </a>
-              <a href="logout.php" onclick="if(window.Auth) Auth.clear();" class="px-3 py-2 rounded-lg bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#0F172A] text-xs font-bold smooth-200">
-                Logout
-              </a>
-            <?php endif; ?>
+            <button type="button" id="userMenuBtn" onclick="togglePublicUserMenu(event)"
+                    aria-haspopup="true" aria-expanded="false" aria-controls="userMenuDropdown"
+                    class="inline-flex items-center gap-2 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-white hover:border-[#CBD5E1] pl-1.5 pr-3 py-1 text-xs font-bold text-[#0F172A] smooth-200 max-w-[260px]">
+              <span class="w-7 h-7 rounded-full bg-[#081833] text-white text-[11px] font-extrabold flex items-center justify-center shrink-0">
+                <?= htmlspecialchars($loggedInitials, ENT_QUOTES, 'UTF-8') ?>
+              </span>
+              <span class="truncate max-w-[115px]"><?= htmlspecialchars($loggedDisplayName, ENT_QUOTES, 'UTF-8') ?></span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 <?= $loggedRoleBadgeCls ?>">
+                <?= htmlspecialchars($loggedRoleLabel, ENT_QUOTES, 'UTF-8') ?>
+              </span>
+              <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+              </svg>
+            </button>
+
+            <div id="userMenuDropdown" role="menu" aria-labelledby="userMenuBtn"
+                 class="hidden absolute right-0 top-full mt-2 w-60 rounded-2xl bg-white border border-[#E2E8F0] shadow-xl z-50 overflow-hidden text-xs">
+              <div class="px-4 py-3 bg-[#F8FAFC] border-b border-[#E2E8F0]">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-extrabold text-[#0F172A] truncate"><?= htmlspecialchars($loggedDisplayName, ENT_QUOTES, 'UTF-8') ?></span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 <?= $loggedRoleBadgeCls ?>">
+                    <?= htmlspecialchars($loggedRoleLabel, ENT_QUOTES, 'UTF-8') ?>
+                  </span>
+                </div>
+                <?php if ($loggedEmail !== ''): ?>
+                  <div class="text-[11px] text-slate-500 truncate mt-0.5"><?= htmlspecialchars($loggedEmail, ENT_QUOTES, 'UTF-8') ?></div>
+                <?php endif; ?>
+              </div>
+
+              <div class="py-1.5">
+                <?php if ($loggedRoleCategory === 'admin'): ?>
+                  <a href="admin/dashboard.php" role="menuitem" class="block px-4 py-2 font-bold text-[#064E3B] hover:bg-emerald-50">Admin Panel</a>
+                  <a href="admin/my-profile-password.php" role="menuitem" class="block px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50">Profile &amp; Account</a>
+                <?php elseif ($loggedRoleCategory === 'student'): ?>
+                  <a href="student.php" role="menuitem" class="block px-4 py-2 font-bold text-[#0F172A] hover:bg-slate-50">Student Dashboard</a>
+                  <a href="subscribed-papers.php" role="menuitem" class="block px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50">My Courses &amp; Papers</a>
+                  <a href="test-series.php" role="menuitem" class="block px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50">Test Series</a>
+                <?php else: ?>
+                  <a href="student.php" role="menuitem" class="block px-4 py-2 font-bold text-[#0F172A] hover:bg-slate-50">Dashboard</a>
+                  <a href="courses.php" role="menuitem" class="block px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50">Browse Courses</a>
+                <?php endif; ?>
+              </div>
+
+              <div class="border-t border-[#E2E8F0] p-1.5">
+                <form method="POST" action="logout.php" onsubmit="if(window.Auth) Auth.clear();">
+                  <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($publicCsrfToken, ENT_QUOTES, 'UTF-8') ?>">
+                  <button type="submit" role="menuitem" class="w-full text-left px-3 py-2 rounded-xl font-bold text-rose-600 hover:bg-rose-50 transition">
+                    Logout
+                  </button>
+                </form>
+              </div>
+            </div>
           <?php else: ?>
             <a href="admin/login.php" class="px-3 py-2 rounded-lg bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#0F172A] text-xs font-bold smooth-200">
               Admin
@@ -296,19 +377,63 @@ $publicNavTabs = [
           <?= htmlspecialchars($tab['label'], ENT_QUOTES, 'UTF-8') ?>
         </a>
       <?php endforeach; ?>
-      <div class="pt-3 border-t border-[#E2E8F0] grid grid-cols-2 gap-2">
+      <div class="pt-3 border-t border-[#E2E8F0] space-y-2">
         <?php if ($loggedUser): ?>
-          <?php if ($isLoggedStaff): ?>
-            <a href="admin/dashboard.php" class="mobile-nav-link py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-center text-xs font-bold text-emerald-800">Admin Panel</a>
-            <a href="admin/logout.php" onclick="if(window.Auth) Auth.clear();" class="mobile-nav-link py-2.5 rounded-lg bg-slate-800 text-white text-center text-xs font-bold">Logout</a>
-          <?php else: ?>
-            <a href="student.php" class="mobile-nav-link py-2.5 rounded-lg accent-bg text-white text-center text-xs font-bold">Dashboard (<?= $loggedFirstName ?>)</a>
-            <a href="logout.php" onclick="if(window.Auth) Auth.clear();" class="mobile-nav-link py-2.5 rounded-lg bg-[#F1F5F9] text-center text-xs font-bold text-[#0F172A]">Logout</a>
-          <?php endif; ?>
+          <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-7 h-7 rounded-full bg-[#081833] text-white text-[11px] font-extrabold flex items-center justify-center shrink-0">
+                <?= htmlspecialchars($loggedInitials, ENT_QUOTES, 'UTF-8') ?>
+              </span>
+              <span class="text-xs font-extrabold text-[#0F172A] truncate"><?= htmlspecialchars($loggedDisplayName, ENT_QUOTES, 'UTF-8') ?></span>
+            </div>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 <?= $loggedRoleBadgeCls ?>">
+              <?= htmlspecialchars($loggedRoleLabel, ENT_QUOTES, 'UTF-8') ?>
+            </span>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <?php if ($loggedRoleCategory === 'admin'): ?>
+              <a href="admin/dashboard.php" class="mobile-nav-link py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-center text-xs font-bold text-emerald-800">Admin Panel</a>
+            <?php elseif ($loggedRoleCategory === 'student'): ?>
+              <a href="student.php" class="mobile-nav-link py-2.5 rounded-lg accent-bg text-white text-center text-xs font-bold">Dashboard</a>
+            <?php else: ?>
+              <a href="student.php" class="mobile-nav-link py-2.5 rounded-lg accent-bg text-white text-center text-xs font-bold">Dashboard</a>
+            <?php endif; ?>
+            <form method="POST" action="logout.php" onsubmit="if(window.Auth) Auth.clear();">
+              <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($publicCsrfToken, ENT_QUOTES, 'UTF-8') ?>">
+              <button type="submit" class="w-full py-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-center text-xs font-bold">Logout</button>
+            </form>
+          </div>
         <?php else: ?>
-          <a href="admin/login.php" class="mobile-nav-link py-2.5 rounded-lg bg-[#F1F5F9] text-center text-xs font-bold text-[#0F172A]">Admin Login</a>
-          <button type="button" onclick="openAuthModal('student')" class="mobile-nav-link py-2.5 rounded-lg accent-bg text-white text-center text-xs font-bold">Login / Sign Up</button>
+          <div class="grid grid-cols-2 gap-2">
+            <a href="admin/login.php" class="mobile-nav-link py-2.5 rounded-lg bg-[#F1F5F9] text-center text-xs font-bold text-[#0F172A]">Admin Login</a>
+            <button type="button" onclick="openAuthModal('student')" class="mobile-nav-link py-2.5 rounded-lg accent-bg text-white text-center text-xs font-bold">Login / Sign Up</button>
+          </div>
         <?php endif; ?>
       </div>
     </div>
   </header>
+  <script>
+    function togglePublicUserMenu(e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      const btn = document.getElementById('userMenuBtn');
+      const menu = document.getElementById('userMenuDropdown');
+      if (!btn || !menu) return;
+      const isHidden = menu.classList.contains('hidden');
+      menu.classList.toggle('hidden', !isHidden);
+      btn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+    }
+    function closePublicUserMenu() {
+      const btn = document.getElementById('userMenuBtn');
+      const menu = document.getElementById('userMenuDropdown');
+      if (!btn || !menu || menu.classList.contains('hidden')) return;
+      menu.classList.add('hidden');
+      btn.setAttribute('aria-expanded', 'false');
+    }
+    document.addEventListener('click', (e) => {
+      const wrap = document.getElementById('desktopAuthControls');
+      if (wrap && !wrap.contains(e.target)) closePublicUserMenu();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closePublicUserMenu();
+    });
+  </script>

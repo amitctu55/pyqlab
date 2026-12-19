@@ -169,31 +169,37 @@ async function loadAnalytics() {
   const hideAdmin = document.getElementById('ana-hide-admin').checked ? 1 : 0;
 
   const qs = new URLSearchParams({ exam_id: examId, test_id: testId, date_range: range, hide_admin: hideAdmin });
-  const res = await adminFetch(`analytics&${qs.toString()}`);
+  try {
+    const res = await adminFetch('analytics', { query: qs.toString() });
 
-  analyticsState.attempts = res.attempts || [];
-  analyticsState.hardQuestions = res.hard_questions || [];
-  analyticsState.examAccuracy = res.exam_accuracy || [];
-  analyticsState.exams = res.exams || [];
-  analyticsState.tests = res.tests || [];
+    analyticsState.attempts = res.attempts || [];
+    analyticsState.hardQuestions = res.hard_questions || [];
+    analyticsState.examAccuracy = res.exam_accuracy || [];
+    analyticsState.exams = res.exams || [];
+    analyticsState.tests = res.tests || [];
 
-  if (!analyticsState.initializedFilters) {
-    const examSel = document.getElementById('ana-exam');
-    examSel.innerHTML = '<option value="0">All Exams</option>' +
-      analyticsState.exams.map(e => `<option value="${e.id}">${escapeHtml(e.code)} — ${escapeHtml(e.name)}</option>`).join('');
-    populateTestDropdown();
-    analyticsState.initializedFilters = true;
+    if (!analyticsState.initializedFilters) {
+      const examSel = document.getElementById('ana-exam');
+      examSel.innerHTML = '<option value="0">All Exams</option>' +
+        analyticsState.exams.map(e => `<option value="${e.id}">${escapeHtml(e.code)} — ${escapeHtml(e.name)}</option>`).join('');
+      populateTestDropdown();
+      analyticsState.initializedFilters = true;
+    }
+
+    const k = res.kpis || {};
+    document.getElementById('kpi-attempts').textContent = String(k.total_attempts ?? 0);
+    document.getElementById('kpi-accuracy').textContent = `${k.avg_accuracy ?? 0}%`;
+    document.getElementById('kpi-students').textContent = String(k.active_students ?? 0);
+    document.getElementById('kpi-top-exam').textContent = k.top_exam || '—';
+
+    renderChart();
+    renderAttemptsTable();
+    renderHardQuestions();
+  } catch (err) {
+    console.error('Failed to load analytics:', err);
+    document.getElementById('attempts-tbody').innerHTML =
+      `<tr><td colspan="7" class="px-4 py-10 text-center text-xs text-red-600 font-semibold">${escapeHtml(err.message || 'Failed to load analytics data.')}</td></tr>`;
   }
-
-  const k = res.kpis || {};
-  document.getElementById('kpi-attempts').textContent = String(k.total_attempts ?? 0);
-  document.getElementById('kpi-accuracy').textContent = `${k.avg_accuracy ?? 0}%`;
-  document.getElementById('kpi-students').textContent = String(k.active_students ?? 0);
-  document.getElementById('kpi-top-exam').textContent = k.top_exam || '—';
-
-  renderChart();
-  renderAttemptsTable();
-  renderHardQuestions();
 }
 
 function renderChart() {
