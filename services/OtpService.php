@@ -24,13 +24,23 @@ class OtpService
     }
 
     /**
-     * Generate and email a 6-digit OTP to an active user, enforcing a 60s cooldown.
+     * Generate and email a 6-digit OTP to an active user, scoped to a specific purpose,
+     * enforcing a 60-second server-side resend cooldown.
      *
-     * @return array{success: bool, message: string, cooldown_remaining: int, email_sent?: bool}
+     * @param array<string, string> $extraPlaceholders
+     * @return array{success: bool, message: string, cooldown_remaining: int, email_sent?: bool, user_found?: bool}
      */
-    public function requestOtp(string $email): array
-    {
+    public function requestOtp(
+        string $email,
+        string $purpose = 'login',
+        string $templateName = 'otp-login',
+        string $subject = 'Your 6-Digit Login OTP Code',
+        array $extraPlaceholders = [],
+        bool $silentIfMissing = false
+    ): array {
         $email = strtolower(trim($email));
+        $purpose = preg_replace('/[^a-z0-9_]/i', '', $purpose) ?: 'login';
+
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return [
                 'success' => false,
@@ -40,7 +50,7 @@ class OtpService
         }
 
         // Enforce server-side 60-second resend cooldown
-        $cooldownRemaining = $this->getCooldownRemaining($email);
+        $cooldownRemaining = $this->getCooldownRemaining($email, $purpose);
         if ($cooldownRemaining > 0) {
             return [
                 'success' => false,
@@ -55,52 +65,60 @@ class OtpService
         $userStmt->execute([$email]);
         $user = $userStmt->fetch(PDO::FETCH_ASSOC);
 
-        if (!$user) {
+        if (!$user || ($user['status'] ?? '') !== 'active') {
+            if ($silentIfMissing) {
+                return [
+                    'success' => true,
+                    'message' => 'If an account exists for this email, a verification code has been sent.',
+                    'cooldown_remaining' => self::RESEND_COOLDOWN_SECONDS,
+                    'email_sent' => false,
+                    'user_found' => false,
+                ];
+            }
+
             return [
                 'success' => false,
-                'message' => 'No account was found with that email address.',
+                'message' => !$user
+                    ? 'No account was found with that email address.'
+                    : 'Your account is not active. Please contact support.',
                 'cooldown_remaining' => 0,
+                'user_found' => (bool) $user,
             ];
         }
 
-        if (($user['status'] ?? '') !== 'active') {
-            return [
-                'success' => false,
-                'message' => 'Your account is not active. Please contact support.',
-                'cooldown_remaining' => 0,
-            ];
-        }
-
-        // Invalidate any prior unused OTPs for this email
+        // Invalidate any prior unused OTPs for this email + purpose
         $invalidateStmt = $this->pdo->prepare(
-            'UPDATE otp_codes SET is_used = 1 WHERE email = ? AND is_used = 0'
+            'UPDATE otp_codes SET is_used = 1 WHERE email = ? AND purpose = ? AND is_used = 0'
         );
-        $invalidateStmt->execute([$email]);
+        $invalidateStmt->execute([$email, $purpose]);
 
         // Generate cryptographically secure 6-digit OTP and store its hash
         $otp = (string) random_int(100000, 999999);
         $codeHash = password_hash($otp, PASSWORD_DEFAULT);
 
         $insertStmt = $this->pdo->prepare(
-            'INSERT INTO otp_codes (user_id, email, code_hash, expires_at)
-             VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))'
+            'INSERT INTO otp_codes (user_id, email, purpose, code_hash, expires_at)
+             VALUES (?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))'
         );
         $insertStmt->execute([
             (int) $user['id'],
             $email,
+            $purpose,
             $codeHash,
             self::OTP_EXPIRY_MINUTES,
         ]);
 
+        $placeholders = array_merge([
+            'USER_NAME' => (string) $user['full_name'],
+            'OTP_CODE' => $otp,
+            'EXPIRY_MINUTES' => (string) self::OTP_EXPIRY_MINUTES,
+        ], $extraPlaceholders);
+
         $mailResult = $this->mailer->sendTemplate(
             $email,
-            'Your 6-Digit Login OTP Code',
-            'otp-login',
-            [
-                'USER_NAME' => (string) $user['full_name'],
-                'OTP_CODE' => $otp,
-                'EXPIRY_MINUTES' => (string) self::OTP_EXPIRY_MINUTES,
-            ],
+            $subject,
+            $templateName,
+            $placeholders,
             'otp'
         );
 
@@ -110,6 +128,7 @@ class OtpService
                 'message' => 'Unable to send OTP email right now. Please try again or contact an administrator.',
                 'cooldown_remaining' => self::RESEND_COOLDOWN_SECONDS,
                 'email_sent' => false,
+                'user_found' => true,
             ];
         }
 
@@ -118,15 +137,17 @@ class OtpService
             'message' => 'A 6-digit verification code has been sent to your email.',
             'cooldown_remaining' => self::RESEND_COOLDOWN_SECONDS,
             'email_sent' => true,
+            'user_found' => true,
         ];
     }
 
     /**
-     * Return remaining cooldown seconds (0 if ready to resend).
+     * Return remaining cooldown seconds for the given email + purpose (0 if ready to resend).
      */
-    public function getCooldownRemaining(string $email): int
+    public function getCooldownRemaining(string $email, string $purpose = 'login'): int
     {
         $email = strtolower(trim($email));
+        $purpose = preg_replace('/[^a-z0-9_]/i', '', $purpose) ?: 'login';
         if ($email === '') {
             return 0;
         }
@@ -134,11 +155,11 @@ class OtpService
         $stmt = $this->pdo->prepare(
             'SELECT TIMESTAMPDIFF(SECOND, created_at, NOW()) AS elapsed
              FROM otp_codes
-             WHERE email = ?
+             WHERE email = ? AND purpose = ?
              ORDER BY id DESC
              LIMIT 1'
         );
-        $stmt->execute([$email]);
+        $stmt->execute([$email, $purpose]);
         $elapsed = $stmt->fetchColumn();
 
         if ($elapsed === false) {
@@ -150,14 +171,19 @@ class OtpService
     }
 
     /**
-     * Verify a submitted 6-digit OTP against the latest active OTP record.
+     * Verify a submitted 6-digit OTP against the latest active OTP record for the given purpose.
      *
      * @return array{success: bool, message: string, user?: array}
      */
-    public function verifyOtp(string $email, string $code): array
-    {
+    public function verifyOtp(
+        string $email,
+        string $code,
+        string $purpose = 'login',
+        bool $updateLastLogin = true
+    ): array {
         $email = strtolower(trim($email));
         $code = trim($code);
+        $purpose = preg_replace('/[^a-z0-9_]/i', '', $purpose) ?: 'login';
 
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return ['success' => false, 'message' => 'Invalid email address.'];
@@ -169,11 +195,11 @@ class OtpService
 
         $stmt = $this->pdo->prepare(
             'SELECT * FROM otp_codes
-             WHERE email = ? AND is_used = 0 AND expires_at >= NOW()
+             WHERE email = ? AND purpose = ? AND is_used = 0 AND expires_at >= NOW()
              ORDER BY id DESC
              LIMIT 1'
         );
-        $stmt->execute([$email]);
+        $stmt->execute([$email, $purpose]);
         $otpRow = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$otpRow) {
@@ -239,12 +265,14 @@ class OtpService
             ];
         }
 
-        $this->pdo->prepare('UPDATE users SET last_login_at = NOW() WHERE id = ?')
-            ->execute([(int) $user['id']]);
+        if ($updateLastLogin) {
+            $this->pdo->prepare('UPDATE users SET last_login_at = NOW() WHERE id = ?')
+                ->execute([(int) $user['id']]);
+        }
 
         return [
             'success' => true,
-            'message' => 'Login verified successfully.',
+            'message' => 'Verification successful.',
             'user' => $user,
         ];
     }

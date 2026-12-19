@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS `otp_codes` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `user_id` BIGINT UNSIGNED NOT NULL,
   `email` VARCHAR(160) NOT NULL,
+  `purpose` VARCHAR(40) NOT NULL DEFAULT 'login',
   `code_hash` VARCHAR(255) NOT NULL,
   `attempts` TINYINT UNSIGNED NOT NULL DEFAULT 0,
   `is_used` TINYINT(1) NOT NULL DEFAULT 0,
@@ -69,6 +70,7 @@ CREATE TABLE IF NOT EXISTS `otp_codes` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_otp_email_active` (`email`, `is_used`, `expires_at`),
+  KEY `idx_otp_email_purpose` (`email`, `purpose`, `is_used`, `expires_at`),
   KEY `idx_otp_user_created` (`user_id`, `created_at`),
   KEY `idx_otp_expires_at` (`expires_at`),
   CONSTRAINT `fk_otp_codes_user`

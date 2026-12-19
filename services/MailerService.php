@@ -83,6 +83,7 @@ class MailerService
                   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
                   `user_id` BIGINT UNSIGNED NOT NULL,
                   `email` VARCHAR(160) NOT NULL,
+                  `purpose` VARCHAR(40) NOT NULL DEFAULT 'login',
                   `code_hash` VARCHAR(255) NOT NULL,
                   `attempts` TINYINT UNSIGNED NOT NULL DEFAULT 0,
                   `is_used` TINYINT(1) NOT NULL DEFAULT 0,
@@ -90,6 +91,7 @@ class MailerService
                   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                   PRIMARY KEY (`id`),
                   KEY `idx_otp_email_active` (`email`, `is_used`, `expires_at`),
+                  KEY `idx_otp_email_purpose` (`email`, `purpose`, `is_used`, `expires_at`),
                   KEY `idx_otp_user_created` (`user_id`, `created_at`),
                   KEY `idx_otp_expires_at` (`expires_at`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
@@ -115,6 +117,12 @@ class MailerService
             $colCheck = $this->pdo->query("SHOW COLUMNS FROM `email_settings` LIKE 'allow_self_signed_ssl'");
             if ($colCheck && !$colCheck->fetch()) {
                 $this->pdo->exec("ALTER TABLE `email_settings` ADD COLUMN `allow_self_signed_ssl` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_enabled`");
+            }
+
+            // Ensure purpose column exists on otp_codes
+            $purposeCheck = $this->pdo->query("SHOW COLUMNS FROM `otp_codes` LIKE 'purpose'");
+            if ($purposeCheck && !$purposeCheck->fetch()) {
+                $this->pdo->exec("ALTER TABLE `otp_codes` ADD COLUMN `purpose` VARCHAR(40) NOT NULL DEFAULT 'login' AFTER `email`, ADD INDEX `idx_otp_email_purpose` (`email`, `purpose`, `is_used`, `expires_at`)");
             }
         } catch (Throwable $e) {
             error_log('MailerService::ensureTablesExist failed: ' . $e->getMessage());
