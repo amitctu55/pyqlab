@@ -80,22 +80,50 @@ if ($couponCodeInput !== '') {
     $discount = (float) $cRes['discount_amount'];
 }
 
-$finalAmount = max(0.0, round($subtotal - $discount, 2));
+$netAfterDiscount = max(0.0, round($subtotal - $discount, 2));
 $settings = getPaymentSettings($pdo, true);
 
-// Determine gateway mode: free order, razorpay, or sandbox
-$requestedMode = (string) ($input['payment_mode'] ?? '');
+$buyerState = trim((string) ($input['buyer_state'] ?? ($settings['seller_state'] ?? 'Uttar Pradesh')));
+$indianStates = getIndianStatesList();
+if (!isset($indianStates[$buyerState])) {
+    $buyerState = (string) ($settings['seller_state'] ?? 'Uttar Pradesh');
+}
+$buyerGstin = strtoupper(trim((string) ($input['buyer_gstin'] ?? '')));
+if ($buyerGstin !== '' && !preg_match('/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/', $buyerGstin)) {
+    http_response_code(422);
+    echo json_encode(['success' => false, 'error' => 'Invalid Buyer GSTIN format. Please enter a valid 15-character GSTIN or leave it blank.']);
+    exit;
+}
+
+$gst = calculateOrderGst($netAfterDiscount, $settings, $buyerState);
+$finalAmount = (float) $gst['final_amount'];
+
+// Block any demo / sandbox / simulator payment mode on server side
+$requestedMode = strtolower(trim((string) ($input['payment_mode'] ?? '')));
+if (in_array($requestedMode, ['sandbox', 'demo', 'demo_test', 'simulator'], true)) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'error' => 'Demo/Sandbox payment mode is disabled. Please pay via UPI QR or Razorpay.']);
+    exit;
+}
+
 $useRazorpay = ($settings['active_gateway'] === 'razorpay'
     && $settings['api_key_id'] !== ''
     && $settings['api_key_secret'] !== ''
-    && $requestedMode !== 'sandbox');
+    && $requestedMode !== 'upi_qr');
 
-$gatewayName = ($finalAmount <= 0.0) ? 'free_coupon' : ($useRazorpay ? 'razorpay' : 'demo_test');
+if ($finalAmount > 0.0 && !$useRazorpay && empty($settings['upi_enabled'])) {
+    http_response_code(422);
+    echo json_encode(['success' => false, 'error' => 'UPI QR Checkout is currently disabled by the administrator.']);
+    exit;
+}
+
+$gatewayName = ($finalAmount <= 0.0) ? 'free_coupon' : ($useRazorpay ? 'razorpay' : 'upi_qr');
 $paymentMethodLabel = match ($gatewayName) {
     'free_coupon' => '100% Coupon Discount (Free)',
     'razorpay'    => 'Razorpay (' . ucfirst($settings['gateway_mode']) . ')',
-    default       => 'Localhost Sandbox Mode',
+    default       => 'UPI / QR',
 };
+$initialStatus = $gatewayName === 'upi_qr' ? 'pending_verification' : 'pending';
 
 $orderUid = 'PYQ-' . strtoupper(substr(bin2hex(random_bytes(5)), 0, 10));
 
@@ -104,8 +132,9 @@ try {
     $oIns = $pdo->prepare(
         "INSERT INTO orders
             (order_uid, order_number, user_id, subtotal, subtotal_amount, coupon_id, coupon_code,
-             discount_amount, total_amount, final_amount, payment_method, gateway_name, status, payment_status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'pending')"
+             discount_amount, taxable_amount, gst_rate, cgst_amount, sgst_amount, igst_amount, gst_total,
+             buyer_state, buyer_gstin, total_amount, final_amount, payment_method, gateway_name, status, payment_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
     $oIns->execute([
         $orderUid,
@@ -116,10 +145,20 @@ try {
         $couponId,
         $couponCode,
         $discount,
+        $gst['taxable_amount'],
+        $gst['gst_rate'],
+        $gst['cgst_amount'],
+        $gst['sgst_amount'],
+        $gst['igst_amount'],
+        $gst['gst_total'],
+        $buyerState,
+        $buyerGstin !== '' ? $buyerGstin : null,
         $finalAmount,
         $finalAmount,
         $paymentMethodLabel,
         $gatewayName,
+        $initialStatus,
+        $initialStatus,
     ]);
     $orderId = (int) $pdo->lastInsertId();
 
@@ -214,22 +253,25 @@ if ($useRazorpay) {
     exit;
 }
 
-// Localhost Sandbox / Test Mode
-$sbxOrderId = 'order_sbx_' . strtoupper(substr(bin2hex(random_bytes(5)), 0, 10));
-$sbxPaymentId = 'pay_sbx_' . strtoupper(substr(bin2hex(random_bytes(5)), 0, 10));
-$sbxSignature = hash_hmac('sha256', $sbxOrderId . '|' . $sbxPaymentId, getSecretEncryptionKey());
-
-$pdo->prepare('UPDATE orders SET gateway_order_id = ? WHERE id = ?')->execute([$sbxOrderId, $orderId]);
+// Dynamic UPI & QR Code Payment Mode
+$upiId = (string) ($settings['upi_id'] ?? 'pyqlab@upi');
+$upiName = (string) ($settings['upi_merchant_name'] ?? 'PYQLAB');
+$amtStr = number_format($finalAmount, 2, '.', '');
+$upiUri = 'upi://pay?pa=' . rawurlencode($upiId)
+    . '&pn=' . rawurlencode($upiName)
+    . '&am=' . $amtStr
+    . '&cu=INR'
+    . '&tn=' . rawurlencode($orderUid);
 
 echo json_encode([
-    'success'            => true,
-    'mode'               => 'sandbox',
-    'order_id'           => $orderId,
-    'order_number'       => $orderUid,
-    'gateway_order_id'   => $sbxOrderId,
-    'sandbox_payment_id' => $sbxPaymentId,
-    'sandbox_signature'  => $sbxSignature,
-    'amount_paise'       => $amountPaise,
-    'final_amount'       => $finalAmount,
-    'currency'           => $settings['currency'] ?: 'INR',
+    'success'           => true,
+    'mode'              => 'upi_qr',
+    'order_id'          => $orderId,
+    'order_number'      => $orderUid,
+    'upi_id'            => $upiId,
+    'upi_merchant_name' => $upiName,
+    'upi_uri'           => $upiUri,
+    'amount_paise'      => $amountPaise,
+    'final_amount'      => $finalAmount,
+    'currency'          => $settings['currency'] ?: 'INR',
 ], JSON_UNESCAPED_UNICODE);

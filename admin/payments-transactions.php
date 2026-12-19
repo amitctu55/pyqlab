@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/auth_guard.php';
-$adminUser = require_admin_page('rbac.view');
+$adminUser = require_admin_page('analytics.view');
+$isSuperAdmin = (($adminUser['role_slug'] ?? '') === 'super_admin');
 $pageTitle = 'Payments & Transactions — PYQLAB Admin';
 $activeNav = 'payments-transactions.php';
 require_once __DIR__ . '/includes/admin_header.php';
@@ -10,123 +11,73 @@ require_once __DIR__ . '/includes/admin_header.php';
 
 <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
   <div>
-    <h1 class="text-2xl font-extrabold text-navy">Payments &amp; Transactions</h1>
-    <p class="mt-0.5 text-sm text-slate-600">Track revenue, verify orders, issue refunds, and manage Razorpay &amp; promo coupons.</p>
+    <h1 class="text-2xl font-extrabold text-navy">Payments &amp; UPI Verification</h1>
+    <p class="mt-0.5 text-sm text-slate-600">Verify student UTR numbers, inspect payment proofs, approve &amp; unlock courses, or reject invalid payments.</p>
   </div>
-  <div class="flex items-center gap-2">
-    <button type="button" onclick="toggleConfigDrawer()" class="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-navy hover:bg-slate-50">
-      Gateway &amp; Coupons
-    </button>
-    <button type="button" onclick="exportPaymentsCsv()" class="rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-900">
-      Export CSV
+  <div class="flex flex-wrap items-center gap-2">
+    <div class="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs">
+      <input id="gstMonthFilter" type="month" value="<?= date('Y-m') ?>" class="outline-none font-bold text-slate-700 bg-transparent">
+      <button type="button" onclick="downloadGstCsv()" class="rounded-lg bg-emerald-700 hover:bg-emerald-800 px-2.5 py-1 text-[11px] font-extrabold text-white">
+        Download GST Report (CSV)
+      </button>
+    </div>
+    <?php if (hasAdminPerm($adminUser, 'rbac.view')): ?>
+      <a href="payment-settings.php" class="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-navy hover:bg-slate-50">
+        UPI / Gateway Settings
+      </a>
+    <?php endif; ?>
+    <button type="button" onclick="loadOrders()" class="rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-900">
+      Refresh
     </button>
   </div>
 </div>
 
-<!-- Revenue Summary Cards -->
+<!-- Revenue & Verification Summary Cards -->
 <div class="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
   <div class="rounded-2xl border border-emerald-950/10 bg-white p-4 shadow-xs">
-    <div class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Total Revenue</div>
+    <div class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Total Verified Revenue</div>
     <div id="rev-total" class="mt-1 text-2xl font-black text-navy">₹0</div>
   </div>
-  <div class="rounded-2xl border border-emerald-950/10 bg-white p-4 shadow-xs">
-    <div class="text-[11px] font-bold uppercase tracking-wide text-slate-500">This Month's Revenue</div>
-    <div id="rev-month" class="mt-1 text-2xl font-black text-emerald-700">₹0</div>
+  <div class="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 shadow-xs">
+    <div class="text-[11px] font-bold uppercase tracking-wide text-amber-800">Pending Verification</div>
+    <div id="rev-pending-ver" class="mt-1 text-2xl font-black text-saffron">0</div>
   </div>
   <div class="rounded-2xl border border-emerald-950/10 bg-white p-4 shadow-xs">
-    <div class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Successful Transactions</div>
-    <div id="rev-success" class="mt-1 text-2xl font-black text-navy">0</div>
+    <div class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Approved / Paid Orders</div>
+    <div id="rev-success" class="mt-1 text-2xl font-black text-emerald-700">0</div>
   </div>
   <div class="rounded-2xl border border-emerald-950/10 bg-white p-4 shadow-xs">
-    <div class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Pending / Failed / Refunded</div>
-    <div id="rev-issues" class="mt-1 text-2xl font-black text-saffron">0</div>
-  </div>
-</div>
-
-<!-- Collapsible Gateway & Coupons Panel -->
-<div id="config-panel" class="mb-6 hidden grid-cols-1 gap-5 lg:grid-cols-12">
-  <form id="gw-form" class="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-xs lg:col-span-6">
-    <h3 class="text-sm font-extrabold text-navy">Payment Gateway Config (Razorpay / UPI)</h3>
-    <div class="grid gap-3 sm:grid-cols-2">
-      <div><label class="font-bold text-slate-500">Razorpay Key ID</label><input id="gw-key" class="mt-1 w-full rounded-xl border border-slate-200 p-2" /></div>
-      <div><label class="font-bold text-slate-500">Mode</label>
-        <select id="gw-mode" class="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2">
-          <option value="test">Test Mode (Sandbox)</option>
-          <option value="live">Live Mode</option>
-        </select>
-      </div>
-    </div>
-    <div><label class="font-bold text-slate-500">Key Secret</label><input id="gw-secret" type="password" placeholder="••••••••" class="mt-1 w-full rounded-xl border border-slate-200 p-2" /></div>
-    <button type="submit" class="rounded-xl bg-navy px-4 py-2 font-bold text-white">Save Gateway Settings</button>
-  </form>
-
-  <div class="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-xs lg:col-span-6">
-    <h3 class="text-sm font-extrabold text-navy">Discount Coupons</h3>
-    <div id="coupons-list" class="max-h-32 space-y-1.5 overflow-y-auto"></div>
-    <form id="coupon-form" class="grid grid-cols-4 gap-2 border-t border-slate-100 pt-2">
-      <input id="cp-code" required placeholder="CODE" class="rounded-lg border border-slate-200 p-2 font-bold uppercase" />
-      <select id="cp-type" class="rounded-lg border border-slate-200 bg-white p-2"><option value="percent">% OFF</option><option value="flat">₹ Flat</option></select>
-      <input id="cp-val" type="number" value="20" class="rounded-lg border border-slate-200 p-2" />
-      <button type="submit" class="rounded-lg bg-saffron font-bold text-white">Add</button>
-    </form>
+    <div class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Rejected / Failed / Pending</div>
+    <div id="rev-issues" class="mt-1 text-2xl font-black text-slate-700">0</div>
   </div>
 </div>
 
 <!-- Filters Bar -->
-<div class="mb-5 rounded-2xl border border-emerald-950/10 bg-white p-4 shadow-xs">
-  <div class="grid grid-cols-1 gap-3 md:grid-cols-12">
-    <div class="md:col-span-4">
-      <label class="mb-1 block text-[11px] font-bold uppercase text-slate-500">Search</label>
-      <input id="pay-search" type="text" placeholder="Txn ID, Order ID, student name/email..." oninput="renderTransactions()"
-        class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-navy" />
+<div class="mb-5 rounded-2xl border border-emerald-950/10 bg-white p-4 shadow-xs space-y-3">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap gap-1.5 text-xs font-bold" id="payStatusTabs">
+      <button type="button" onclick="setStatusTab('all')" data-pst="all" class="px-3.5 py-1.5 rounded-xl bg-navy text-white">All Orders</button>
+      <button type="button" onclick="setStatusTab('pending_verification')" data-pst="pending_verification" class="px-3.5 py-1.5 rounded-xl bg-amber-100 text-amber-900">⏳ Pending Verification</button>
+      <button type="button" onclick="setStatusTab('paid')" data-pst="paid" class="px-3.5 py-1.5 rounded-xl bg-slate-100 text-slate-700">✓ Approved / Paid</button>
+      <button type="button" onclick="setStatusTab('rejected')" data-pst="rejected" class="px-3.5 py-1.5 rounded-xl bg-slate-100 text-slate-700">✕ Rejected</button>
     </div>
-    <div class="md:col-span-2">
-      <label class="mb-1 block text-[11px] font-bold uppercase text-slate-500">Status</label>
-      <select id="pay-status" onchange="renderTransactions()" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
-        <option value="all">All Statuses</option>
-        <option value="success">Success</option>
-        <option value="pending">Pending</option>
-        <option value="failed">Failed</option>
-        <option value="refunded">Refunded</option>
-      </select>
-    </div>
-    <div class="md:col-span-2">
-      <label class="mb-1 block text-[11px] font-bold uppercase text-slate-500">Pass Plan</label>
-      <select id="pay-plan" onchange="renderTransactions()" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
-        <option value="all">All Plans</option>
-      </select>
-    </div>
-    <div class="md:col-span-2">
-      <label class="mb-1 block text-[11px] font-bold uppercase text-slate-500">Method</label>
-      <select id="pay-method" onchange="renderTransactions()" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
-        <option value="all">All Methods</option>
-        <option value="upi">UPI</option>
-        <option value="card">Card</option>
-        <option value="netbanking">NetBanking</option>
-      </select>
-    </div>
-    <div class="md:col-span-2">
-      <label class="mb-1 block text-[11px] font-bold uppercase text-slate-500">Date Range</label>
-      <select id="pay-range" onchange="renderTransactions()" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
-        <option value="all">All Time</option>
-        <option value="7d">Last 7 Days</option>
-        <option value="30d">Last 30 Days</option>
-      </select>
-    </div>
+
+    <input id="pay-search" type="text" placeholder="Search Order #, UTR, student name/email..." oninput="renderOrders()"
+      class="w-full sm:w-72 rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-navy" />
   </div>
 </div>
 
-<!-- Transactions Table -->
+<!-- Orders Table -->
 <div class="overflow-hidden rounded-2xl border border-emerald-950/10 bg-white shadow-sm">
   <div class="overflow-x-auto">
     <table class="w-full text-left text-xs">
       <thead class="border-b border-slate-200 bg-slate-50 text-[11px] font-extrabold uppercase text-slate-500">
         <tr>
-          <th class="px-4 py-3">Txn ID &amp; Date</th>
+          <th class="px-4 py-3">Order &amp; Date</th>
           <th class="px-4 py-3">Student</th>
-          <th class="px-4 py-3">Pass Plan</th>
+          <th class="px-4 py-3">Items</th>
+          <th class="px-4 py-3">UTR / Proof</th>
           <th class="px-4 py-3">Amount</th>
-          <th class="px-4 py-3">Method</th>
           <th class="px-4 py-3">Status</th>
           <th class="px-4 py-3 text-right">Actions</th>
         </tr>
@@ -136,197 +87,232 @@ require_once __DIR__ . '/includes/admin_header.php';
   </div>
 </div>
 
-<!-- Receipt Modal -->
-<div id="receipt-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-  <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-    <div class="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-      <h3 class="text-lg font-extrabold text-navy">Transaction Receipt</h3>
-      <button type="button" onclick="closeReceipt()" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100">&times;</button>
+<!-- Proof Image Modal -->
+<div id="proof-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+  <div class="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl space-y-3">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+      <h3 class="text-sm font-extrabold text-navy">Payment Screenshot Proof</h3>
+      <button type="button" onclick="closeProofModal()" class="text-lg font-bold text-slate-400">&times;</button>
     </div>
-    <div id="receipt-body" class="space-y-2 text-xs"></div>
+    <img id="proof-modal-img" src="" alt="Payment Proof" class="w-full max-h-[70vh] object-contain rounded-xl border border-slate-200 bg-slate-50">
   </div>
 </div>
 
-<script>
-let payState = { orders: [], coupons: [], plans: [], gateway: {} };
-
-function toggleConfigDrawer() {
-  const el = document.getElementById('config-panel');
-  el.classList.toggle('hidden');
-  el.classList.toggle('grid');
-}
-
-async function loadPayments() {
-  const res = await adminFetch('payments');
-  payState.orders = res.orders || [];
-  payState.coupons = res.coupons || [];
-  payState.plans = res.plans || [];
-  payState.gateway = res.gateway || {};
-
-  const s = res.summary || {};
-  document.getElementById('rev-total').textContent = `₹${Number(s.total_revenue || 0).toLocaleString('en-IN')}`;
-  document.getElementById('rev-month').textContent = `₹${Number(s.month_revenue || 0).toLocaleString('en-IN')}`;
-  document.getElementById('rev-success').textContent = String(s.success_count || 0);
-  document.getElementById('rev-issues').textContent = String(s.issue_count || 0);
-
-  document.getElementById('gw-key').value = payState.gateway.razorpay_key_id || '';
-  document.getElementById('gw-mode').value = payState.gateway.razorpay_mode || 'test';
-  document.getElementById('gw-secret').value = payState.gateway.razorpay_key_secret || '';
-
-  const planSel = document.getElementById('pay-plan');
-  planSel.innerHTML = '<option value="all">All Plans</option>' +
-    payState.plans.map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)}</option>`).join('');
-
-  renderCoupons();
-  renderTransactions();
-}
-
-function renderCoupons() {
-  document.getElementById('coupons-list').innerHTML = payState.coupons.map(c => `
-    <div class="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-3 py-1.5">
-      <span><strong class="text-navy">${escapeHtml(c.code)}</strong> • ${c.discount_type === 'percent' ? c.discount_value + '%' : '₹' + c.discount_value} OFF (${c.used_count}/${c.max_uses})</span>
-      <button type="button" onclick="deleteCoupon(${c.id})" class="font-bold text-red-600">Delete</button>
+<?php if ($isSuperAdmin): ?>
+<!-- Super Admin Delete Transaction Confirmation Modal -->
+<div id="deleteOrderModal" class="hidden fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-4">
+  <div class="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+    <div class="px-5 py-4 bg-rose-700 text-white flex items-center justify-between">
+      <h3 class="text-sm font-extrabold">Confirm Delete Transaction</h3>
+      <button type="button" onclick="closeDeleteOrderModal()" class="text-xl font-bold text-white/80 hover:text-white">&times;</button>
     </div>
-  `).join('') || '<div class="text-slate-400">No coupons configured.</div>';
-}
+    <div class="p-5 space-y-4 text-xs">
+      <input type="hidden" id="delOrderId">
+      <p class="text-slate-600 leading-relaxed">
+        Are you sure you want to permanently delete this payment transaction? Linked course enrollments for this order will also be removed and this action will be logged.
+      </p>
+      <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5">
+        <div class="flex justify-between"><span class="text-slate-500">Transaction / Order #:</span><strong id="delOrderNo" class="font-mono text-navy"></strong></div>
+        <div class="flex justify-between"><span class="text-slate-500">Student Name:</span><strong id="delStudentName" class="text-slate-900"></strong></div>
+        <div class="flex justify-between"><span class="text-slate-500">Amount:</span><strong id="delAmount" class="text-rose-700 font-black"></strong></div>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" onclick="closeDeleteOrderModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold">Cancel</button>
+        <button type="button" onclick="confirmDeleteOrder()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold">Yes, Delete Permanently</button>
+      </div>
+    </div>
+  </div>
+</div>
+<?php endif; ?>
 
-function getFilteredOrders() {
-  const q = (document.getElementById('pay-search').value || '').trim().toLowerCase();
-  const st = document.getElementById('pay-status').value;
-  const plan = document.getElementById('pay-plan').value;
-  const method = document.getElementById('pay-method').value;
-  const range = document.getElementById('pay-range').value;
-  const now = Date.now();
+<?php require_once __DIR__ . '/includes/admin_footer.php'; ?>
+<script>
+  const IS_SUPER_ADMIN = <?= json_encode($isSuperAdmin) ?>;
+  let allOrders = [];
+  let activeStatusTab = 'all';
 
-  return payState.orders.filter(o => {
-    if (st !== 'all' && o.status !== st) return false;
-    if (plan !== 'all' && (o.item_title || '') !== plan) return false;
-    if (method !== 'all' && (o.payment_method || '').toLowerCase() !== method) return false;
-    if (range !== 'all' && o.created_at) {
-      const days = range === '7d' ? 7 : 30;
-      const dt = new Date(o.created_at.replace(' ', 'T')).getTime();
-      if (!Number.isNaN(dt) && (now - dt) > days * 86400000) return false;
-    }
-    if (q) {
-      const hay = [o.order_uid, o.gateway_txn_id || '', o.student_name, o.student_email].join(' ').toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
-}
-
-function renderTransactions() {
-  const rows = getFilteredOrders();
-  const tbody = document.getElementById('pay-tbody');
-  if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="7" class="px-4 py-12 text-center text-xs text-slate-400">No transactions found matching your filters.</td></tr>';
-    return;
+  function setStatusTab(st) {
+    activeStatusTab = st;
+    document.querySelectorAll('#payStatusTabs [data-pst]').forEach(b => {
+      const act = b.dataset.pst === st;
+      if (act) b.className = 'px-3.5 py-1.5 rounded-xl bg-navy text-white';
+      else if (b.dataset.pst === 'pending_verification') b.className = 'px-3.5 py-1.5 rounded-xl bg-amber-100 text-amber-900';
+      else b.className = 'px-3.5 py-1.5 rounded-xl bg-slate-100 text-slate-700';
+    });
+    renderOrders();
   }
 
-  const badgeCls = {
-    success: 'bg-emerald-100 text-emerald-700',
-    pending: 'bg-amber-100 text-amber-800',
-    failed: 'bg-red-100 text-red-700',
-    refunded: 'bg-purple-100 text-purple-700',
-  };
+  async function loadOrders() {
+    const res = await fetch('../api/admin-verify-order.php?action=list');
+    const data = await res.json();
+    if (!data.success) return showToast(data.error || 'Failed to load orders', 'error');
 
-  tbody.innerHTML = rows.map(o => `
-    <tr class="hover:bg-slate-50/70">
-      <td class="px-4 py-3">
-        <div class="font-mono font-extrabold text-navy">${escapeHtml(o.gateway_txn_id || o.order_uid)}</div>
-        <div class="text-[11px] text-slate-400">${escapeHtml((o.created_at || '').slice(0, 16))}</div>
-      </td>
-      <td class="px-4 py-3">
-        <div class="font-bold text-slate-800">${escapeHtml(o.student_name)}</div>
-        <div class="text-[11px] text-slate-500">${escapeHtml(o.student_email)}</div>
-      </td>
-      <td class="px-4 py-3 font-semibold text-slate-700">${escapeHtml(o.item_title)}</td>
-      <td class="px-4 py-3 font-black text-navy">₹${Number(o.amount_inr)}</td>
-      <td class="px-4 py-3 uppercase text-slate-600">${escapeHtml(o.payment_method || '—')}</td>
-      <td class="px-4 py-3"><span class="rounded-full px-2.5 py-0.5 text-[11px] font-extrabold capitalize ${badgeCls[o.status] || 'bg-slate-100 text-slate-600'}">${escapeHtml(o.status)}</span></td>
-      <td class="px-4 py-3 text-right space-x-1 whitespace-nowrap">
-        <button type="button" onclick="openReceipt(${Number(o.id)})" class="rounded-lg bg-slate-100 px-2.5 py-1 font-bold text-navy hover:bg-emerald-50">View Receipt</button>
-        ${o.status !== 'success' ? `<button type="button" onclick="setOrderStatus(${Number(o.id)}, 'success')" class="rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white">Mark Verified</button>` : ''}
-        ${o.status === 'success' ? `<button type="button" onclick="setOrderStatus(${Number(o.id)}, 'refunded')" class="rounded-lg bg-purple-50 px-2.5 py-1 font-bold text-purple-700">Issue Refund</button>` : ''}
-      </td>
-    </tr>
-  `).join('');
-}
+    allOrders = data.orders || [];
+    const s = data.summary || {};
+    document.getElementById('rev-total').textContent = `₹${Number(s.total_revenue || 0).toFixed(0)}`;
+    document.getElementById('rev-pending-ver').textContent = String(s.pending_verification_count || 0);
+    document.getElementById('rev-success').textContent = String(s.success_count || 0);
+    document.getElementById('rev-issues').textContent = String(s.issue_count || 0);
+    renderOrders();
+  }
 
-function openReceipt(id) {
-  const o = payState.orders.find(x => Number(x.id) === Number(id));
-  if (!o) return;
-  document.getElementById('receipt-body').innerHTML = `
-    <div class="rounded-xl bg-emerald-50/70 p-3">
-      <div class="font-mono text-sm font-extrabold text-navy">${escapeHtml(o.order_uid)}</div>
-      <div class="text-slate-500">Gateway Txn: ${escapeHtml(o.gateway_txn_id || '—')}</div>
-    </div>
-    <div class="flex justify-between border-b py-2"><span class="text-slate-500">Student</span><span class="font-bold">${escapeHtml(o.student_name)}</span></div>
-    <div class="flex justify-between border-b py-2"><span class="text-slate-500">Email</span><span>${escapeHtml(o.student_email)}</span></div>
-    <div class="flex justify-between border-b py-2"><span class="text-slate-500">Pass Plan</span><span class="font-bold">${escapeHtml(o.item_title)}</span></div>
-    <div class="flex justify-between border-b py-2"><span class="text-slate-500">Amount</span><span class="font-black text-navy">₹${Number(o.amount_inr)}</span></div>
-    <div class="flex justify-between border-b py-2"><span class="text-slate-500">Method / Status</span><span class="font-bold uppercase">${escapeHtml(o.payment_method || '—')} • ${escapeHtml(o.status)}</span></div>
-    <div class="flex justify-between py-2"><span class="text-slate-500">Date</span><span>${escapeHtml(o.created_at || '')}</span></div>`;
-  const m = document.getElementById('receipt-modal');
-  m.classList.remove('hidden');
-  m.classList.add('flex');
-}
+  function renderOrders() {
+    const q = (document.getElementById('pay-search').value || '').trim().toLowerCase();
+    const rows = allOrders.filter(o => {
+      const st = String(o.payment_status || o.status || '').toLowerCase();
+      if (activeStatusTab === 'paid' && st !== 'paid' && st !== 'success') return false;
+      else if (activeStatusTab !== 'all' && activeStatusTab !== 'paid' && st !== activeStatusTab) return false;
+      if (q) {
+        const hay = `${o.order_number || ''} ${o.utr_number || ''} ${o.student_name || ''} ${o.student_email || ''} ${o.items_title || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
 
-function closeReceipt() {
-  const m = document.getElementById('receipt-modal');
-  m.classList.add('hidden');
-  m.classList.remove('flex');
-}
+    const tbody = document.getElementById('pay-tbody');
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="px-4 py-10 text-center text-slate-400">No orders match this filter.</td></tr>';
+      return;
+    }
 
-async function setOrderStatus(id, status) {
-  await adminFetch('payments/order-status', { method: 'POST', body: JSON.stringify({ id, status }) });
-  showToast(`Order #${id} marked ${status}`);
-  await loadPayments();
-}
+    tbody.innerHTML = rows.map(o => {
+      const st = String(o.payment_status || o.status || 'pending').toLowerCase();
+      const isPendingVer = st === 'pending_verification';
+      const isPaid = st === 'paid' || st === 'success';
+      const badge = isPaid
+        ? '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">✓ Approved</span>'
+        : (isPendingVer
+          ? '<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold">⏳ Pending Verification</span>'
+          : (st === 'rejected'
+            ? '<span class="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-extrabold">✕ Rejected</span>'
+            : `<span class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">${escapeHtml(st)}</span>`));
 
-async function deleteCoupon(id) {
-  await adminFetch('payments/coupon-delete', { method: 'POST', body: JSON.stringify({ id }) });
-  showToast('Coupon deleted');
-  await loadPayments();
-}
+      const utrHtml = o.utr_number
+        ? `<div class="font-mono font-extrabold text-navy">${escapeHtml(o.utr_number)}</div>`
+        : '<span class="text-slate-400">—</span>';
+      const proofHtml = o.payment_proof
+        ? `<button type="button" onclick="openProofModal('${escapeHtml(o.payment_proof)}')" class="mt-0.5 text-[11px] font-bold text-[#0284C7] underline">View Proof</button>`
+        : '';
 
-document.getElementById('gw-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  await adminFetch('payments/gateway', {
-    method: 'POST',
-    body: JSON.stringify({
-      razorpay_key_id: document.getElementById('gw-key').value,
-      razorpay_mode: document.getElementById('gw-mode').value,
-      razorpay_key_secret: document.getElementById('gw-secret').value,
-    }),
-  });
-  showToast('Gateway settings saved');
-});
+      const deleteBtnHtml = IS_SUPER_ADMIN
+        ? `<button type="button" onclick="openDeleteOrderModal(${o.id})" class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px]">🗑 Delete</button>`
+        : '';
 
-document.getElementById('coupon-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  await adminFetch('payments/coupon', {
-    method: 'POST',
-    body: JSON.stringify({
-      code: document.getElementById('cp-code').value,
-      discount_type: document.getElementById('cp-type').value,
-      discount_value: document.getElementById('cp-val').value,
-    }),
-  });
-  showToast('Coupon added');
-  await loadPayments();
-});
+      const actionsHtml = isPendingVer ? `
+        <div class="inline-flex flex-wrap justify-end gap-1.5">
+          <button type="button" onclick="verifyOrder(${o.id}, 'approve')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px]">✓ Approve &amp; Unlock</button>
+          <button type="button" onclick="verifyOrder(${o.id}, 'reject')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 font-bold text-[11px]">✕ Reject</button>
+          ${deleteBtnHtml}
+        </div>` : (isPaid
+          ? `<div class="inline-flex items-center gap-2">
+               <span class="text-[10px] font-mono text-slate-500">${escapeHtml(o.invoice_number || '')}</span>
+               <a href="../invoice.php?order_id=${o.id}" target="_blank" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-navy text-navy font-extrabold text-[11px]">🧾 Invoice</a>
+               ${deleteBtnHtml}
+             </div>`
+          : `<div class="inline-flex items-center gap-2">
+               ${o.rejection_reason ? `<span class="text-[10px] text-rose-600 font-semibold">${escapeHtml(o.rejection_reason)}</span>` : '<span class="text-slate-400">—</span>'}
+               ${deleteBtnHtml}
+             </div>`);
 
-function exportPaymentsCsv() {
-  const rows = [['Order UID', 'Txn ID', 'Student', 'Email', 'Plan', 'Amount INR', 'Method', 'Status', 'Date']];
-  getFilteredOrders().forEach(o => rows.push([o.order_uid, o.gateway_txn_id || '', o.student_name, o.student_email, o.item_title, o.amount_inr, o.payment_method || '', o.status, o.created_at || '']));
-  const csv = rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-  a.download = `pyqlab_transactions_${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-}
+      const finalAmt = Number(o.final_amount ?? o.total_amount ?? 0);
+      const gstAmt = Number(o.gst_total ?? 0);
+      const baseAmt = Number(o.taxable_amount ?? 0) > 0 ? Number(o.taxable_amount) : Math.max(0, finalAmt - gstAmt);
+      const amountSubHtml = gstAmt > 0
+        ? `<div class="text-[10px] font-semibold text-slate-500">Base ₹${baseAmt.toFixed(2)} + GST ₹${gstAmt.toFixed(2)}</div>`
+        : '';
 
-document.addEventListener('DOMContentLoaded', loadPayments);
+      return `
+        <tr class="${isPendingVer ? 'bg-amber-50/40' : 'hover:bg-slate-50/70'}">
+          <td class="px-4 py-3 whitespace-nowrap">
+            <div class="font-mono font-extrabold text-navy">${escapeHtml(o.order_number || o.order_uid)}</div>
+            <div class="text-[10px] text-slate-400">${escapeHtml(o.created_at || '')}</div>
+          </td>
+          <td class="px-4 py-3">
+            <div class="font-bold text-navy">${escapeHtml(o.student_name || 'Student')}</div>
+            <div class="text-[11px] text-slate-500">${escapeHtml(o.student_email || '')}</div>
+          </td>
+          <td class="px-4 py-3 max-w-[200px]">
+            <div class="font-semibold text-slate-700 truncate" title="${escapeHtml(o.items_title || '')}">${escapeHtml(o.items_title || 'Course Purchase')}</div>
+            <div class="text-[10px] text-slate-400">${escapeHtml(o.payment_method || 'UPI / QR')}</div>
+          </td>
+          <td class="px-4 py-3 whitespace-nowrap">${utrHtml}${proofHtml}</td>
+          <td class="px-4 py-3 whitespace-nowrap">
+            <div class="font-extrabold text-navy">₹${finalAmt.toFixed(2)}</div>
+            ${amountSubHtml}
+          </td>
+          <td class="px-4 py-3 whitespace-nowrap">${badge}</td>
+          <td class="px-4 py-3 whitespace-nowrap text-right">${actionsHtml}</td>
+        </tr>`;
+    }).join('');
+  }
+
+  async function verifyOrder(orderId, decision) {
+    let reason = '';
+    if (decision === 'reject') {
+      reason = prompt('Enter rejection reason (e.g. Invalid UTR / Payment not received):', 'Invalid UTR / Payment not received');
+      if (reason === null) return;
+    } else if (!confirm('Approve this UPI payment and unlock the purchased courses for the student?')) {
+      return;
+    }
+
+    const res = await fetch('../api/admin-verify-order.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN },
+      body: JSON.stringify({ order_id: orderId, decision, rejection_reason: reason, csrf_token: CSRF_TOKEN })
+    });
+    const d = await res.json();
+    if (!res.ok || !d.success) return showToast(d.error || 'Action failed', 'error');
+    showToast(d.message);
+    await loadOrders();
+  }
+
+  function downloadGstCsv() {
+    const m = document.getElementById('gstMonthFilter')?.value || '';
+    window.location.href = `../api/admin-verify-order.php?action=gst_csv&month=${encodeURIComponent(m)}`;
+  }
+
+  function openDeleteOrderModal(orderId) {
+    if (!IS_SUPER_ADMIN) return;
+    const o = allOrders.find(x => Number(x.id) === Number(orderId));
+    if (!o) return;
+    document.getElementById('delOrderId').value = o.id;
+    document.getElementById('delOrderNo').textContent = o.order_number || o.order_uid || ('#' + o.id);
+    document.getElementById('delStudentName').textContent = o.student_name || 'Student';
+    document.getElementById('delAmount').textContent = '₹' + Number(o.final_amount ?? o.total_amount ?? 0).toFixed(2);
+    document.getElementById('deleteOrderModal').classList.remove('hidden');
+  }
+
+  function closeDeleteOrderModal() {
+    document.getElementById('deleteOrderModal').classList.add('hidden');
+  }
+
+  async function confirmDeleteOrder() {
+    const orderId = Number(document.getElementById('delOrderId').value || 0);
+    if (!orderId) return;
+    const res = await fetch('../api/admin-verify-order.php', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN },
+      body: JSON.stringify({ order_id: orderId, decision: 'delete', csrf_token: CSRF_TOKEN })
+    });
+    const d = await res.json();
+    if (!res.ok || !d.success) return showToast(d.error || 'Delete failed', 'error');
+    closeDeleteOrderModal();
+    showToast(d.message);
+    await loadOrders();
+  }
+
+  function openProofModal(relPath) {
+    document.getElementById('proof-modal-img').src = '../' + relPath;
+    const m = document.getElementById('proof-modal');
+    m.classList.remove('hidden');
+    m.classList.add('flex');
+  }
+  function closeProofModal() {
+    const m = document.getElementById('proof-modal');
+    m.classList.add('hidden');
+    m.classList.remove('flex');
+  }
+
+  window.addEventListener('DOMContentLoaded', loadOrders);
 </script>
-<?php require_once __DIR__ . '/includes/admin_footer.php'; ?>

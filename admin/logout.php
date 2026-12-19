@@ -1,16 +1,14 @@
 <?php
 declare(strict_types=1);
 
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
-}
+require_once __DIR__ . '/../config/db.php';
+pyqlab_start_session();
 
-$_SESSION = [];
-if (ini_get('session.use_cookies')) {
-    $params = session_get_cookie_params();
-    setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], $params['secure'], $params['httponly']);
+unset($_SESSION['staff_id'], $_SESSION['staff_role'], $_SESSION['staff_permissions']);
+if (empty($_SESSION['student_id'])) {
+    unset($_SESSION['user_id'], $_SESSION['role_slug']);
 }
-session_destroy();
+session_regenerate_id(true);
 
 header('Location: login.php');
 exit;

@@ -24,7 +24,7 @@ if (!is_array($input)) {
 
 $csrf = (string) ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? $input['csrf_token'] ?? '');
 $sessionCsrf = (string) ($_SESSION['checkout_csrf'] ?? $_SESSION['csrf_token'] ?? '');
-if ($sessionCsrf !== '' && ($csrf === '' || !hash_equals($sessionCsrf, $csrf))) {
+if ($sessionCsrf === '' || $csrf === '' || !hash_equals($sessionCsrf, $csrf)) {
     http_response_code(403);
     echo json_encode(['success' => false, 'error' => 'Invalid CSRF token. Please refresh the page.']);
     exit;
@@ -34,10 +34,12 @@ $action = (string) ($input['action'] ?? 'apply');
 $mode = (($input['checkout_mode'] ?? 'cart') === 'direct') ? 'direct' : 'cart';
 $directType = strtolower(trim((string) ($input['direct_type'] ?? '')));
 $directId = (int) ($input['direct_id'] ?? 0);
+$buyerState = trim((string) ($input['buyer_state'] ?? ''));
 
 $repriced = repriceCheckoutItems($pdo, $mode, $_SESSION['cart'] ?? [], $directType, $directId);
 $items = $repriced['items'];
 $subtotal = $repriced['subtotal'];
+$paySettings = getPaymentSettings($pdo, false);
 
 if (empty($items)) {
     http_response_code(400);
@@ -47,14 +49,16 @@ if (empty($items)) {
 
 if ($action === 'remove') {
     unset($_SESSION['checkout_coupon']);
+    $gst = calculateOrderGst($subtotal, $paySettings, $buyerState);
     echo json_encode([
         'success'         => true,
         'removed'         => true,
         'coupon_code'     => '',
         'subtotal'        => $subtotal,
         'discount_amount' => 0.0,
-        'final_amount'    => $subtotal,
-        'is_free_order'   => ($subtotal <= 0.0),
+        'final_amount'    => $gst['final_amount'],
+        'gst'             => $gst,
+        'is_free_order'   => ($gst['final_amount'] <= 0.0),
         'message'         => 'Coupon removed.',
     ], JSON_UNESCAPED_UNICODE);
     exit;
@@ -71,6 +75,7 @@ if (!$res['valid']) {
 }
 
 $_SESSION['checkout_coupon'] = $res['coupon_code'];
+$gst = calculateOrderGst((float) $res['final_amount'], $paySettings, $buyerState);
 
 echo json_encode([
     'success'         => true,
@@ -80,7 +85,8 @@ echo json_encode([
     'discount_value'  => $res['discount_value'],
     'subtotal'        => $subtotal,
     'discount_amount' => $res['discount_amount'],
-    'final_amount'    => $res['final_amount'],
-    'is_free_order'   => $res['is_free_order'],
+    'final_amount'    => $gst['final_amount'],
+    'gst'             => $gst,
+    'is_free_order'   => ($gst['final_amount'] <= 0.0),
     'message'         => $res['message'],
 ], JSON_UNESCAPED_UNICODE);

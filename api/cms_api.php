@@ -81,7 +81,7 @@ function requireSuperAdmin(array $user): void
 }
 
 try {
-    $user = AuthMiddleware::authenticate($pdo, $config);
+    $user = AuthMiddleware::authenticateStaff($pdo, $config);
 
     switch ($action) {
         case 'get_all':
@@ -321,14 +321,7 @@ try {
             }
 
             $pdo->beginTransaction();
-            function requireSuperAdmin(array $user): void
-{
-    if (($user['role_slug'] ?? '') !== 'super_admin') {
-        errorResponse('Super Admin access required.', 403);
-    }
-}
-
-try {
+            try {
                 $stmt = $pdo->prepare('UPDATE faqs SET sort_order = ? WHERE id = ?');
                 foreach (array_values($order) as $idx => $faqId) {
                     $stmt->execute([$idx + 1, (int) $faqId]);

@@ -21,7 +21,9 @@ $sendJson = static function (array $payload, int $code = 200): never {
 try {
     require_once __DIR__ . '/../config/db.php';
 
-    $userId = !empty($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0;
+    $userId = !empty($_SESSION['staff_id'])
+        ? (int) $_SESSION['staff_id']
+        : (!empty($_SESSION['student_id']) ? (int) $_SESSION['student_id'] : (!empty($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0));
     if ($userId <= 0) {
         $sendJson(['success' => false, 'error' => 'Authentication required.'], 401);
     }
@@ -82,6 +84,14 @@ try {
                 $sendJson(['success' => false, 'error' => 'Mentor, preferred date/time slot, and topic/query are required.'], 422);
             }
 
+            if ($attemptId !== null) {
+                $aChk = $pdo->prepare('SELECT id FROM test_attempts WHERE id = ? AND user_id = ? LIMIT 1');
+                $aChk->execute([$attemptId, $userId]);
+                if (!$aChk->fetch()) {
+                    $attemptId = null;
+                }
+            }
+
             $mChk = $pdo->prepare('SELECT id, full_name FROM mentors WHERE id = ? AND is_active = 1 LIMIT 1');
             $mChk->execute([$mentorId]);
             $mentor = $mChk->fetch();
@@ -131,7 +141,7 @@ try {
 
         case 'get_messages':
             $reqId = (int) ($_GET['request_id'] ?? $body['request_id'] ?? 0);
-            $rChk = $pdo->prepare('SELECT id, student_id FROM mentorship_requests WHERE id = ? LIMIT 1');
+            $rChk = $pdo->prepare('SELECT id, student_id, status, meeting_link, chat_connection_status, connecting_updated_at FROM mentorship_requests WHERE id = ? LIMIT 1');
             $rChk->execute([$reqId]);
             $reqRow = $rChk->fetch();
             if (!$reqRow || (!$isStaff && (int) $reqRow['student_id'] !== $userId)) {
@@ -144,7 +154,14 @@ try {
                  WHERE mm.request_id = ? ORDER BY mm.id ASC'
             );
             $mStmt->execute([$reqId]);
-            $sendJson(['success' => true, 'messages' => $mStmt->fetchAll()]);
+            $sendJson([
+                'success' => true,
+                'request_status' => (string) $reqRow['status'],
+                'chat_connection_status' => (string) ($reqRow['chat_connection_status'] ?? 'idle'),
+                'connecting_updated_at' => $reqRow['connecting_updated_at'],
+                'meeting_link' => (string) ($reqRow['meeting_link'] ?? ''),
+                'messages' => $mStmt->fetchAll(),
+            ]);
 
         case 'add_message':
             $reqId = (int) ($body['request_id'] ?? 0);
@@ -152,14 +169,17 @@ try {
             if ($reqId <= 0 || $msgText === '') {
                 $sendJson(['success' => false, 'error' => 'Message text is required.'], 422);
             }
-            $rChk = $pdo->prepare('SELECT id, student_id FROM mentorship_requests WHERE id = ? LIMIT 1');
+            $rChk = $pdo->prepare('SELECT id, student_id, status FROM mentorship_requests WHERE id = ? LIMIT 1');
             $rChk->execute([$reqId]);
             $reqRow = $rChk->fetch();
             if (!$reqRow || (!$isStaff && (int) $reqRow['student_id'] !== $userId)) {
                 $sendJson(['success' => false, 'error' => 'Access denied.'], 403);
             }
+            if (($reqRow['status'] ?? '') === 'Completed') {
+                $sendJson(['success' => false, 'error' => 'Chat is closed for completed sessions.'], 403);
+            }
             $senderRole = $isStaff ? ($roleSlug === 'super_admin' || $roleSlug === 'admin' ? 'ADMIN' : 'MENTOR') : 'STUDENT';
-            $pdo->prepare('INSERT INTO mentorship_messages (request_id, sender_user_id, sender_role, message_text) VALUES (?, ?, ?, ?)')
+            $pdo->prepare('INSERT INTO mentorship_messages (request_id, sender_user_id, sender_role, message_type, message_text) VALUES (?, ?, ?, "text", ?)')
                 ->execute([$reqId, $userId, $senderRole, $msgText]);
             $sendJson(['success' => true, 'message' => 'Message posted.']);
 
@@ -221,6 +241,7 @@ try {
             $upd->execute([$status, $preferredSlot, $meetingLink, $mentorNotes, $reqId]);
 
             if ($status === 'Completed' && $oldRow['status'] !== 'Completed') {
+                $pdo->prepare('UPDATE mentorship_requests SET chat_connection_status = "idle" WHERE id = ?')->execute([$reqId]);
                 $pdo->prepare('UPDATE mentors SET sessions_completed = sessions_completed + 1 WHERE id = ?')->execute([(int) $oldRow['mentor_id']]);
             }
             $sendJson(['success' => true, 'message' => 'Session updated to ' . $status]);

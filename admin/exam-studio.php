@@ -3,10 +3,11 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/auth_guard.php';
 
-$rawTab = strtolower(trim((string) ($_GET['tab'] ?? 'taxonomy')));
-$activeTab = in_array($rawTab, ['taxonomy', 'questions', 'tests'], true) ? $rawTab : 'taxonomy';
+$rawTab = strtolower(trim((string) ($_GET['tab'] ?? 'overview')));
+$activeTab = in_array($rawTab, ['overview', 'taxonomy', 'questions', 'tests'], true) ? $rawTab : 'overview';
 
 $permMap = [
+    'overview' => 'taxonomy.view',
     'taxonomy' => 'taxonomy.view',
     'questions' => 'questions.view',
     'tests' => 'tests.view',
@@ -32,6 +33,7 @@ try {
 } catch (Throwable) {}
 
 $studioTabs = [
+    'overview' => ['label' => 'Studio Overview', 'count' => $taxCount, 'perm' => 'taxonomy.view'],
     'taxonomy' => ['label' => 'Steps 1 & 2: Exam & Sub-Exam Fee', 'count' => $taxCount, 'perm' => 'taxonomy.view'],
     'tests' => ['label' => 'Step 3: Year-Wise Papers', 'count' => $tCount, 'perm' => 'tests.view'],
     'questions' => ['label' => 'Step 4: Upload Questions', 'count' => $qCount, 'perm' => 'questions.view'],
@@ -68,8 +70,10 @@ if ($activeTab === 'questions') {
     require_once __DIR__ . '/includes/studio_questions.php';
 } elseif ($activeTab === 'tests') {
     require_once __DIR__ . '/includes/studio_tests.php';
-} else {
+} elseif ($activeTab === 'taxonomy') {
     require_once __DIR__ . '/includes/studio_taxonomy.php';
+} else {
+    require_once __DIR__ . '/includes/studio_overview.php';
 }
 
 require_once __DIR__ . '/includes/admin_footer.php';

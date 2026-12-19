@@ -27,7 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_SESSION['csrf_token'])) {
 }
 
 try {
-    $user = AuthMiddleware::authenticate($pdo, $config);
+    $user = AuthMiddleware::authenticateStaff($pdo, $config);
 
     switch ($action) {
         case 'dashboard': AdminController::dashboard($pdo, $user); break;

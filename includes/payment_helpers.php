@@ -181,20 +181,34 @@ function encryptPaymentSecret(string $plaintext): string
         return '';
     }
     if (!function_exists('openssl_encrypt')) {
-        return 'b64:' . base64_encode($plaintext);
+        throw new RuntimeException('OpenSSL extension is required to encrypt payment secrets.');
     }
-    $iv = random_bytes(16);
-    $cipher = openssl_encrypt($plaintext, 'AES-256-CBC', getSecretEncryptionKey(), OPENSSL_RAW_DATA, $iv);
-    if ($cipher === false) {
-        return 'b64:' . base64_encode($plaintext);
+    $iv = random_bytes(12);
+    $tag = '';
+    $cipher = openssl_encrypt($plaintext, 'aes-256-gcm', getSecretEncryptionKey(), OPENSSL_RAW_DATA, $iv, $tag);
+    if ($cipher === false || strlen($tag) !== 16) {
+        throw new RuntimeException('Failed to encrypt payment secret.');
     }
-    return 'enc:' . base64_encode($iv . $cipher);
+    return 'gcm:' . base64_encode($iv . $tag . $cipher);
 }
 
 function decryptPaymentSecret(?string $stored): string
 {
     $stored = trim((string) $stored);
     if ($stored === '') {
+        return '';
+    }
+    if (str_starts_with($stored, 'gcm:') && function_exists('openssl_decrypt')) {
+        $raw = base64_decode(substr($stored, 4), true);
+        if ($raw !== false && strlen($raw) > 28) {
+            $iv = substr($raw, 0, 12);
+            $tag = substr($raw, 12, 16);
+            $cipher = substr($raw, 28);
+            $plain = openssl_decrypt($cipher, 'aes-256-gcm', getSecretEncryptionKey(), OPENSSL_RAW_DATA, $iv, $tag);
+            if ($plain !== false) {
+                return $plain;
+            }
+        }
         return '';
     }
     if (str_starts_with($stored, 'enc:') && function_exists('openssl_decrypt')) {
@@ -225,9 +239,9 @@ function getPaymentSettings(PDO $pdo, bool $includeSecrets = false): array
     $secret = decryptPaymentSecret($row['api_key_secret'] ?? '');
     $webhook = decryptPaymentSecret($row['webhook_secret'] ?? '');
     $mode = in_array(($row['gateway_mode'] ?? 'test'), ['test', 'live'], true) ? $row['gateway_mode'] : 'test';
-    $gateway = in_array(($row['active_gateway'] ?? 'demo_test'), ['razorpay', 'cashfree', 'demo_test'], true)
+    $gateway = in_array(($row['active_gateway'] ?? 'upi_qr'), ['upi_qr', 'razorpay', 'cashfree'], true)
         ? $row['active_gateway']
-        : 'demo_test';
+        : 'upi_qr';
 
     if ($keyId === '') {
         try {
@@ -248,13 +262,28 @@ function getPaymentSettings(PDO $pdo, bool $includeSecrets = false): array
     }
 
     $result = [
-        'gateway_mode'     => $mode,
-        'active_gateway'   => $gateway,
-        'api_key_id'       => $keyId,
-        'has_api_secret'   => $secret !== '',
-        'has_webhook_sec'  => $webhook !== '',
-        'currency'         => (string) ($row['currency'] ?? 'INR'),
-        'updated_at'       => (string) ($row['updated_at'] ?? ''),
+        'gateway_mode'       => $mode,
+        'active_gateway'     => $gateway,
+        'upi_enabled'        => !isset($row['upi_enabled']) || (int) $row['upi_enabled'] === 1,
+        'upi_id'             => trim((string) ($row['upi_id'] ?? 'pyqlab@upi')) ?: 'pyqlab@upi',
+        'upi_merchant_name'  => trim((string) ($row['upi_merchant_name'] ?? 'PYQLAB')) ?: 'PYQLAB',
+        'upi_qr_note_prefix' => trim((string) ($row['upi_qr_note_prefix'] ?? 'PYQ')) ?: 'PYQ',
+        'static_qr_image'    => (string) ($row['static_qr_image'] ?? ''),
+        'api_key_id'         => $keyId,
+        'has_api_secret'     => $secret !== '',
+        'has_webhook_sec'    => $webhook !== '',
+        'currency'           => (string) ($row['currency'] ?? 'INR'),
+        'gst_enabled'        => !isset($row['gst_enabled']) || (int) $row['gst_enabled'] === 1,
+        'gst_rate'           => isset($row['gst_rate']) ? (float) $row['gst_rate'] : 18.00,
+        'gst_mode'           => (($row['gst_mode'] ?? 'exclusive') === 'inclusive') ? 'inclusive' : 'exclusive',
+        'seller_legal_name'  => trim((string) ($row['seller_legal_name'] ?? 'PYQLAB EdTech Pvt Ltd')) ?: 'PYQLAB EdTech Pvt Ltd',
+        'seller_gstin'       => strtoupper(trim((string) ($row['seller_gstin'] ?? ''))),
+        'seller_state'       => trim((string) ($row['seller_state'] ?? 'Uttar Pradesh')) ?: 'Uttar Pradesh',
+        'seller_state_code'  => trim((string) ($row['seller_state_code'] ?? '09')) ?: '09',
+        'seller_address'     => trim((string) ($row['seller_address'] ?? '')),
+        'sac_code'           => trim((string) ($row['sac_code'] ?? '999293')) ?: '999293',
+        'invoice_prefix'     => trim((string) ($row['invoice_prefix'] ?? 'PYQ/26-27/')) ?: 'PYQ/26-27/',
+        'updated_at'         => (string) ($row['updated_at'] ?? ''),
     ];
     if ($includeSecrets) {
         $result['api_key_secret'] = $secret;
@@ -262,6 +291,134 @@ function getPaymentSettings(PDO $pdo, bool $includeSecrets = false): array
     }
     return $result;
 }
+
+function getIndianStatesList(): array
+{
+    return [
+        'Andaman and Nicobar Islands' => '35',
+        'Andhra Pradesh' => '37',
+        'Arunachal Pradesh' => '12',
+        'Assam' => '18',
+        'Bihar' => '10',
+        'Chandigarh' => '04',
+        'Chhattisgarh' => '22',
+        'Dadra and Nagar Haveli and Daman and Diu' => '26',
+        'Delhi' => '07',
+        'Goa' => '30',
+        'Gujarat' => '24',
+        'Haryana' => '06',
+        'Himachal Pradesh' => '02',
+        'Jammu and Kashmir' => '01',
+        'Jharkhand' => '20',
+        'Karnataka' => '29',
+        'Kerala' => '32',
+        'Ladakh' => '38',
+        'Lakshadweep' => '31',
+        'Madhya Pradesh' => '23',
+        'Maharashtra' => '27',
+        'Manipur' => '14',
+        'Meghalaya' => '17',
+        'Mizoram' => '15',
+        'Nagaland' => '13',
+        'Odisha' => '21',
+        'Puducherry' => '34',
+        'Punjab' => '03',
+        'Rajasthan' => '08',
+        'Sikkim' => '11',
+        'Tamil Nadu' => '33',
+        'Telangana' => '36',
+        'Tripura' => '16',
+        'Uttar Pradesh' => '09',
+        'Uttarakhand' => '05',
+        'West Bengal' => '19',
+    ];
+}
+
+function calculateOrderGst(float $netAfterDiscount, array $settings, string $buyerState = ''): array
+{
+    $netAfterDiscount = max(0.0, round($netAfterDiscount, 2));
+    $gstEnabled = !empty($settings['gst_enabled']);
+    $gstRate = $gstEnabled ? max(0.0, (float) ($settings['gst_rate'] ?? 18.00)) : 0.0;
+    $gstMode = (($settings['gst_mode'] ?? 'exclusive') === 'inclusive') ? 'inclusive' : 'exclusive';
+    $sellerState = trim((string) ($settings['seller_state'] ?? 'Uttar Pradesh'));
+    $buyerState = trim($buyerState) !== '' ? trim($buyerState) : $sellerState;
+    $isIntra = strcasecmp($buyerState, $sellerState) === 0;
+
+    if ($netAfterDiscount <= 0.0 || !$gstEnabled || $gstRate <= 0.0) {
+        return [
+            'gst_enabled'    => $gstEnabled,
+            'gst_mode'       => $gstMode,
+            'gst_rate'       => 0.00,
+            'taxable_amount' => $netAfterDiscount,
+            'cgst_amount'    => 0.00,
+            'sgst_amount'    => 0.00,
+            'igst_amount'    => 0.00,
+            'gst_total'      => 0.00,
+            'final_amount'   => $netAfterDiscount,
+            'buyer_state'    => $buyerState,
+            'seller_state'   => $sellerState,
+            'is_intra_state' => $isIntra,
+        ];
+    }
+
+    if ($gstMode === 'inclusive') {
+        $finalAmount = $netAfterDiscount;
+        $taxableAmount = round($finalAmount / (1 + ($gstRate / 100)), 2);
+        $gstTotal = round($finalAmount - $taxableAmount, 2);
+    } else {
+        $taxableAmount = $netAfterDiscount;
+        $gstTotal = round($taxableAmount * ($gstRate / 100), 2);
+        $finalAmount = round($taxableAmount + $gstTotal, 2);
+    }
+
+    if ($isIntra) {
+        $cgst = round($gstTotal / 2, 2);
+        $sgst = round($gstTotal - $cgst, 2);
+        $igst = 0.00;
+    } else {
+        $cgst = 0.00;
+        $sgst = 0.00;
+        $igst = $gstTotal;
+    }
+
+    return [
+        'gst_enabled'    => true,
+        'gst_mode'       => $gstMode,
+        'gst_rate'       => $gstRate,
+        'taxable_amount' => $taxableAmount,
+        'cgst_amount'    => $cgst,
+        'sgst_amount'    => $sgst,
+        'igst_amount'    => $igst,
+        'gst_total'      => $gstTotal,
+        'final_amount'   => $finalAmount,
+        'buyer_state'    => $buyerState,
+        'seller_state'   => $sellerState,
+        'is_intra_state' => $isIntra,
+    ];
+}
+
+function generateSequentialInvoiceNumber(PDO $pdo, array $settings): string
+{
+    $prefix = trim((string) ($settings['invoice_prefix'] ?? 'PYQ/26-27/')) ?: 'PYQ/26-27/';
+    $stmt = $pdo->prepare(
+        'SELECT invoice_number FROM orders WHERE invoice_number LIKE ? ORDER BY id DESC LIMIT 1 FOR UPDATE'
+    );
+    $stmt->execute([$prefix . '%']);
+    $last = (string) ($stmt->fetchColumn() ?: '');
+    $nextNum = 1;
+    if ($last !== '' && str_starts_with($last, $prefix)) {
+        $suffix = substr($last, strlen($prefix));
+        if (preg_match('/^(\d+)/', $suffix, $m)) {
+            $nextNum = ((int) $m[1]) + 1;
+        }
+    } else {
+        $maxSeq = (int) $pdo->query("SELECT COUNT(*) FROM orders WHERE invoice_number IS NOT NULL AND invoice_number != ''")->fetchColumn();
+        $nextNum = $maxSeq + 1;
+    }
+    return $prefix . str_pad((string) $nextNum, 4, '0', STR_PAD_LEFT);
+}
+
+require_once __DIR__ . '/student_access.php';
 
 /**
  * Re-price cart or direct purchase items strictly from MySQL.
@@ -278,7 +435,11 @@ function repriceCheckoutItems(PDO $pdo, string $mode, array $sessionCart, string
         $q = $pdo->prepare('SELECT id, title, exam_category, sub_course_name, price_inr FROM courses WHERE id = ? AND is_active = 1 LIMIT 1');
         $q->execute([$cid]);
         $r = $q->fetch();
-        if (!$r) {
+        $sessUid = !empty($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0;
+        if (!$r
+            || ($sessUid > 0 && isStudentCoursePurchased($pdo, $sessUid, (int) $r['id'], 0, (string) ($r['exam_category'] ?? ''), (string) ($r['sub_course_name'] ?? '')))
+            || countSubExamPublishedPapers($pdo, 0, (string) ($r['exam_category'] ?? ''), (string) ($r['sub_course_name'] ?? '')) < 1
+        ) {
             return;
         }
         $price = round((float) $r['price_inr'], 2);
@@ -528,6 +689,14 @@ function fulfillPaidOrder(PDO $pdo, int $orderId, string $gatewayPaymentId, stri
             $gatewaySignature !== '' ? $gatewaySignature : null,
             $orderId,
         ]);
+
+        // Generate sequential GST Tax Invoice number if not yet assigned
+        if (empty($order['invoice_number'])) {
+            $gstSettings = getPaymentSettings($pdo, false);
+            $invNumber = generateSequentialInvoiceNumber($pdo, $gstSettings);
+            $pdo->prepare('UPDATE orders SET invoice_number = ? WHERE id = ? AND (invoice_number IS NULL OR invoice_number = "")')
+                ->execute([$invNumber, $orderId]);
+        }
 
         // 2. Increment coupon usage & record coupon_usages
         if ($couponId > 0 || $couponCode !== '') {

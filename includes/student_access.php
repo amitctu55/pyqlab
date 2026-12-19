@@ -15,6 +15,40 @@ if (!function_exists('normExamCode')) {
     }
 }
 
+if (!function_exists('countSubExamPublishedPapers')) {
+    /**
+     * Count live published year-wise papers for a sub-exam (by sub_exam_id or exam+sub_exam codes).
+     */
+    function countSubExamPublishedPapers(PDO $pdo, int $subExamId = 0, string $examCategory = '', string $subCourseName = ''): int
+    {
+        try {
+            if ($subExamId > 0) {
+                $stmt = $pdo->prepare(
+                    'SELECT COUNT(*) FROM year_wise_papers
+                     WHERE sub_exam_id = ? AND status = "published" AND is_live = 1'
+                );
+                $stmt->execute([$subExamId]);
+                return (int) $stmt->fetchColumn();
+            }
+            if ($examCategory !== '' && $subCourseName !== '') {
+                $stmt = $pdo->prepare(
+                    'SELECT COUNT(ywp.id)
+                     FROM year_wise_papers ywp
+                     JOIN sub_exams se ON se.id = ywp.sub_exam_id
+                     JOIN exam_categories ec ON ec.id = se.exam_category_id
+                     WHERE REPLACE(UPPER(ec.exam_code), "_", " ") = REPLACE(UPPER(?), "_", " ")
+                       AND REPLACE(UPPER(se.sub_exam_code), "_", " ") = REPLACE(UPPER(?), "_", " ")
+                       AND ywp.status = "published"
+                       AND ywp.is_live = 1'
+                );
+                $stmt->execute([$examCategory, $subCourseName]);
+                return (int) $stmt->fetchColumn();
+            }
+        } catch (Throwable) {}
+        return 0;
+    }
+}
+
 function healMissingSubscriptions(PDO $pdo, int $studentId): void
 {
     if ($studentId <= 0) {
@@ -131,6 +165,50 @@ function getStudentActiveSubscriptions(PDO $pdo, int $studentId): array
     return $deduped;
 }
 
+if (!function_exists('isStudentCoursePurchased')) {
+    /**
+     * Check if a logged-in student already owns a Sub-Exam / Course (or active Pass Plan).
+     */
+    function isStudentCoursePurchased(
+        PDO $pdo,
+        int $studentId,
+        int $courseId,
+        int $subExamId = 0,
+        string $examCode = '',
+        string $subExamCode = '',
+        ?array $preloadedSubs = null
+    ): bool {
+        if ($studentId <= 0) {
+            return false;
+        }
+        $subs = $preloadedSubs ?? getStudentActiveSubscriptions($pdo, $studentId);
+        $normExam = normExamCode($examCode);
+        $normSub = strtoupper(trim($subExamCode));
+
+        foreach ($subs as $sub) {
+            $type = strtolower((string) ($sub['item_type'] ?? ''));
+            $itemId = trim((string) ($sub['item_id'] ?? ''));
+            $itemName = strtoupper((string) ($sub['item_name'] ?? ''));
+
+            if (defined('ENABLE_PASS_PLANS') && ENABLE_PASS_PLANS && in_array($type, ['pass_plan', 'pass'], true)) {
+                return true;
+            }
+            if (in_array($type, ['sub_course', 'course', 'sub_exam'], true)) {
+                if ($type === 'sub_exam' && $subExamId > 0 && $itemId === (string) $subExamId) {
+                    return true;
+                }
+                if ($courseId > 0 && $itemId === (string) $courseId) {
+                    return true;
+                }
+                if ($normExam !== '' && $normSub !== '' && str_contains($itemName, $normExam) && str_contains($itemName, $normSub)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+}
+
 function hasStudentTestAccess(PDO $pdo, int $studentId, int $testId = 0, int $ywpId = 0, int $paperId = 0): array
 {
     $examCode = '';
@@ -160,7 +238,7 @@ function hasStudentTestAccess(PDO $pdo, int $studentId, int $testId = 0, int $yw
             $isFree = ((int) $row['is_free_trial'] === 1) || ($row['sub_access_type'] === 'free');
             $subExamRow = [
                 'sub_exam_id' => $subExamId,
-                'course_id' => (int) ($row['course_id'] ?: 1),
+                'course_id' => (int) ($row['course_id'] ?? 0),
                 'sub_exam_code' => (string) $row['sub_exam_code'],
                 'sub_exam_full_name' => (string) $row['sub_exam_full_name'],
                 'exam_code' => $examCode,
@@ -184,7 +262,7 @@ function hasStudentTestAccess(PDO $pdo, int $studentId, int $testId = 0, int $yw
             $isFree = ($row['access_type'] === 'free');
             $subExamRow = [
                 'sub_exam_id' => 0,
-                'course_id' => (int) ($row['course_id'] ?: 1),
+                'course_id' => (int) ($row['course_id'] ?? 0),
                 'sub_exam_code' => 'FULL',
                 'sub_exam_full_name' => $examCode . ' Complete PYQ Pack',
                 'exam_code' => $examCode,
@@ -212,7 +290,7 @@ function hasStudentTestAccess(PDO $pdo, int $studentId, int $testId = 0, int $yw
             $isFree = ($row['access_type'] === 'free');
             $subExamRow = [
                 'sub_exam_id' => 0,
-                'course_id' => (int) ($row['course_id'] ?: 1),
+                'course_id' => (int) ($row['course_id'] ?? 0),
                 'sub_exam_code' => 'FULL',
                 'sub_exam_full_name' => $examCode . ' Complete PYQ Pack',
                 'exam_code' => $examCode,
@@ -239,8 +317,8 @@ function hasStudentTestAccess(PDO $pdo, int $studentId, int $testId = 0, int $yw
         $type = strtolower((string) ($sub['item_type'] ?? ''));
         $itemId = trim((string) ($sub['item_id'] ?? ''));
 
-        // Rule A: All-Access Pass Plan
-        if (in_array($type, ['pass_plan', 'pass'], true)) {
+        // Rule A: All-Access Pass Plan (only when Pass Plans are enabled)
+        if (ENABLE_PASS_PLANS && in_array($type, ['pass_plan', 'pass'], true)) {
             return ['allowed' => true, 'reason' => 'pass_plan', 'subscription' => $sub, 'sub_exam' => $subExamRow];
         }
 

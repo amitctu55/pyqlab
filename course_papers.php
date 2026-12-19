@@ -81,12 +81,22 @@ if ($subExamId > 0) {
         'SELECT ywp.*,
                 (SELECT COUNT(*) FROM pyq_questions pq WHERE pq.paper_id = ywp.id AND pq.status = "published") AS question_count
          FROM year_wise_papers ywp
-         WHERE ywp.sub_exam_id = ? AND ywp.status = "published"
+         WHERE ywp.sub_exam_id = ? AND ywp.status = "published" AND ywp.is_live = 1
          ORDER BY ywp.paper_year ASC, ywp.id ASC'
     );
     $ypStmt->execute([$subExamId]);
     $publishedPapers = $ypStmt->fetchAll();
 }
+$hasPapers = count($publishedPapers) >= 1;
+$firstUploadedPaper = null;
+foreach ($publishedPapers as $ppRow) {
+    if ((int) ($ppRow['question_count'] ?? 0) > 0) {
+        $firstUploadedPaper = $ppRow;
+        break;
+    }
+}
+$portalNotice = $_SESSION['portal_error'] ?? null;
+unset($_SESSION['portal_error']);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -119,12 +129,20 @@ if ($subExamId > 0) {
   </header>
 
   <main class="max-w-6xl w-full mx-auto px-4 py-8 flex-1 space-y-6">
+    <?php if ($portalNotice): ?>
+      <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm font-bold flex items-center justify-between">
+        <span><?= htmlspecialchars((string) $portalNotice, ENT_QUOTES, 'UTF-8') ?></span>
+        <button type="button" onclick="this.parentElement.remove()" class="text-base leading-none">&times;</button>
+      </div>
+    <?php endif; ?>
     <!-- Course Header Banner -->
     <div class="bg-[#064E3B] text-white rounded-2xl p-6 sm:p-8 shadow-md flex flex-wrap items-center justify-between gap-6">
       <div class="space-y-2">
         <div class="flex flex-wrap items-center gap-2">
           <span class="px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-xs font-extrabold uppercase"><?= htmlspecialchars($course['exam_category'], ENT_QUOTES, 'UTF-8') ?></span>
-          <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/25 text-emerald-100 text-xs font-bold">1st Paper (2011) Free</span>
+          <?php if ($firstUploadedPaper !== null): ?>
+            <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/25 text-emerald-100 text-xs font-bold">1st Paper (<?= (int) $firstUploadedPaper['paper_year'] ?>) Free</span>
+          <?php endif; ?>
           <?php if ($isUnlocked): ?>
             <span class="px-2.5 py-0.5 rounded-full bg-emerald-400 text-[#064E3B] text-xs font-extrabold">
               ✓ <?= $activePass ? 'Unlocked via ' . htmlspecialchars($activePass['item_name'], ENT_QUOTES, 'UTF-8') : 'Course Unlocked' ?>
@@ -141,6 +159,7 @@ if ($subExamId > 0) {
             <span class="text-xs text-emerald-100">Full 16-Year PYQs</span>
             <span class="text-2xl font-black text-white">₹<?= number_format((float) $course['price_inr'], 0) ?></span>
           </div>
+          <?php if ($hasPapers): ?>
           <div class="grid grid-cols-2 gap-2 text-xs">
             <form action="cart_action.php" method="POST">
               <input type="hidden" name="item_type" value="course">
@@ -155,12 +174,17 @@ if ($subExamId > 0) {
               <button type="submit" class="w-full py-2 rounded-lg bg-[#F97316] hover:bg-orange-600 text-white font-extrabold transition">Buy Now →</button>
             </form>
           </div>
+          <?php else: ?>
+            <button type="button" disabled class="w-full py-2 rounded-lg bg-white/15 text-emerald-100/80 text-xs font-bold cursor-not-allowed">
+              Coming Soon — No Papers Uploaded Yet
+            </button>
+          <?php endif; ?>
         </div>
       <?php endif; ?>
     </div>
 
-    <?php if ($isFreeHighlight && !empty($publishedPapers)):
-      $freePaper = $publishedPapers[0];
+    <?php if ($isFreeHighlight && $firstUploadedPaper !== null):
+      $freePaper = $firstUploadedPaper;
     ?>
       <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
         <div>
@@ -181,15 +205,23 @@ if ($subExamId > 0) {
     <?php else: ?>
     <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <?php foreach ($publishedPapers as $yp):
-        $isFirstFree = ((int) $yp['is_free_trial'] === 1) || (($subExam['access_type'] ?? 'paid') === 'free');
-        $canOpen = $isFirstFree || $isUnlocked;
+        $qCount = (int) ($yp['question_count'] ?? 0);
+        $isUploaded = $qCount > 0;
+        $isFirstFree = $isUploaded && (
+            ($firstUploadedPaper !== null && (int) $yp['id'] === (int) $firstUploadedPaper['id'])
+            || ((int) $yp['is_free_trial'] === 1)
+            || (($subExam['access_type'] ?? 'paid') === 'free')
+        );
+        $canOpen = $isUploaded && ($isFirstFree || $isUnlocked);
         $launchUrl = 'exam-simulator.php?ywp_id=' . (int) $yp['id'];
       ?>
-      <div class="bg-white rounded-xl border <?= $isFirstFree ? 'border-emerald-400 ring-1 ring-emerald-200' : 'border-slate-200' ?> p-4 shadow-xs flex flex-col justify-between">
+      <div class="rounded-xl border <?= !$isUploaded ? 'bg-slate-50/80 border-slate-200 opacity-80' : ($isFirstFree ? 'bg-white border-emerald-400 ring-1 ring-emerald-200' : 'bg-white border-slate-200') ?> p-4 shadow-xs flex flex-col justify-between">
         <div>
           <div class="flex items-center justify-between mb-2">
-            <span class="text-lg font-black text-navy"><?= (int) $yp['paper_year'] ?></span>
-            <?php if ($isFirstFree): ?>
+            <span class="text-lg font-black <?= $isUploaded ? 'text-navy' : 'text-slate-500' ?>"><?= (int) $yp['paper_year'] ?></span>
+            <?php if (!$isUploaded): ?>
+              <span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[10px] font-bold">Not Uploaded</span>
+            <?php elseif ($isFirstFree): ?>
               <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase">1st Paper Free</span>
             <?php elseif ($canOpen): ?>
               <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">✓ Unlocked</span>
@@ -197,17 +229,22 @@ if ($subExamId > 0) {
               <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">🔒 Locked — Buy Sub-Exam to Unlock</span>
             <?php endif; ?>
           </div>
-          <div class="text-xs font-bold text-slate-700"><?= htmlspecialchars((string) $yp['paper_title'], ENT_QUOTES, 'UTF-8') ?></div>
+          <div class="text-xs font-bold <?= $isUploaded ? 'text-slate-700' : 'text-slate-500' ?>"><?= htmlspecialchars((string) $yp['paper_title'], ENT_QUOTES, 'UTF-8') ?></div>
           <div class="text-[11px] text-slate-500 mt-1">
-            <?= (int) $yp['question_count'] ?> Qs &bull; <?= (int) $yp['duration_mins'] ?> Mins &bull; Bilingual EN / हिंदी
-            <?php if (!$isFirstFree && !$canOpen && !empty($yp['paper_price']) && (float) $yp['paper_price'] > 0): ?>
+            <?= $qCount ?> Qs &bull; <?= (int) $yp['duration_mins'] ?> Mins &bull; Bilingual EN / हिंदी
+            <?php if ($isUploaded && !$isFirstFree && !$canOpen && !empty($yp['paper_price']) && (float) $yp['paper_price'] > 0): ?>
               &bull; <span class="font-bold text-navy">₹<?= number_format((float) $yp['paper_price'], 0) ?> / Paper</span>
             <?php endif; ?>
           </div>
         </div>
 
         <div class="mt-4 pt-3 border-t border-slate-100">
-          <?php if ($canOpen): ?>
+          <?php if (!$isUploaded): ?>
+            <button type="button" disabled style="pointer-events: none;"
+                    class="w-full py-2 rounded-lg bg-slate-200 text-slate-500 text-center text-xs font-bold cursor-not-allowed">
+              Coming Soon
+            </button>
+          <?php elseif ($canOpen): ?>
             <a href="<?= $launchUrl ?>"
                class="block w-full py-2 rounded-lg <?= $isFirstFree ? 'bg-[#064E3B] hover:bg-emerald-900' : 'bg-[#F97316] hover:bg-orange-600' ?> text-white text-center text-xs font-extrabold transition">
               <?= $isFirstFree ? 'Attempt Free &rarr;' : 'Start Paper &rarr;' ?>

@@ -12,3 +12,4 @@ Thumbs.db
 .env
 
 config/env.prod.php
+database/upchar5510_pyqlab_dump.*

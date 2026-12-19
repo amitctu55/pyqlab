@@ -151,6 +151,7 @@ function getInitials(name) {
 function renderStaffTable() {
   const q = (document.getElementById('staff-search').value || '').trim().toLowerCase();
   const rows = rbacState.staff.filter(u => {
+    if (u.role_slug === 'student') return false;
     if (!q) return true;
     return [u.full_name, u.email, u.role_name].join(' ').toLowerCase().includes(q);
   });
@@ -166,12 +167,13 @@ function renderStaffTable() {
     const active = u.status === 'active';
     const actions = rbacState.canEdit ? `
       <div class="flex justify-end gap-1.5">
+        <a href="staff-profile.php?id=${Number(u.id)}" class="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-bold text-navy hover:bg-emerald-100">View Profile</a>
         <button type="button" onclick="openStaffModal(${Number(u.id)})" class="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-navy hover:bg-emerald-50">Edit</button>
         <button type="button" onclick="resetStaffPwd(${Number(u.id)})" class="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-200">Reset Pass</button>
         <button type="button" onclick="toggleStaffStatus(${Number(u.id)}, '${active ? 'suspended' : 'active'}')" class="rounded-lg px-2.5 py-1 text-[11px] font-bold ${active ? 'bg-red-50 text-red-600 hover:bg-red-100' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}">
           ${active ? 'Deactivate' : 'Activate'}
         </button>
-      </div>` : '<span class="text-slate-400">View Only</span>';
+      </div>` : `<a href="staff-profile.php?id=${Number(u.id)}" class="rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-navy">View Profile</a>`;
 
     return `
       <tr class="hover:bg-slate-50/70">
@@ -179,7 +181,7 @@ function renderStaffTable() {
           <div class="flex items-center gap-2.5">
             <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-extrabold text-navy">${escapeHtml(getInitials(u.full_name))}</span>
             <div>
-              <div class="font-bold text-navy">${escapeHtml(u.full_name)}</div>
+              <a href="staff-profile.php?id=${Number(u.id)}" class="font-bold text-navy hover:underline">${escapeHtml(u.full_name)}</a>
               <div class="text-[11px] text-slate-400">${escapeHtml(u.phone || '—')}</div>
             </div>
           </div>

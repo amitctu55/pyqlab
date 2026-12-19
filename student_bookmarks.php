@@ -60,14 +60,28 @@ require_once __DIR__ . '/includes/student_header.php';
 
 $bmStmt = $pdo->prepare(
     'SELECT sb.id AS bookmark_id, sb.question_id, sb.paper_id, sb.personal_note, sb.revision_status, sb.created_at,
-            q.exam_year, q.question_type, q.question_en, q.question_hi, q.options_en, q.options_hi,
-            q.correct_option, q.explanation_en, q.explanation_hi, q.difficulty,
-            e.code AS exam_code, COALESCE(ep.title, "") AS paper_title
+            COALESCE(ywp.paper_year, q.exam_year, 0) AS exam_year,
+            COALESCE(pq.question_type, q.question_type, "mcq") AS question_type,
+            COALESCE(pq.question_en, q.question_en) AS question_en,
+            COALESCE(pq.question_hi, q.question_hi) AS question_hi,
+            pq.options_json AS pq_options_json,
+            q.options_en AS q_options_en,
+            q.options_hi AS q_options_hi,
+            COALESCE(pq.correct_option, q.correct_option) AS correct_option,
+            COALESCE(pq.explanation_en, q.explanation_en) AS explanation_en,
+            COALESCE(pq.explanation_hi, q.explanation_hi) AS explanation_hi,
+            COALESCE(q.difficulty, "medium") AS difficulty,
+            COALESCE(ec.exam_code, e.code, "EXAM") AS exam_code,
+            COALESCE(ywp.paper_title, ep.title, "") AS paper_title
      FROM student_bookmarks sb
-     JOIN questions q ON q.id = sb.question_id
-     JOIN exams e ON e.id = q.exam_id
+     LEFT JOIN pyq_questions pq ON pq.id = sb.question_id
+     LEFT JOIN year_wise_papers ywp ON ywp.id = COALESCE(sb.paper_id, pq.paper_id)
+     LEFT JOIN exam_categories ec ON ec.id = pq.exam_category_id
+     LEFT JOIN questions q ON q.id = sb.question_id AND pq.id IS NULL
+     LEFT JOIN exams e ON e.id = q.exam_id
      LEFT JOIN exam_papers ep ON ep.id = COALESCE(sb.paper_id, q.paper_id)
      WHERE sb.user_id = ?
+       AND (pq.id IS NOT NULL OR q.id IS NOT NULL)
      ORDER BY sb.id DESC'
 );
 $bmStmt->execute([$userId]);
@@ -82,17 +96,27 @@ foreach ($rawBookmarks as $b) {
     } else {
         $toReviseCnt++;
     }
+    $optsEn = [];
+    $optsHi = [];
+    if (!empty($b['pq_options_json'])) {
+        $decoded = json_decode((string) $b['pq_options_json'], true) ?: [];
+        $optsEn = $decoded['en'] ?? $decoded;
+        $optsHi = $decoded['hi'] ?? [];
+    } else {
+        $optsEn = json_decode((string) ($b['q_options_en'] ?? ''), true) ?: [];
+        $optsHi = json_decode((string) ($b['q_options_hi'] ?? ''), true) ?: [];
+    }
     $bookmarks[] = [
         'bookmark_id' => (int) $b['bookmark_id'],
         'question_id' => (int) $b['question_id'],
-        'exam_code' => (string) $b['exam_code'],
+        'exam_code' => str_replace('_', ' ', strtoupper((string) $b['exam_code'])),
         'exam_year' => (int) $b['exam_year'],
         'paper_title' => (string) $b['paper_title'],
         'difficulty' => (string) $b['difficulty'],
         'question_en' => (string) $b['question_en'],
         'question_hi' => (string) ($b['question_hi'] ?? ''),
-        'options_en' => json_decode((string) $b['options_en'], true) ?: [],
-        'options_hi' => json_decode((string) ($b['options_hi'] ?? ''), true) ?: [],
+        'options_en' => $optsEn,
+        'options_hi' => $optsHi,
         'correct_option' => strtoupper((string) $b['correct_option']),
         'explanation_en' => (string) ($b['explanation_en'] ?? ''),
         'explanation_hi' => (string) ($b['explanation_hi'] ?? ''),

@@ -75,7 +75,7 @@ if ($sessionUser && ($sessionUser['status'] ?? '') === 'active' && ($sessionUser
           }
         });
         if (!res.user || res.user.role_slug === 'student') {
-          throw new Error('Staff or Admin account required.');
+          throw new Error('Student accounts cannot access the Admin Panel. Please use the Student Login.');
         }
         Auth.setSession(res.token, res.user);
         showToast(`Welcome, ${res.user.full_name}!`);

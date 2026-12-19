@@ -10,6 +10,7 @@ $homeMentors = [];
 $homeAchievements = [];
 $homeGallery = [];
 $homeFaqs = [];
+$homeTestimonials = [];
 try {
     $homePlans = $pdo->query('SELECT * FROM pass_plans WHERE is_active = 1 ORDER BY sort_order ASC, id ASC LIMIT 3')->fetchAll();
 } catch (Throwable) {}
@@ -46,6 +47,9 @@ try {
 } catch (Throwable) {}
 try {
     $homeFaqs = $pdo->query('SELECT question_en, answer_en FROM faqs WHERE is_visible = 1 ORDER BY sort_order ASC, id ASC LIMIT 5')->fetchAll();
+} catch (Throwable) {}
+try {
+    $homeTestimonials = $pdo->query('SELECT id, name, category, designation_or_exam, photo, quote, rating FROM testimonials WHERE is_active = 1 ORDER BY display_order ASC, id DESC')->fetchAll();
 } catch (Throwable) {}
 ?>
 
@@ -186,7 +190,7 @@ try {
     </section>
     <?php endif; ?>
 
-    <?php if ($cmsEnabled('show_pass_plans_section') && !empty($homePlans)): ?>
+    <?php if (ENABLE_PASS_PLANS && $cmsEnabled('show_pass_plans_section') && !empty($homePlans)): ?>
     <!-- Featured Pass Plans Preview -->
     <section class="bg-white rounded-3xl border border-[#E2E8F0] p-6 sm:p-8 card-elevation">
       <div class="flex flex-wrap items-end justify-between gap-3 mb-6">
@@ -289,6 +293,102 @@ try {
         <?php endforeach; ?>
       </div>
     </section>
+    <?php endif; ?>
+
+    <?php if ($cmsEnabled('show_testimonials_section') && !empty($homeTestimonials)): ?>
+    <!-- Testimonials Section (Selected Officers & Students) -->
+    <section id="testimonialsSection" class="bg-white rounded-3xl border border-[#E2E8F0] p-6 sm:p-8 card-elevation space-y-6">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div class="text-[11px] font-bold uppercase tracking-[0.06em] accent-text">REVIEWS &amp; SUCCESS STORIES</div>
+          <h2 class="text-2xl font-extrabold text-[#0F172A] mt-1">Trusted by Selected Officers &amp; Aspirants</h2>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 text-xs font-bold" id="testimonialFilterTabs">
+          <button type="button" onclick="filterTestimonials('all')" data-tcat="all"
+                  class="t-filter-btn px-3.5 py-2 rounded-xl accent-bg text-white transition">
+            All (<?= count($homeTestimonials) ?>)
+          </button>
+          <button type="button" onclick="filterTestimonials('officer')" data-tcat="officer"
+                  class="t-filter-btn px-3.5 py-2 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A] hover:border-[#94A3B8] transition">
+            Selected Officers
+          </button>
+          <button type="button" onclick="filterTestimonials('student')" data-tcat="student"
+                  class="t-filter-btn px-3.5 py-2 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A] hover:border-[#94A3B8] transition">
+            Students / Aspirants
+          </button>
+        </div>
+      </div>
+
+      <div id="testimonialsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <?php foreach ($homeTestimonials as $tm):
+          $isOfficer = ($tm['category'] === 'officer');
+          $tName = (string) $tm['name'];
+          $tParts = preg_split('/\s+/', trim($tName)) ?: ['PY'];
+          $tInitials = strtoupper(substr($tParts[0], 0, 1) . (isset($tParts[1]) ? substr($tParts[1], 0, 1) : ''));
+          $tPhoto = trim((string) ($tm['photo'] ?? ''));
+          $tRating = max(1, min(5, (int) ($tm['rating'] ?? 5)));
+        ?>
+        <article data-testimonial-card data-tcategory="<?= $isOfficer ? 'officer' : 'student' ?>"
+                 class="rounded-2xl border p-5 flex flex-col justify-between space-y-4 accent-border-hover <?= $isOfficer ? 'bg-gradient-to-br from-[#F0F9FF] to-[#F8FAFC] border-[#BAE6FD]' : 'bg-[#F8FAFC] border-[#E2E8F0]' ?>">
+          <div class="space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <?php if ($isOfficer): ?>
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#081833] text-white text-[10px] font-extrabold uppercase tracking-wider">
+                  ★ Selected Officer
+                </span>
+              <?php else: ?>
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full accent-soft-bg accent-text text-[10px] font-extrabold uppercase tracking-wider">
+                  Aspirant Review
+                </span>
+              <?php endif; ?>
+
+              <span class="text-amber-500 text-xs font-bold tracking-tight" aria-label="<?= $tRating ?> out of 5 stars">
+                <?= str_repeat('★', $tRating) . str_repeat('☆', 5 - $tRating) ?>
+              </span>
+            </div>
+
+            <p class="text-xs sm:text-[13px] text-[#334155] leading-relaxed italic">
+              &ldquo;<?= htmlspecialchars((string) $tm['quote'], ENT_QUOTES, 'UTF-8') ?>&rdquo;
+            </p>
+          </div>
+
+          <div class="pt-3 border-t border-[#E2E8F0] flex items-center gap-3">
+            <?php if ($tPhoto !== ''): ?>
+              <img src="<?= htmlspecialchars($tPhoto, ENT_QUOTES, 'UTF-8') ?>"
+                   alt="<?= htmlspecialchars($tName, ENT_QUOTES, 'UTF-8') ?>"
+                   class="w-10 h-10 rounded-full object-cover border border-[#CBD5E1] shrink-0">
+            <?php else: ?>
+              <div class="w-10 h-10 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0 <?= $isOfficer ? 'bg-[#081833] text-white' : 'accent-soft-bg accent-text' ?>">
+                <?= htmlspecialchars($tInitials, ENT_QUOTES, 'UTF-8') ?>
+              </div>
+            <?php endif; ?>
+            <div class="min-w-0">
+              <div class="text-sm font-extrabold text-[#0F172A] truncate"><?= htmlspecialchars($tName, ENT_QUOTES, 'UTF-8') ?></div>
+              <div class="text-[11px] font-semibold truncate <?= $isOfficer ? 'accent-text' : 'text-[#64748B]' ?>">
+                <?= htmlspecialchars((string) $tm['designation_or_exam'], ENT_QUOTES, 'UTF-8') ?>
+              </div>
+            </div>
+          </div>
+        </article>
+        <?php endforeach; ?>
+      </div>
+    </section>
+
+    <script>
+      function filterTestimonials(cat) {
+        document.querySelectorAll('#testimonialFilterTabs .t-filter-btn').forEach(function (btn) {
+          const active = btn.getAttribute('data-tcat') === cat;
+          btn.className = active
+            ? 't-filter-btn px-3.5 py-2 rounded-xl accent-bg text-white transition'
+            : 't-filter-btn px-3.5 py-2 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A] hover:border-[#94A3B8] transition';
+        });
+        document.querySelectorAll('#testimonialsGrid [data-testimonial-card]').forEach(function (card) {
+          const match = cat === 'all' || card.getAttribute('data-tcategory') === cat;
+          card.classList.toggle('hidden', !match);
+        });
+      }
+    </script>
     <?php endif; ?>
 
     <?php if ($cmsEnabled('show_gallery_section') && !empty($homeGallery)): ?>

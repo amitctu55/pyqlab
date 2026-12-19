@@ -8,14 +8,19 @@ $activeNav = 'my-profile-password.php';
 require_once __DIR__ . '/includes/admin_header.php';
 ?>
 
-<div class="mb-6">
-  <h1 class="text-2xl font-extrabold text-navy">My Profile &amp; Security</h1>
-  <p class="mt-0.5 text-sm text-slate-600">Manage your admin account details, avatar, and password security.</p>
+<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+  <div>
+    <h1 class="text-2xl font-extrabold text-navy">My Profile &amp; Security</h1>
+    <p class="mt-0.5 text-sm text-slate-600">Manage your admin account details, avatar, and password security.</p>
+  </div>
+  <a href="staff-profile.php?id=<?= (int) $adminUser['id'] ?>" class="rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white hover:bg-emerald-900">
+    View Full Workspace &amp; Permissions &rarr;
+  </a>
 </div>
 
 <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
   <!-- Left Card: Account Profile -->
-  <form id="profile-form" class="space-y-4 rounded-2xl border border-emerald-950/10 bg-white p-6 shadow-sm lg:col-span-6">
+  <form id="profile-form" data-lock-form="true" data-lock-label="✎ Edit Profile" class="space-y-4 rounded-2xl border border-emerald-950/10 bg-white p-6 shadow-sm lg:col-span-6">
     <div class="flex items-center justify-between border-b border-slate-100 pb-4">
       <div class="flex items-center gap-3.5">
         <img id="prof-avatar-img" src="../assets/images/favicon.png" alt="Avatar" class="h-14 w-14 rounded-full border border-emerald-200 object-cover" />
@@ -155,6 +160,7 @@ document.getElementById('profile-form').addEventListener('submit', async (e) => 
     Auth.setSession(Auth.getToken(), res.user);
     const hdrName = document.getElementById('adminUserName');
     if (hdrName) hdrName.textContent = res.user.full_name;
+    if (window.EditLock) window.EditLock.lock(document.getElementById('profile-form'));
     showToast('Profile updated');
   } catch (err) { showToast(err.message, true); }
 });

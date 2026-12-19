@@ -146,14 +146,16 @@ $unlockedTestUrl = $_SESSION['last_unlocked_test_url'] ?? ($_SESSION['return_to_
 $unlockedTestLabel = $_SESSION['last_unlocked_test_label'] ?? ($_SESSION['return_to_test_label'] ?? 'Unlocked Test');
 
 $upsellPlan = null;
-try {
-    $upsellPlan = $pdo->query('SELECT id, name, price_inr FROM plans WHERE is_active = 1 ORDER BY price_inr ASC LIMIT 1, 1')->fetch()
-        ?: $pdo->query('SELECT id, name, price_inr FROM plans WHERE is_active = 1 ORDER BY price_inr ASC LIMIT 1')->fetch();
-} catch (Throwable) {
+if (ENABLE_PASS_PLANS) {
     try {
-        $upsellPlan = $pdo->query('SELECT id, name, price_inr FROM pass_plans WHERE is_active = 1 ORDER BY price_inr ASC LIMIT 1, 1')->fetch()
-            ?: $pdo->query('SELECT id, name, price_inr FROM pass_plans WHERE is_active = 1 ORDER BY price_inr ASC LIMIT 1')->fetch();
-    } catch (Throwable) {}
+        $upsellPlan = $pdo->query('SELECT id, name, price_inr FROM plans WHERE is_active = 1 ORDER BY price_inr ASC LIMIT 1, 1')->fetch()
+            ?: $pdo->query('SELECT id, name, price_inr FROM plans WHERE is_active = 1 ORDER BY price_inr ASC LIMIT 1')->fetch();
+    } catch (Throwable) {
+        try {
+            $upsellPlan = $pdo->query('SELECT id, name, price_inr FROM pass_plans WHERE is_active = 1 ORDER BY price_inr ASC LIMIT 1, 1')->fetch()
+                ?: $pdo->query('SELECT id, name, price_inr FROM pass_plans WHERE is_active = 1 ORDER BY price_inr ASC LIMIT 1')->fetch();
+        } catch (Throwable) {}
+    }
 }
 ?>
 <!DOCTYPE html>
@@ -259,15 +261,21 @@ try {
         </div>
         <h2 class="text-xl font-extrabold text-[#0F172A]">Your study cart is empty</h2>
         <p class="text-sm text-[#64748B] max-w-md mx-auto mt-2">
-          Add individual exam courses (UPSC, UPPSC, BPSC, UGC NET) or unlock everything with an all-access PYQLAB Pass Plan.
+          <?= ENABLE_PASS_PLANS ? 'Add individual exam courses (UPSC, UPPSC, BPSC, UGC NET) or unlock everything with an all-access PYQLAB Pass Plan.' : 'Add individual exam courses or test series (UPSC CSE, CSAT, CAPF, UPPSC, BPSC, UGC NET) to begin.' ?>
         </p>
         <div class="flex flex-wrap justify-center gap-3 mt-6">
-          <a href="index.php#courses" class="px-5 py-2.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-bold shadow-xs transition">
+          <a href="courses.php" class="px-5 py-2.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-bold shadow-xs transition">
             Browse Courses
           </a>
+          <?php if (ENABLE_PASS_PLANS): ?>
           <a href="index.php#passPlansSection" class="px-5 py-2.5 rounded-xl bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] text-xs font-bold transition">
             View Pass Plans
           </a>
+          <?php else: ?>
+          <a href="test-series.php" class="px-5 py-2.5 rounded-xl bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] text-xs font-bold transition">
+            Browse Test Series
+          </a>
+          <?php endif; ?>
         </div>
       </div>
     <?php else: ?>
@@ -315,7 +323,7 @@ try {
             </div>
           <?php endforeach; ?>
 
-          <?php if ($upsellPlan): ?>
+          <?php if (ENABLE_PASS_PLANS && $upsellPlan): ?>
             <div class="bg-gradient-to-r from-[#EFF6FF] to-[#F0FDF4] border border-[#BAE6FD] rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <div class="text-[11px] font-extrabold uppercase tracking-wide text-[#0284C7]">Smart Upgrade</div>
@@ -392,6 +400,77 @@ try {
           </div>
         </aside>
       </div>
+    <?php endif; ?>
+
+    <?php
+      $myOrders = [];
+      $cartUid = !empty($_SESSION['student_id']) ? (int) $_SESSION['student_id'] : (!empty($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0);
+      if ($cartUid > 0) {
+          try {
+              $moStmt = $pdo->prepare(
+                  'SELECT o.*,
+                          (SELECT GROUP_CONCAT(oi.item_title SEPARATOR ", ") FROM order_items oi WHERE oi.order_id = o.id) AS items_summary
+                   FROM orders o
+                   WHERE o.user_id = ?
+                   ORDER BY o.id DESC
+                   LIMIT 15'
+              );
+              $moStmt->execute([$cartUid]);
+              $myOrders = $moStmt->fetchAll();
+          } catch (Throwable) {}
+      }
+      if (!empty($myOrders)):
+    ?>
+      <section class="mt-8 bg-white rounded-3xl border border-[#E2E8F0] p-6 shadow-xs space-y-4">
+        <div class="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+          <div>
+            <h2 class="text-lg font-extrabold text-[#0F172A]">My Orders &amp; Verification Status</h2>
+            <p class="text-xs text-[#64748B]">Track UPI UTR verification, approvals, and receipts</p>
+          </div>
+        </div>
+        <div class="space-y-3">
+          <?php foreach ($myOrders as $mo):
+            $st = (string) ($mo['payment_status'] ?? $mo['status']);
+            $ordNum = (string) ($mo['order_number'] ?: $mo['order_uid']);
+            if (in_array($st, ['paid', 'success'], true)) {
+                $stBadge = '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">✓ Approved / Unlocked</span>';
+            } elseif ($st === 'pending_verification') {
+                $stBadge = '<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-extrabold">⏳ Pending Verification</span>';
+            } elseif ($st === 'rejected') {
+                $stBadge = '<span class="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[11px] font-extrabold">✕ Rejected</span>';
+            } else {
+                $stBadge = '<span class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">' . htmlspecialchars(ucfirst($st), ENT_QUOTES, 'UTF-8') . '</span>';
+            }
+          ?>
+            <div class="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-mono font-extrabold text-[#0F172A]"><?= htmlspecialchars($ordNum, ENT_QUOTES, 'UTF-8') ?></span>
+                  <?= $stBadge ?>
+                  <?php if (!empty($mo['utr_number'])): ?>
+                    <span class="px-2 py-0.5 rounded bg-white border border-slate-200 font-mono text-[11px] text-slate-600">UTR: <?= htmlspecialchars((string) $mo['utr_number'], ENT_QUOTES, 'UTF-8') ?></span>
+                  <?php endif; ?>
+                </div>
+                <div class="font-bold text-[#334155]"><?= htmlspecialchars((string) ($mo['items_summary'] ?: 'Course Purchase'), ENT_QUOTES, 'UTF-8') ?></div>
+                <?php if ($st === 'rejected' && !empty($mo['rejection_reason'])): ?>
+                  <div class="text-rose-700 font-semibold">Reason: <?= htmlspecialchars((string) $mo['rejection_reason'], ENT_QUOTES, 'UTF-8') ?></div>
+                <?php endif; ?>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-base font-extrabold text-[#0F172A]">₹<?= number_format((float) ($mo['final_amount'] ?? $mo['total_amount']), 2) ?></span>
+                <?php if (in_array($st, ['paid', 'success'], true)): ?>
+                  <a href="invoice.php?order_id=<?= (int) $mo['id'] ?>" target="_blank" class="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 font-bold text-emerald-800">
+                    🧾 Invoice
+                  </a>
+                <?php endif; ?>
+                <a href="order-success.php?order=<?= urlencode($ordNum) ?>" class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-[#0284C7] font-bold text-[#0284C7]">
+                  Details &rarr;
+                </a>
+              </div>
+            </div>
+          <?php endforeach; ?>
+        </div>
+      </section>
     <?php endif; ?>
   </main>
   <script>

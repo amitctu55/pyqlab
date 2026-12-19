@@ -13,9 +13,14 @@ require_once __DIR__ . '/includes/admin_header.php';
     <h1 class="text-2xl font-extrabold text-navy">Landing Page CMS</h1>
     <p class="mt-0.5 text-sm text-slate-600">Customize hero copy, homepage counters, featured exams, FAQs, and contact details.</p>
   </div>
-  <a href="../index.php" target="_blank" class="rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-900">
-    Preview Live Site &nearr;
-  </a>
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="testimonials.php" class="rounded-xl bg-saffron px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-orange-600">
+      Manage Testimonials &rarr;
+    </a>
+    <a href="../index.php" target="_blank" class="rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-900">
+      Preview Live Site &nearr;
+    </a>
+  </div>
 </div>
 
 <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -30,7 +35,7 @@ require_once __DIR__ . '/includes/admin_header.php';
   </aside>
 
   <!-- Section Panels -->
-  <div class="space-y-6 lg:col-span-9">
+  <div id="cms-editor-root" data-lock-container="true" data-lock-label="✎ Edit Landing Page CMS" class="space-y-6 lg:col-span-9">
     <!-- 0. Section Visibility -->
     <section id="sec-visibility" class="cms-panel rounded-2xl border border-emerald-950/10 bg-white p-6 shadow-sm">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -155,7 +160,7 @@ require_once __DIR__ . '/includes/admin_header.php';
 <!-- Sticky Save Bar -->
 <div id="cms-save-bar" class="sticky bottom-4 z-30 mt-6 flex items-center justify-between rounded-2xl border border-emerald-800 bg-navy px-5 py-3 text-xs text-white shadow-xl">
   <span id="cms-dirty-label" class="font-semibold">All CMS settings synced.</span>
-  <button type="button" onclick="saveCmsSettings()" class="rounded-xl bg-saffron px-5 py-2 font-bold text-white hover:bg-orange-600">
+  <button type="button" data-lock-save="true" onclick="saveCmsSettings()" class="rounded-xl bg-saffron px-5 py-2 font-bold text-white hover:bg-orange-600">
     Save Changes
   </button>
 </div>
@@ -168,7 +173,8 @@ const VISIBILITY_SECTIONS = [
   ['show_pass_plans_section', 'PYQLAB Pass Plans', 'Subscription pass plans pricing cards'],
   ['show_mentors_section', 'Mentor Guidance', 'Mentor cards and mentorship CTA'],
   ['show_achievements_section', 'Achievements / Milestones', 'Key milestone stat cards'],
-  ['show_achievers_section', 'Our Achievers / Toppers', 'Topper cards and testimonials'],
+  ['show_achievers_section', 'Our Achievers / Toppers', 'Topper cards and achiever stories'],
+  ['show_testimonials_section', 'Testimonials Section', 'Selected Officers & Student reviews showcase'],
   ['show_gallery_section', 'Photo Gallery', 'Events & seminars photo showcase'],
   ['show_faqs_section', 'FAQs Section', 'Frequently Asked Questions accordion'],
   ['show_footer_section', 'Footer & Contact Us', 'Site footer, links, and contact details'],
@@ -248,6 +254,7 @@ async function loadCms() {
   renderVisibilityToggles();
   renderFeaturedExams();
   renderFaqs();
+  if (window.EditLock) window.EditLock.lock(document.getElementById('cms-editor-root'));
 }
 
 function renderFeaturedExams() {
@@ -286,6 +293,7 @@ async function saveCmsSettings() {
     renderVisibilityToggles();
     cmsState.dirty = false;
     document.getElementById('cms-dirty-label').textContent = 'All CMS settings saved.';
+    if (window.EditLock) window.EditLock.lock(document.getElementById('cms-editor-root'));
     showToast('Landing Page CMS saved!');
   } catch (err) { showToast(err.message, true); }
 }

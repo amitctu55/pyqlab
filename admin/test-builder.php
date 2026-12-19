@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/includes/rbac_guard.php';
+require_permission('tests.view');
 $pageTitle = 'Paper Test Builder — PYQLAB Admin';
 require_once __DIR__ . '/includes/admin_header.php';
 

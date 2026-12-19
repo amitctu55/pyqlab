@@ -1,5 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/auth_guard.php';
+require_once __DIR__ . '/includes/rbac_guard.php';
+require_permission('rbac.view');
 $pageTitle = 'Create New Pass Plan — PYQLAB Admin';
 require_once __DIR__ . '/includes/admin_header.php';
 ?>

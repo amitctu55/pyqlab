@@ -145,33 +145,7 @@
   </div>
 </div>
 
-<!-- Localhost Test Payment Gateway Simulator Modal -->
-<div id="simGatewayModal" class="hidden fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-  <div class="bg-white rounded-2xl max-w-sm w-full shadow-2xl overflow-hidden border border-slate-200">
-    <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
-      <div>
-        <div class="text-[10px] uppercase tracking-widest text-amber-400 font-bold">Test Payment Gateway Simulator</div>
-        <div class="text-sm font-extrabold">PYQLAB Razorpay Sandbox</div>
-      </div>
-      <span class="px-2 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-bold">TEST MODE</span>
-    </div>
-    <div class="p-5 space-y-4 text-center">
-      <div>
-        <div class="text-xs text-slate-500">Order ID: <strong id="simOrderUid" class="text-slate-800"></strong></div>
-        <div id="simAmount" class="text-3xl font-black text-[#064E3B] mt-1">₹0</div>
-      </div>
-      <div class="space-y-2.5">
-        <button type="button" id="simSuccessBtn" onclick="PyqCart.completeSimulatedPayment('success')" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow transition">
-          ✓ Simulate Successful Payment (UPI/Card)
-        </button>
-        <button type="button" id="simFailBtn" onclick="PyqCart.completeSimulatedPayment('failed')" class="w-full py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-extrabold transition">
-          ✕ Simulate Failed Payment
-        </button>
-      </div>
-      <div id="simErrorMsg" class="hidden text-xs font-semibold text-red-600 bg-red-50 p-2 rounded-lg"></div>
-    </div>
-  </div>
-</div>
+<!-- Simulator Modal Disabled: Real Payment Verification Required -->
 
 <!-- Payment Confirmed & Printable GST/Fee Receipt Modal -->
 <div id="receiptModal" class="hidden fixed inset-0 z-[60] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
@@ -237,7 +211,7 @@ const PyqCart = (() => {
     const subEl = document.getElementById('cartDrawerSubtotal');
     const btn = document.getElementById('proceedCheckoutBtn');
     if (!cart.length) {
-      wrap.innerHTML = '<div class="text-center py-12 text-xs text-slate-500">Your study cart is empty.<br>Select any UPSC, UPPSC, BPSC, UGC NET course or Pass Plan to begin.</div>';
+      wrap.innerHTML = '<div class="text-center py-12 text-xs text-slate-500">Your study cart is empty.<br><?= ENABLE_PASS_PLANS ? 'Select any UPSC, UPPSC, BPSC, UGC NET course or Pass Plan to begin.' : 'Select any UPSC, UPPSC, BPSC, UGC NET course or test series to begin.' ?></div>';
       subEl.textContent = '₹0';
       btn.disabled = true;
       return;
@@ -485,10 +459,7 @@ const PyqCart = (() => {
       closeCheckout();
 
       if (data.razorpay.use_simulator || typeof window.Razorpay !== 'function') {
-        document.getElementById('simOrderUid').textContent = activeOrder.order_uid;
-        document.getElementById('simAmount').textContent = `₹${Number(activeOrder.final_amount).toFixed(0)}`;
-        document.getElementById('simErrorMsg').classList.add('hidden');
-        document.getElementById('simGatewayModal').classList.remove('hidden');
+        window.location.href = 'checkout.php';
       } else {
         const rzp = new window.Razorpay({
           key: data.razorpay.key_id,
@@ -517,12 +488,7 @@ const PyqCart = (() => {
   }
 
   async function completeSimulatedPayment(status) {
-    if (!activeOrder) return;
-    await verifyOrderPayment({
-      order_uid: activeOrder.order_uid,
-      simulate_status: status,
-      payment_method: status === 'success' ? 'UPI / Card (Test Simulator)' : 'Simulator Declined'
-    });
+    window.location.href = 'checkout.php';
   }
 
   async function verifyOrderPayment(payload) {

@@ -52,32 +52,40 @@
           </ul>
         </div>
 
-        <!-- Col 3: Platform -->
+        <!-- Col 3: Platform & Legal -->
         <div>
-          <h4 class="text-sm font-bold text-white mb-3">Platform</h4>
+          <h4 class="text-sm font-bold text-white mb-3">Platform &amp; Policies</h4>
           <ul class="space-y-2 text-xs text-[#94A3B8]">
             <li><a href="test-series.php" class="hover:text-white smooth-200">Live Test Series</a></li>
             <li><a href="our-stories.php" class="hover:text-white smooth-200">Toppers &amp; Stories</a></li>
             <li><a href="techniques.php" class="hover:text-white smooth-200">Mentor Techniques &amp; FAQs</a></li>
+            <li><a href="about-us.php" class="hover:text-white smooth-200">About Us</a></li>
+            <li><a href="terms-and-conditions.php" class="hover:text-white smooth-200">Terms &amp; Conditions</a></li>
+            <li><a href="refund-policy.php" class="hover:text-white smooth-200">Refund Policy</a></li>
+            <li><a href="privacy-policy.php" class="hover:text-white smooth-200">Privacy Policy</a></li>
           </ul>
         </div>
 
-        <!-- Col 4: Languages & Contact -->
+        <!-- Col 4: Business & Support -->
         <div class="space-y-3">
-          <h4 class="text-sm font-bold text-white mb-3">Languages &amp; Support</h4>
-          <p class="text-xs text-[#94A3B8] leading-relaxed">
-            English, हिंदी (Hindi), বাংলা, मराठी, தமிழ், తెలుగు, ಕನ್ನಡ, ગુજરાતી
-          </p>
-          <div class="pt-2 text-xs text-[#94A3B8] space-y-1">
+          <h4 class="text-sm font-bold text-white mb-3">Owned &amp; Operated By</h4>
+          <div class="text-xs text-[#94A3B8] leading-relaxed space-y-1.5">
+            <div class="font-bold text-white">Bhagirathi Enterprises</div>
+            <div>100 Ledhupur, Ashapur, Sarnath,<br>Varanasi - 221007, Uttar Pradesh, India</div>
+            <div>
+              Support: <a href="tel:+917607777883" id="footerPhone" class="text-white font-bold hover:underline">+91 7607777883</a>
+            </div>
             <div id="footerEmail"><?= htmlspecialchars($cms['contact_email'] ?? 'support@pyqlab.in', ENT_QUOTES, 'UTF-8') ?></div>
-            <div id="footerPhone"><?= htmlspecialchars($cms['contact_phone'] ?? '+91 98765 43210', ENT_QUOTES, 'UTF-8') ?></div>
           </div>
+          <p class="text-[11px] text-[#94A3B8]/80 pt-1">
+            Languages: English, हिंदी, বাংলা, मराठी, தமிழ், తెలుగు, ಕನ್ನಡ, ગુજરાતી
+          </p>
         </div>
       </div>
 
       <div class="mt-10 pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-4 text-xs text-[#94A3B8]">
-        <span>&copy; <?= date('Y') ?> PYQLAB. All rights reserved.</span>
-        <span>Built for serious Govt Exam Aspirants.</span>
+        <span>&copy; <?= date('Y') ?> Bhagirathi Enterprises. All Rights Reserved.</span>
+        <span>PYQLAB (pyqlab.in) &bull; Varanasi, Uttar Pradesh, India</span>
       </div>
     </div>
   </footer>

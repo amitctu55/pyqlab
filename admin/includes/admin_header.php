@@ -13,21 +13,31 @@ $currentPage = basename($_SERVER['PHP_SELF']);
 $pageTitle = $pageTitle ?? 'PYQLAB Admin & Staff Panel';
 
 $navItems = [
-    ['file' => 'dashboard.php', 'label' => 'Dashboard', 'perm' => 'dashboard.view'],
-    ['file' => 'exam-studio.php', 'label' => 'Exam & Content Studio', 'perm' => 'questions.view'],
-    ['file' => 'question-disputes.php', 'label' => 'Question Disputes', 'perm' => 'reports.view'],
-    ['file' => 'result-analytics.php', 'label' => 'Result Analytics', 'perm' => 'analytics.view'],
-    ['file' => 'users-students.php', 'label' => 'Users & Students', 'perm' => 'rbac.view'],
-    ['file' => 'rbac-staff.php', 'label' => 'RBAC & Staff', 'perm' => 'rbac.view'],
-    ['file' => 'pyqlab-pass-plans.php', 'label' => 'PYQLAB Pass Plans', 'perm' => 'rbac.view'],
-    ['file' => 'coupons.php', 'label' => 'Coupon Manager', 'perm' => 'rbac.view'],
-    ['file' => 'payment-settings.php', 'label' => 'Payment Settings', 'perm' => 'rbac.view'],
-    ['file' => 'payments-transactions.php', 'label' => 'Payments & Transactions', 'perm' => 'rbac.view'],
-    ['file' => 'gallery-achievers.php', 'label' => 'Gallery & Achievers', 'perm' => 'cms.view'],
-    ['file' => 'landing-page-cms.php', 'label' => 'Landing Page CMS', 'perm' => 'cms.view'],
-    ['file' => 'mentors.php', 'label' => 'Mentor System', 'perm' => 'cms.view'],
-    ['file' => 'my-profile-password.php', 'label' => 'My Profile & Password', 'perm' => 'dashboard.view'],
+    ['file' => 'dashboard.php', 'label' => 'Dashboard', 'perms' => ['dashboard.view']],
+    ['file' => 'exam-studio.php', 'label' => 'Exam & Content Studio', 'perms' => ['questions.view', 'taxonomy.view', 'tests.view']],
+    ['file' => 'question-disputes.php', 'label' => 'Question Disputes', 'perms' => ['reports.view']],
+    ['file' => 'result-analytics.php', 'label' => 'Result Analytics', 'perms' => ['analytics.view']],
+    ['file' => 'users-students.php', 'label' => 'Users & Students', 'perms' => ['rbac.view', 'analytics.view']],
+    ['file' => 'rbac-staff.php', 'label' => 'RBAC & Staff', 'perms' => ['rbac.view']],
+    ...(defined('ENABLE_PASS_PLANS') && ENABLE_PASS_PLANS ? [['file' => 'pyqlab-pass-plans.php', 'label' => 'PYQLAB Pass Plans', 'perms' => ['rbac.view']]] : []),
+    ['file' => 'coupons.php', 'label' => 'Coupon Manager', 'perms' => ['rbac.view']],
+    ['file' => 'payment-settings.php', 'label' => 'Payment Settings', 'perms' => ['rbac.view']],
+    ['file' => 'payments-transactions.php', 'label' => 'Payments & Transactions', 'perms' => ['rbac.view', 'analytics.view']],
+    ['file' => 'gst-management.php', 'label' => 'GST Management', 'perms' => ['gst_management']],
+    ['file' => 'gallery-achievers.php', 'label' => 'Gallery & Achievers', 'perms' => ['cms.view', 'questions.publish']],
+    ['file' => 'landing-page-cms.php', 'label' => 'Landing Page CMS', 'perms' => ['cms.view']],
+    ['file' => 'testimonials.php', 'label' => 'Testimonials', 'perms' => ['cms.view', 'questions.publish']],
+    ['file' => 'mentors.php', 'label' => 'Mentor System', 'perms' => ['cms.view']],
+    ['file' => 'my-profile-password.php', 'label' => 'My Profile & Password', 'perms' => ['dashboard.view']],
 ];
+$hasAnyAdminPerm = static function (?array $user, array $perms): bool {
+    foreach ($perms as $p) {
+        if (hasAdminPerm($user, $p)) {
+            return true;
+        }
+    }
+    return false;
+};
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -40,6 +50,15 @@ $navItems = [
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="stylesheet" href="../assets/css/theme.css">
+  <style>
+    .admin-shell { display: flex; flex-direction: column; min-height: 100vh; }
+    .admin-sidebar { width: 100%; flex-shrink: 0; }
+    .admin-main { flex: 1 1 0%; min-width: 0; }
+    @media (min-width: 768px) {
+      .admin-shell { flex-direction: row; align-items: stretch; }
+      .admin-sidebar { width: 256px; min-width: 256px; max-width: 256px; }
+    }
+  </style>
   <script>
     window.PYQLAB_BASE_PREFIX = '../';
     tailwind.config = { theme: { extend: { colors: { navy: '#064E3B', parchment: '#F0FDF4', saffron: '#F97316' } } } }
@@ -48,9 +67,9 @@ $navItems = [
 <body class="bg-lab-grid text-navy font-sans antialiased">
 <div class="page-watermark" aria-hidden="true"><img src="../assets/images/pyqlab-logo.png" alt=""></div>
 
-<div class="relative z-10 min-h-screen flex flex-col lg:flex-row">
+<div class="relative z-10 admin-shell">
   <!-- Unified Deep Forest Green Sidebar -->
-  <aside class="w-full lg:w-64 bg-navy text-white flex flex-col shrink-0 shadow-xl">
+  <aside class="admin-sidebar bg-navy text-white flex flex-col shrink-0 shadow-xl">
     <div class="p-5 border-b border-emerald-900 flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
         <img src="../assets/images/favicon.png" alt="PYQLAB" class="w-8 h-8 rounded-lg bg-white p-0.5 object-contain shrink-0">
@@ -66,13 +85,16 @@ $navItems = [
 
     <nav class="p-3 space-y-1 flex-1 text-sm" id="adminNav">
       <?php foreach ($navItems as $item):
-        $isActive = ($currentPage === $item['file']) || ($item['file'] === 'pyqlab-pass-plans.php' && $currentPage === 'create-pass-plan.php');
+        if (!$hasAnyAdminPerm($sessionUser, $item['perms'])) {
+            continue;
+        }
+        $isActive = ($currentPage === $item['file'])
+            || ($item['file'] === 'pyqlab-pass-plans.php' && $currentPage === 'create-pass-plan.php')
+            || ($item['file'] === 'rbac-staff.php' && $currentPage === 'staff-profile.php');
         $cls = $isActive ? 'bg-saffron font-bold text-white' : 'hover:bg-emerald-900/70 text-white/90';
-        $hidden = !hasAdminPerm($sessionUser, $item['perm']) ? 'hidden' : '';
       ?>
         <a href="<?= htmlspecialchars($item['file'], ENT_QUOTES, 'UTF-8') ?>"
-           data-perm="<?= htmlspecialchars($item['perm'], ENT_QUOTES, 'UTF-8') ?>"
-           class="nav-link block w-full text-left px-3.5 py-2.5 rounded-lg transition <?= $cls ?> <?= $hidden ?>">
+           class="nav-link block w-full text-left px-3.5 py-2.5 rounded-lg transition <?= $cls ?>">
           <?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?>
         </a>
       <?php endforeach; ?>
@@ -87,5 +109,5 @@ $navItems = [
   </aside>
 
   <!-- Main Content -->
-  <main class="flex-1 p-5 sm:p-8 overflow-y-auto">
+  <main class="admin-main p-5 sm:p-8 overflow-y-auto bg-[#EEF2F6]/70">
     <div id="tabContent" class="max-w-7xl mx-auto">

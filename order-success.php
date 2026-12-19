@@ -47,9 +47,12 @@ $orderNum = (string) ($order['order_number'] ?: $order['order_uid']);
 $subtotal = (float) ($order['subtotal_amount'] ?: $order['subtotal']);
 $discount = (float) ($order['discount_amount'] ?? 0);
 $finalAmt = (float) ($order['final_amount'] ?? $order['total_amount']);
-$paymentId = (string) ($order['gateway_payment_id'] ?: $order['gateway_txn_id'] ?: 'N/A');
+$paymentId = (string) ($order['utr_number'] ?: $order['gateway_payment_id'] ?: $order['gateway_txn_id'] ?: 'N/A');
 $paidAt = !empty($order['paid_at']) ? (string) $order['paid_at'] : (string) $order['created_at'];
-$isPaid = (($order['payment_status'] ?? $order['status']) === 'paid');
+$pStat = (string) ($order['payment_status'] ?? $order['status']);
+$isPaid = in_array($pStat, ['paid', 'success'], true);
+$isPendingVer = ($pStat === 'pending_verification');
+$isRejected = ($pStat === 'rejected');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -74,17 +77,23 @@ $isPaid = (($order['payment_status'] ?? $order['status']) === 'paid');
   <main class="max-w-3xl w-full mx-auto px-4 sm:px-6 py-10 flex-1">
     <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
       <!-- Top Banner -->
-      <div class="p-6 sm:p-8 <?= $isPaid ? 'bg-gradient-to-r from-[#0A3D2E] to-emerald-800' : 'bg-slate-800' ?> text-white flex flex-wrap items-center justify-between gap-4">
+      <div class="p-6 sm:p-8 <?= $isPaid ? 'bg-gradient-to-r from-[#0A3D2E] to-emerald-800' : ($isPendingVer ? 'bg-gradient-to-r from-amber-600 to-orange-600' : 'bg-rose-700') ?> text-white flex flex-wrap items-center justify-between gap-4">
         <div class="flex items-center gap-4">
           <div class="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center text-2xl font-black">
-            <?= $isPaid ? '✓' : '!' ?>
+            <?= $isPaid ? '✓' : ($isPendingVer ? '⏳' : '✕') ?>
           </div>
           <div>
-            <div class="text-xs font-bold uppercase tracking-wider text-emerald-200">
-              <?= $isPaid ? 'Payment Verified & Unlocked' : 'Order Status: ' . htmlspecialchars((string) $order['payment_status'], ENT_QUOTES, 'UTF-8') ?>
+            <div class="text-xs font-bold uppercase tracking-wider text-white/90">
+              <?= $isPaid ? 'Payment Verified & Unlocked' : ($isPendingVer ? 'Payment Submitted — Under Verification' : 'Payment Rejected') ?>
             </div>
             <h1 class="text-xl sm:text-2xl font-extrabold mt-0.5">
-              <?= $isPaid ? 'Thank you! Your courses are now active.' : 'Order Summary' ?>
+              <?php if ($isPaid): ?>
+                Thank you! Your courses are now active.
+              <?php elseif ($isPendingVer): ?>
+                UTR Submitted! Waiting for Admin Verification.
+              <?php else: ?>
+                Verification Failed: <?= htmlspecialchars((string) ($order['rejection_reason'] ?: 'Invalid UTR or payment not received.'), ENT_QUOTES, 'UTF-8') ?>
+              <?php endif; ?>
             </h1>
           </div>
         </div>
@@ -108,9 +117,11 @@ $isPaid = (($order['payment_status'] ?? $order['status']) === 'paid');
             <div class="text-slate-500"><?= htmlspecialchars((string) ($order['payment_method'] ?? 'Online'), ENT_QUOTES, 'UTF-8') ?></div>
           </div>
           <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-            <div class="text-[10px] font-bold uppercase text-slate-400">Paid On</div>
+            <div class="text-[10px] font-bold uppercase text-slate-400">Submitted On</div>
             <div class="font-extrabold text-slate-900 mt-0.5"><?= date('d M Y, h:i A', strtotime($paidAt)) ?></div>
-            <div class="text-emerald-700 font-bold">Instant Bucket List Access</div>
+            <div class="font-bold <?= $isPaid ? 'text-emerald-700' : ($isPendingVer ? 'text-amber-700' : 'text-rose-600') ?>">
+              <?= $isPaid ? 'Unlocked in My Subscribed Papers' : ($isPendingVer ? 'Unlocks immediately after Admin approval' : 'Not Unlocked') ?>
+            </div>
           </div>
         </div>
 
@@ -155,7 +166,7 @@ $isPaid = (($order['payment_status'] ?? $order['status']) === 'paid');
           <button type="button" onclick="window.print()" class="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2.5 font-bold text-slate-700 transition">
             Print Receipt
           </button>
-          <a href="student.php?payment=success#subscribed-papers" class="rounded-xl bg-[#F97316] hover:bg-orange-600 px-6 py-3 text-sm font-extrabold text-white shadow-md transition">
+          <a href="subscribed-papers.php?payment=success" class="rounded-xl bg-[#F97316] hover:bg-orange-600 px-6 py-3 text-sm font-extrabold text-white shadow-md transition">
             Go to Your Subscribed Papers (student.php) &rarr;
           </a>
         </div>

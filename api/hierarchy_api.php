@@ -58,7 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_SESSION['csrf_token'])) {
 }
 
 try {
-    $user = AuthMiddleware::authenticate($pdo, $config);
+    $user = AuthMiddleware::authenticateStaff($pdo, $config);
 
     switch ($action) {
         case 'tree':
@@ -107,22 +107,75 @@ try {
 
         case 'categories/save':
             AuthMiddleware::requirePermission($user, 'taxonomy.create');
-            $body = getJsonBody();
+            $isMultipart = !empty($_POST) || !empty($_FILES);
+            $body = $isMultipart ? $_POST : getJsonBody();
             $id = (int) ($body['id'] ?? 0);
             $examName = trim((string) ($body['exam_name'] ?? ''));
             $examCode = strtoupper(preg_replace('/[^A-Za-z0-9_]+/', '_', trim((string) ($body['exam_code'] ?? ''))) ?? '');
             $badgeIcon = trim((string) ($body['badge_icon'] ?? 'graduation-cap')) ?: 'graduation-cap';
+            $removeLogo = !empty($body['remove_logo']);
             if ($examName === '' || $examCode === '') {
                 errorResponse('Exam Name and Exam Code are required.', 422);
             }
+
+            $oldLogo = null;
             if ($id > 0) {
-                $pdo->prepare('UPDATE exam_categories SET exam_name = ?, exam_code = ?, badge_icon = ? WHERE id = ?')
-                    ->execute([$examName, $examCode, $badgeIcon, $id]);
-                jsonResponse(['success' => true, 'id' => $id]);
+                $oldStmt = $pdo->prepare('SELECT logo FROM exam_categories WHERE id = ? LIMIT 1');
+                $oldStmt->execute([$id]);
+                $oldLogo = $oldStmt->fetchColumn() ?: null;
             }
-            $pdo->prepare('INSERT INTO exam_categories (exam_name, exam_code, badge_icon, is_active) VALUES (?, ?, ?, 1)')
-                ->execute([$examName, $examCode, $badgeIcon]);
-            jsonResponse(['success' => true, 'id' => (int) $pdo->lastInsertId()], 201);
+            $newLogoPath = $removeLogo ? null : $oldLogo;
+
+            if (!empty($_FILES['logo']) && ($_FILES['logo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                $file = $_FILES['logo'];
+                if ((int) $file['error'] !== UPLOAD_ERR_OK) {
+                    errorResponse('Logo upload failed (code ' . (int) $file['error'] . ').', 422);
+                }
+                if ((int) $file['size'] > 2 * 1024 * 1024) {
+                    errorResponse('Exam logo must be 2 MB or smaller.', 422);
+                }
+                $ext = strtolower(pathinfo((string) $file['name'], PATHINFO_EXTENSION));
+                $allowedExts = ['png', 'jpg', 'jpeg', 'webp'];
+                if (!in_array($ext, $allowedExts, true)) {
+                    errorResponse('Invalid logo format. Allowed: PNG, JPG, JPEG, WEBP.', 422);
+                }
+                $finfo = finfo_open(FILEINFO_MIME_TYPE);
+                $mime = $finfo ? (string) finfo_file($finfo, (string) $file['tmp_name']) : '';
+                if ($finfo) {
+                    finfo_close($finfo);
+                }
+                if (!in_array($mime, ['image/png', 'image/jpeg', 'image/webp'], true)) {
+                    errorResponse('Uploaded file MIME type is not a valid image.', 422);
+                }
+
+                $uploadDir = dirname(__DIR__) . '/uploads/exam_logos';
+                if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
+                    errorResponse('Failed to create uploads/exam_logos directory.', 500);
+                }
+                $safeSlug = strtolower(preg_replace('/[^a-z0-9]+/i', '_', $examCode) ?? 'exam');
+                $filename = 'exam_' . trim($safeSlug, '_') . '_' . bin2hex(random_bytes(5)) . '.' . $ext;
+                $destPath = $uploadDir . '/' . $filename;
+                if (!move_uploaded_file((string) $file['tmp_name'], $destPath)) {
+                    errorResponse('Could not save uploaded logo file.', 500);
+                }
+                $newLogoPath = 'uploads/exam_logos/' . $filename;
+            }
+
+            if (($removeLogo || ($newLogoPath !== $oldLogo)) && $oldLogo && str_starts_with((string) $oldLogo, 'uploads/exam_logos/')) {
+                $oldAbs = dirname(__DIR__) . '/' . $oldLogo;
+                if (is_file($oldAbs)) {
+                    @unlink($oldAbs);
+                }
+            }
+
+            if ($id > 0) {
+                $pdo->prepare('UPDATE exam_categories SET exam_name = ?, exam_code = ?, badge_icon = ?, logo = ? WHERE id = ?')
+                    ->execute([$examName, $examCode, $badgeIcon, $newLogoPath, $id]);
+                jsonResponse(['success' => true, 'id' => $id, 'logo' => $newLogoPath]);
+            }
+            $pdo->prepare('INSERT INTO exam_categories (exam_name, exam_code, badge_icon, logo, is_active) VALUES (?, ?, ?, ?, 1)')
+                ->execute([$examName, $examCode, $badgeIcon, $newLogoPath]);
+            jsonResponse(['success' => true, 'id' => (int) $pdo->lastInsertId(), 'logo' => $newLogoPath], 201);
             break;
 
         case 'categories/delete':
@@ -131,6 +184,15 @@ try {
             $id = (int) ($body['id'] ?? 0);
             if ($id <= 0) {
                 errorResponse('Category ID is required.', 422);
+            }
+            $oldStmt = $pdo->prepare('SELECT logo FROM exam_categories WHERE id = ? LIMIT 1');
+            $oldStmt->execute([$id]);
+            $oldLogo = $oldStmt->fetchColumn() ?: '';
+            if ($oldLogo && str_starts_with((string) $oldLogo, 'uploads/exam_logos/')) {
+                $oldAbs = dirname(__DIR__) . '/' . $oldLogo;
+                if (is_file($oldAbs)) {
+                    @unlink($oldAbs);
+                }
             }
             $pdo->prepare('DELETE FROM exam_categories WHERE id = ?')->execute([$id]);
             jsonResponse(['success' => true]);
@@ -300,6 +362,9 @@ try {
                 ? round((float) $paperPriceRaw, 2)
                 : null;
             $status = ($body['status'] ?? 'draft') === 'published' ? 'published' : 'draft';
+            $isLive = array_key_exists('is_live', $body)
+                ? (!empty($body['is_live']) ? 1 : 0)
+                : ($status === 'published' ? 1 : 0);
 
             if ($catId <= 0 || $subId <= 0 || $title === '' || $year < 1990) {
                 errorResponse('Exam Category, Sub-Exam, Year, and Paper Title are required.', 422);
@@ -309,18 +374,34 @@ try {
                 $pdo->prepare(
                     'UPDATE year_wise_papers
                      SET exam_category_id = ?, sub_exam_id = ?, paper_year = ?, paper_title = ?,
-                         duration_mins = ?, total_marks = ?, negative_marks = ?, is_free_trial = ?, paper_price = ?, status = ?
+                         duration_mins = ?, total_marks = ?, negative_marks = ?, is_free_trial = ?, paper_price = ?, status = ?, is_live = ?
                      WHERE id = ?'
-                )->execute([$catId, $subId, $year, $title, $duration, $totalMarks, $negMarks, $isFreeTrial, $paperPrice, $status, $id]);
+                )->execute([$catId, $subId, $year, $title, $duration, $totalMarks, $negMarks, $isFreeTrial, $paperPrice, $status, $isLive, $id]);
                 jsonResponse(['success' => true, 'id' => $id]);
             }
 
             $pdo->prepare(
                 'INSERT INTO year_wise_papers
-                 (exam_category_id, sub_exam_id, paper_year, paper_title, duration_mins, total_marks, negative_marks, is_free_trial, paper_price, status)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-            )->execute([$catId, $subId, $year, $title, $duration, $totalMarks, $negMarks, $isFreeTrial, $paperPrice, $status]);
+                 (exam_category_id, sub_exam_id, paper_year, paper_title, duration_mins, total_marks, negative_marks, is_free_trial, paper_price, status, is_live)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            )->execute([$catId, $subId, $year, $title, $duration, $totalMarks, $negMarks, $isFreeTrial, $paperPrice, $status, $isLive]);
             jsonResponse(['success' => true, 'id' => (int) $pdo->lastInsertId()], 201);
+            break;
+
+        case 'papers/toggle_live':
+            AuthMiddleware::requirePermission($user, 'tests.create');
+            $body = getJsonBody();
+            $id = (int) ($body['id'] ?? 0);
+            $isLive = !empty($body['is_live']) ? 1 : 0;
+            if ($id <= 0) {
+                errorResponse('Paper ID is required.', 422);
+            }
+            if ($isLive === 1) {
+                $pdo->prepare('UPDATE year_wise_papers SET is_live = 1, status = "published" WHERE id = ?')->execute([$id]);
+            } else {
+                $pdo->prepare('UPDATE year_wise_papers SET is_live = 0 WHERE id = ?')->execute([$id]);
+            }
+            jsonResponse(['success' => true, 'id' => $id, 'is_live' => $isLive]);
             break;
 
         case 'papers/delete':
@@ -656,15 +737,24 @@ try {
 
             $pdfUrl = null;
             if (!empty($_FILES['pdf_file']) && $_FILES['pdf_file']['error'] === UPLOAD_ERR_OK) {
+                if ((int) ($_FILES['pdf_file']['size'] ?? 0) > 20 * 1024 * 1024) {
+                    errorResponse('PDF file must be 20 MB or smaller.', 422);
+                }
                 $ext = strtolower(pathinfo((string) ($_FILES['pdf_file']['name'] ?? ''), PATHINFO_EXTENSION));
                 if ($ext !== 'pdf') {
                     errorResponse('Only .pdf files are allowed.', 422);
+                }
+                $finfo = new finfo(FILEINFO_MIME_TYPE);
+                $mime = (string) $finfo->file((string) $_FILES['pdf_file']['tmp_name']);
+                $header = (string) file_get_contents((string) $_FILES['pdf_file']['tmp_name'], false, null, 0, 5);
+                if ($mime !== 'application/pdf' || $header !== '%PDF-') {
+                    errorResponse('Uploaded file is not a valid PDF document.', 422);
                 }
                 $uploadDir = __DIR__ . '/../uploads/papers';
                 if (!is_dir($uploadDir)) {
                     mkdir($uploadDir, 0775, true);
                 }
-                $fileName = 'paper_' . $paperId . '_' . date('YmdHis') . '.pdf';
+                $fileName = 'paper_' . $paperId . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(4)) . '.pdf';
                 if (!move_uploaded_file($_FILES['pdf_file']['tmp_name'], $uploadDir . '/' . $fileName)) {
                     errorResponse('Failed to save uploaded PDF file.', 500);
                 }

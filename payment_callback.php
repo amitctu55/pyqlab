@@ -163,32 +163,53 @@ if ($couponCode !== '') {
 }
 
 $totalAmount = max(0.0, round($subtotal - $discount, 2));
-$paymentMode = ($_POST['payment_mode'] ?? 'simulate') === 'razorpay' ? 'razorpay' : 'simulate';
-
-// Razorpay signature verification if live secret is configured and signature params are supplied
-$gatewayOrderId = trim((string) ($_POST['razorpay_order_id'] ?? ('RZP-ORD-' . strtoupper(bin2hex(random_bytes(4))))));
-$gatewayTxnId = trim((string) ($_POST['razorpay_payment_id'] ?? ('TXN-' . strtoupper(bin2hex(random_bytes(5))))));
-$rzpSignature = trim((string) ($_POST['razorpay_signature'] ?? ''));
-
-if ($paymentMode === 'razorpay' && $rzpSignature !== '') {
-    $rzpSecret = '';
-    try {
-        $sStmt = $pdo->prepare('SELECT setting_value FROM cms_settings WHERE setting_key = "razorpay_key_secret" LIMIT 1');
-        $sStmt->execute();
-        $rzpSecret = trim((string) ($sStmt->fetchColumn() ?: ''));
-    } catch (Throwable) {}
-
-    if ($rzpSecret !== '') {
-        $expectedSig = hash_hmac('sha256', $gatewayOrderId . '|' . $gatewayTxnId, $rzpSecret);
-        if (!hash_equals($expectedSig, $rzpSignature)) {
-            $_SESSION['payment_error'] = 'Razorpay signature verification failed. Please contact support.';
-            header('Location: checkout.php');
-            exit;
-        }
-    }
+$paymentMode = (string) ($_POST['payment_mode'] ?? '');
+if ($totalAmount > 0.0 && $paymentMode !== 'razorpay') {
+    $_SESSION['payment_error'] = 'Demo/Simulated payments are disabled. Please complete payment via Dynamic UPI QR or Razorpay on Checkout.';
+    header('Location: checkout.php');
+    exit;
 }
 
-$paymentMethodLabel = $paymentMode === 'razorpay' ? 'Razorpay (Test / UPI)' : 'Localhost Dev Simulation';
+$gatewayOrderId = trim((string) ($_POST['razorpay_order_id'] ?? ''));
+$gatewayTxnId = trim((string) ($_POST['razorpay_payment_id'] ?? ''));
+$rzpSignature = trim((string) ($_POST['razorpay_signature'] ?? ''));
+
+if ($totalAmount > 0.0) {
+    if ($gatewayOrderId === '' || $gatewayTxnId === '' || $rzpSignature === '') {
+        $_SESSION['payment_error'] = 'Missing Razorpay payment signature. Payment cannot be verified.';
+        header('Location: checkout.php');
+        exit;
+    }
+
+    require_once __DIR__ . '/includes/payment_helpers.php';
+    $paySettings = getPaymentSettings($pdo, true);
+    $rzpSecret = trim((string) ($paySettings['api_key_secret'] ?? ''));
+    if ($rzpSecret === '') {
+        try {
+            $sStmt = $pdo->prepare('SELECT setting_value FROM cms_settings WHERE setting_key = "razorpay_key_secret" LIMIT 1');
+            $sStmt->execute();
+            $rzpSecret = trim((string) ($sStmt->fetchColumn() ?: ''));
+        } catch (Throwable) {}
+    }
+
+    if ($rzpSecret === '') {
+        $_SESSION['payment_error'] = 'Razorpay secret key is not configured on the server.';
+        header('Location: checkout.php');
+        exit;
+    }
+
+    $expectedSig = hash_hmac('sha256', $gatewayOrderId . '|' . $gatewayTxnId, $rzpSecret);
+    if (!hash_equals($expectedSig, $rzpSignature)) {
+        $_SESSION['payment_error'] = 'Razorpay signature verification failed. Please contact support.';
+        header('Location: checkout.php');
+        exit;
+    }
+} else {
+    $gatewayOrderId = 'FREE-COUPON-' . strtoupper(bin2hex(random_bytes(4)));
+    $gatewayTxnId = 'FREE-' . strtoupper(bin2hex(random_bytes(5)));
+}
+
+$paymentMethodLabel = $totalAmount <= 0.0 ? '100% Coupon Discount' : 'Razorpay Online';
 $orderUid = 'PYQ-' . strtoupper(substr(bin2hex(random_bytes(5)), 0, 10));
 
 $pdo->beginTransaction();

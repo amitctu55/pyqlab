@@ -28,8 +28,7 @@ jobs:
   deploy:
     name: Deploy to web.cloudonfire.com via FTP
     needs: ci
-    # Auto-deploy paused: only deploy when manually triggered via workflow_dispatch
-    if: github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -60,13 +59,11 @@ jobs:
             file_put_contents("config/env.prod.php", "<?php\nreturn " . var_export($cfg, true) . ";\n");
           '
 
-      - name: Enable maintenance mode (.htaccess) on live server
+      - name: Write live .htaccess (disable maintenance mode)
         run: |
           cat << 'EOF' > .htaccess
-          RewriteEngine On
-          RewriteCond %{REQUEST_URI} !^/maintenance\.html$ [NC]
-          RewriteRule ^ /maintenance.html [R=503,L]
-          ErrorDocument 503 /maintenance.html
+          DirectoryIndex index.php index.html
+          Options -Indexes
           EOF
 
       - name: Normalize FTP target directory

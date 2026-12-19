@@ -1,35 +1,39 @@
 <?php
 declare(strict_types=1);
 
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
-}
-
 require_once __DIR__ . '/../config/db.php';
+pyqlab_start_session();
 
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
-$csrfToken = $_SESSION['csrf_token'];
+$csrfToken = pyqlab_csrf_token();
 
+// Resolve Staff/Admin session strictly from `staff_id`
 $sessionUser = null;
-if (!empty($_SESSION['user_id'])) {
+$staffCandidateId = !empty($_SESSION['staff_id']) ? (int) $_SESSION['staff_id'] : 0;
+
+if ($staffCandidateId > 0) {
     $stmt = $pdo->prepare(
-        'SELECT u.id, u.role_id, u.full_name, u.email, u.phone, u.status, r.name AS role_name, r.slug AS role_slug
+        'SELECT u.id, u.role_id, u.full_name, u.email, u.phone, u.status, u.last_login_at,
+                r.name AS role_name, r.slug AS role_slug
          FROM users u
          JOIN roles r ON r.id = u.role_id
          WHERE u.id = ? LIMIT 1'
     );
-    $stmt->execute([(int) $_SESSION['user_id']]);
-    $sessionUser = $stmt->fetch() ?: null;
+    $stmt->execute([$staffCandidateId]);
+    $row = $stmt->fetch() ?: null;
 
-    if ($sessionUser) {
+    if ($row && ($row['role_slug'] ?? '') !== 'student') {
         $pStmt = $pdo->prepare(
             'SELECT p.slug FROM permissions p JOIN role_permissions rp ON rp.permission_id = p.id WHERE rp.role_id = ?'
         );
-        $pStmt->execute([$sessionUser['role_id']]);
-        $sessionUser['permissions'] = $pStmt->fetchAll(PDO::FETCH_COLUMN);
-        $_SESSION['role_slug'] = $sessionUser['role_slug'];
+        $pStmt->execute([$row['role_id']]);
+        $perms = $pStmt->fetchAll(PDO::FETCH_COLUMN);
+        $row['permissions'] = $perms;
+        $sessionUser = $row;
+
+        $_SESSION['staff_id'] = (int) $row['id'];
+        $_SESSION['staff_role'] = (string) $row['role_slug'];
+        $_SESSION['staff_permissions'] = $perms;
+        $_SESSION['role_slug'] = (string) $row['role_slug'];
     }
 }
 
@@ -47,14 +51,32 @@ function requireAdminAuth(): array
     return $sessionUser;
 }
 
+function renderAdmin403Page(string $missingPerm = ''): void
+{
+    http_response_code(403);
+    $safePerm = htmlspecialchars($missingPerm, ENT_QUOTES, 'UTF-8');
+    $dashUrl = htmlspecialchars(ADMIN_URL . '/dashboard.php', ENT_QUOTES, 'UTF-8');
+    echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">'
+        . '<title>403 — Access Restricted | PYQLAB Admin</title><script src="https://cdn.tailwindcss.com"></script></head>'
+        . '<body class="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4 font-sans">'
+        . '<div class="max-w-md w-full bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-lg space-y-4">'
+        . '<div class="w-12 h-12 mx-auto rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center text-xl font-extrabold">403</div>'
+        . '<h1 class="text-xl font-extrabold text-[#0A3D2E]">Access Restricted</h1>'
+        . '<p class="text-xs sm:text-sm text-slate-600">Your current staff role does not have permission to open this module'
+        . ($safePerm !== '' ? ' (<code class="px-1.5 py-0.5 rounded bg-slate-100 text-rose-700 font-mono">' . $safePerm . '</code>)' : '')
+        . '.</p>'
+        . '<a href="' . $dashUrl . '" class="inline-block px-5 py-2.5 rounded-xl bg-[#0A3D2E] hover:bg-emerald-900 text-white text-xs font-extrabold transition">&larr; Back to Dashboard</a>'
+        . '</div></body></html>';
+    exit;
+}
+
 function require_admin_page(?string $permission = null): array
 {
     $user = requireAdminAuth();
     if ($permission !== null && ($user['role_slug'] ?? '') !== 'super_admin') {
         $perms = $user['permissions'] ?? [];
         if (!in_array($permission, $perms, true)) {
-            http_response_code(403);
-            exit('Forbidden: missing permission ' . htmlspecialchars($permission, ENT_QUOTES, 'UTF-8'));
+            renderAdmin403Page($permission);
         }
     }
     return $user;
@@ -65,17 +87,28 @@ function requireStudentAuth(): array
     if (!empty($_SESSION['student'])) {
         return $_SESSION['student'];
     }
-    global $sessionUser;
-    if ($sessionUser && ($sessionUser['status'] ?? '') === 'active') {
-        $_SESSION['student'] = [
-            'id' => (int) $sessionUser['id'],
-            'full_name' => $sessionUser['full_name'],
-            'email' => $sessionUser['email'],
-            'phone' => $sessionUser['phone'] ?? '',
-            'role_slug' => $sessionUser['role_slug'] ?? 'student',
-            'role_name' => $sessionUser['role_name'] ?? 'Student',
-        ];
-        return $_SESSION['student'];
+    global $pdo;
+    $stuId = !empty($_SESSION['student_id']) ? (int) $_SESSION['student_id'] : 0;
+    if ($stuId > 0) {
+        $stmt = $pdo->prepare(
+            'SELECT u.id, u.full_name, u.email, u.phone, u.status, r.name AS role_name, r.slug AS role_slug
+             FROM users u JOIN roles r ON r.id = u.role_id
+             WHERE u.id = ? AND u.status = "active" AND r.slug = "student" LIMIT 1'
+        );
+        $stmt->execute([$stuId]);
+        $stu = $stmt->fetch();
+        if ($stu) {
+            $_SESSION['student_id'] = (int) $stu['id'];
+            $_SESSION['student'] = [
+                'id' => (int) $stu['id'],
+                'full_name' => $stu['full_name'],
+                'email' => $stu['email'],
+                'phone' => $stu['phone'] ?? '',
+                'role_slug' => 'student',
+                'role_name' => $stu['role_name'] ?? 'Student',
+            ];
+            return $_SESSION['student'];
+        }
     }
     header('Location: ' . BASE_URL . '/login.php');
     exit;

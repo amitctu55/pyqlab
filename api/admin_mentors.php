@@ -25,6 +25,12 @@ try {
     if (!$sessionUser || ($sessionUser['role_slug'] ?? 'student') === 'student' || ($sessionUser['status'] ?? '') !== 'active') {
         $sendJson(['success' => false, 'error' => 'Admin authorization required.'], 403);
     }
+    if (!hasAdminPerm($sessionUser, 'mentors.view') && !hasAdminPerm($sessionUser, 'cms.view') && ($sessionUser['role_slug'] ?? '') !== 'super_admin') {
+        $sendJson(['success' => false, 'error' => 'Insufficient permissions for Mentors module.'], 403);
+    }
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && !pyqlab_verify_csrf()) {
+        $sendJson(['success' => false, 'error' => 'Invalid CSRF token.'], 403);
+    }
 
     $rawBody = file_get_contents('php://input');
     $body = is_string($rawBody) && trim($rawBody) !== '' ? json_decode($rawBody, true) : null;

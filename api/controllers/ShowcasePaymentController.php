@@ -123,6 +123,9 @@ class ShowcasePaymentController
         if (empty($_FILES['image']) || $_FILES['image']['error'] !== UPLOAD_ERR_OK) {
             errorResponse('Valid image file upload required.', 422);
         }
+        if ((int) ($_FILES['image']['size'] ?? 0) > 2 * 1024 * 1024) {
+            errorResponse('Image size must be 2MB or less.', 422);
+        }
         $tmp = $_FILES['image']['tmp_name'];
         $finfo = new finfo(FILEINFO_MIME_TYPE);
         $mime = $finfo->file($tmp);
@@ -130,7 +133,7 @@ class ShowcasePaymentController
         if (!isset($allowed[$mime])) {
             errorResponse('Only JPG, PNG, and WEBP images are allowed.', 422);
         }
-        $type = trim((string) ($_POST['type'] ?? $_GET['type'] ?? ''));
+        $type = trim((string) ($_POST['folder'] ?? $_POST['type'] ?? $_GET['type'] ?? ''));
         $allowedFolders = ['gallery', 'achievers', 'mentors'];
         $subPath = in_array($type, $allowedFolders, true) ? $type . '/' : '';
         $uploadDir = __DIR__ . '/../../uploads/' . $subPath;

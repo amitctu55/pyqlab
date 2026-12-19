@@ -215,7 +215,7 @@ require_once __DIR__ . '/includes/admin_header.php';
       <?php endif; ?>
     </div>
 
-    <form method="POST" class="space-y-4 text-xs">
+    <form method="POST" data-lock-form="<?= !empty($editCoupon) ? 'true' : 'false' ?>" data-lock-label="✎ Edit Coupon" class="space-y-4 text-xs">
       <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken ?? '', ENT_QUOTES, 'UTF-8') ?>">
       <input type="hidden" name="action" value="save_coupon">
       <input type="hidden" name="coupon_id" value="<?= (int) ($editCoupon['id'] ?? 0) ?>">

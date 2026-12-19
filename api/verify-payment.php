@@ -82,14 +82,16 @@ if ($gatewayOrderId === '' || $gatewayPaymentId === '' || $signature === '') {
     exit;
 }
 
-// Verify HMAC-SHA256 signature server-side
-$gatewayName = (string) ($order['gateway_name'] ?? 'demo_test');
-if ($gatewayName === 'razorpay') {
-    $settings = getPaymentSettings($pdo, true);
-    $secret = (string) ($settings['api_key_secret'] ?? '');
-} else {
-    $secret = getSecretEncryptionKey();
+// Block demo/sandbox payment verification completely
+$gatewayName = (string) ($order['gateway_name'] ?? '');
+if ($gatewayName !== 'razorpay' || str_starts_with($gatewayPaymentId, 'pay_sbx_') || str_starts_with($gatewayPaymentId, 'pay_Sim_')) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'error' => 'Demo/Sandbox payment verification is disabled.']);
+    exit;
 }
+
+$settings = getPaymentSettings($pdo, true);
+$secret = (string) ($settings['api_key_secret'] ?? '');
 
 if ($secret === '') {
     http_response_code(500);

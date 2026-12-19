@@ -51,11 +51,19 @@ if ($examId <= 0 || $paperTitle === '') {
 if (empty($_FILES['csv_file']) || $_FILES['csv_file']['error'] !== UPLOAD_ERR_OK) {
     $failRedirect('Please upload a valid .csv file.');
 }
+if ((int) ($_FILES['csv_file']['size'] ?? 0) > 10 * 1024 * 1024) {
+    $failRedirect('CSV file must be 10 MB or smaller.');
+}
 
 $tmpPath = $_FILES['csv_file']['tmp_name'];
 $ext = strtolower(pathinfo((string) ($_FILES['csv_file']['name'] ?? ''), PATHINFO_EXTENSION));
 if ($ext !== 'csv') {
     $failRedirect('Only .csv files are supported.');
+}
+$finfo = new finfo(FILEINFO_MIME_TYPE);
+$mime = (string) $finfo->file($tmpPath);
+if (!in_array($mime, ['text/plain', 'text/csv', 'application/csv', 'application/vnd.ms-excel', 'text/x-comma-separated-values'], true)) {
+    $failRedirect('Invalid CSV file format.');
 }
 
 // Read file and normalize encoding to UTF-8 so Hindi Devanagari text never corrupts

@@ -6,6 +6,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 }
 
 require_once __DIR__ . '/config/db.php';
+require_once __DIR__ . '/includes/student_access.php';
 
 $isAjax = (
     strtolower($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'xmlhttprequest'
@@ -39,6 +40,10 @@ $itemType = match ($rawType) {
 $rawId = trim((string) ($_POST['item_id'] ?? ''));
 $actionMode = ($_POST['action_mode'] ?? 'add') === 'buy_now' ? 'buy_now' : 'add';
 
+if ($itemType === 'pass' && !ENABLE_PASS_PLANS) {
+    respondCartAction($isAjax, ['success' => false, 'error' => 'Pass plans are currently disabled. Please select an individual exam or test series.'], 'test-series.php', 403);
+}
+
 if ($itemType === '' || $rawId === '') {
     respondCartAction($isAjax, ['success' => false, 'error' => 'Invalid cart item.'], 'index.php', 422);
 }
@@ -47,17 +52,33 @@ $resolvedItem = null;
 
 if ($itemType === 'course') {
     if (ctype_digit($rawId)) {
-        $stmt = $pdo->prepare('SELECT id, title, price_inr FROM courses WHERE id = ? AND is_active = 1 LIMIT 1');
+        $stmt = $pdo->prepare('SELECT id, title, exam_category, sub_course_name, price_inr FROM courses WHERE id = ? AND is_active = 1 LIMIT 1');
         $stmt->execute([(int) $rawId]);
         $row = $stmt->fetch();
     } else {
         // Support fallback key format "UPSC::CSE"
         $parts = explode('::', $rawId, 2);
-        $stmt = $pdo->prepare('SELECT id, title, price_inr FROM courses WHERE exam_category = ? AND sub_course_name = ? AND is_active = 1 LIMIT 1');
+        $stmt = $pdo->prepare('SELECT id, title, exam_category, sub_course_name, price_inr FROM courses WHERE exam_category = ? AND sub_course_name = ? AND is_active = 1 LIMIT 1');
         $stmt->execute([trim((string) ($parts[0] ?? '')), trim((string) ($parts[1] ?? ''))]);
         $row = $stmt->fetch();
     }
     if ($row) {
+        $sessUid = !empty($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0;
+        if ($sessUid > 0 && isStudentCoursePurchased($pdo, $sessUid, (int) $row['id'], 0, (string) ($row['exam_category'] ?? ''), (string) ($row['sub_course_name'] ?? ''))) {
+            $_SESSION['portal_error'] = 'You have already purchased this course.';
+            respondCartAction($isAjax, [
+                'success' => false,
+                'error' => 'You have already purchased this course.',
+            ], 'courses.php', 422);
+        }
+        $paperCnt = countSubExamPublishedPapers($pdo, 0, (string) ($row['exam_category'] ?? ''), (string) ($row['sub_course_name'] ?? ''));
+        if ($paperCnt < 1) {
+            $_SESSION['portal_error'] = 'This course is not available for purchase yet because no papers have been uploaded.';
+            respondCartAction($isAjax, [
+                'success' => false,
+                'error' => 'This course is not available for purchase yet because no papers have been uploaded.',
+            ], 'courses.php', 422);
+        }
         $resolvedItem = [
             'item_type' => 'course',
             'item_id' => (int) $row['id'],

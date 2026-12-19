@@ -59,5 +59,6 @@
 
   const adminFetch = apiRequest;
 </script>
+<script src="../assets/js/edit-lock.js"></script>
 </body>
 </html>

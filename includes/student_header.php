@@ -5,14 +5,11 @@ if (!headers_sent()) {
     header('Content-Type: text/html; charset=utf-8');
 }
 
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
-}
-
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/student_access.php';
+pyqlab_start_session();
 
-$userId = !empty($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0;
+$userId = !empty($_SESSION['student_id']) ? (int) $_SESSION['student_id'] : (!empty($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0);
 if ($userId <= 0) {
     $_SESSION['redirect_after_login'] = $_SERVER['REQUEST_URI'] ?? 'student.php';
     header('Location: login.php');
@@ -20,10 +17,10 @@ if ($userId <= 0) {
 }
 
 $uStmt = $pdo->prepare(
-    'SELECT u.id, u.full_name, u.email, u.phone, u.preferred_exam, u.preferred_lang, r.name AS role_name, r.slug AS role_slug
+    'SELECT u.id, u.full_name, u.email, u.phone, u.preferred_exam, u.preferred_lang, u.status, r.name AS role_name, r.slug AS role_slug
      FROM users u
-     LEFT JOIN roles r ON r.id = u.role_id
-     WHERE u.id = ? LIMIT 1'
+     JOIN roles r ON r.id = u.role_id
+     WHERE u.id = ? AND u.status = "active" AND r.slug = "student" LIMIT 1'
 );
 $uStmt->execute([$userId]);
 $student = $uStmt->fetch();
@@ -31,6 +28,8 @@ if (!$student) {
     header('Location: login.php');
     exit;
 }
+$_SESSION['student_id'] = (int) $student['id'];
+$_SESSION['user_id'] = (int) $student['id'];
 
 // Active Subscriptions for Sidebar Badge
 $sidebarSubs = getStudentActiveSubscriptions($pdo, $userId);
@@ -162,7 +161,7 @@ $showTargetSwitcher = $showTargetSwitcher ?? false;
           <div class="text-xs font-extrabold text-white truncate"><?= htmlspecialchars((string) $student['full_name'], ENT_QUOTES, 'UTF-8') ?></div>
           <div class="text-[10px] text-[#BAE6FD] truncate"><?= htmlspecialchars((string) ($student['email'] ?: $student['phone']), ENT_QUOTES, 'UTF-8') ?></div>
           <div class="mt-1">
-            <?php if ($hasProPass): ?>
+            <?php if (ENABLE_PASS_PLANS && $hasProPass): ?>
               <span class="inline-block px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[9px] font-extrabold tracking-wide uppercase">PRO PASS ACTIVE</span>
             <?php elseif (!empty($sidebarSubs)): ?>
               <span class="inline-block px-2 py-0.5 rounded-full bg-emerald-500/30 text-emerald-200 text-[9px] font-extrabold tracking-wide uppercase">COURSE ACTIVE</span>
@@ -185,7 +184,7 @@ $showTargetSwitcher = $showTargetSwitcher ?? false;
         <span class="sidebar-label truncate">Dashboard Overview</span>
       </a>
 
-      <a href="student.php#subscribed-papers" class="sidebar-link flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition <?= $navIdle ?>">
+      <a href="subscribed-papers.php" class="sidebar-link flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition <?= $currentStudentPage === 'subscribed-papers.php' ? $navActive : $navIdle ?>">
         <span class="flex items-center gap-3 min-w-0">
           <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
           <span class="sidebar-label truncate">My Subscribed Papers</span>
@@ -221,7 +220,7 @@ $showTargetSwitcher = $showTargetSwitcher ?? false;
 
       <a href="courses.php" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-xl transition <?= $navIdle ?>">
         <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-        <span class="sidebar-label truncate">Browse Courses &amp; Passes</span>
+        <span class="sidebar-label truncate"><?= ENABLE_PASS_PLANS ? 'Browse Courses &amp; Passes' : 'Browse Courses &amp; Papers' ?></span>
       </a>
 
       <a href="cart.php" class="sidebar-link flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition <?= $navIdle ?>">

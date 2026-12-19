@@ -1,16 +1,13 @@
 <?php
 declare(strict_types=1);
 
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
-}
-
 require_once __DIR__ . '/helpers.php';
 setCorsHeaders();
 
 $config = require __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/middleware/AuthMiddleware.php';
+pyqlab_start_session();
 
 $action = trim((string) ($_GET['action'] ?? ''), '/');
 
@@ -32,10 +29,30 @@ function findStudentAccount(PDO $pdo, string $identifier): ?array
     $sStmt->execute([$identifier, $identifier]);
     $s = $sStmt->fetch();
     if ($s) {
-        $s['role_slug'] = 'student';
-        $s['role_name'] = 'Student';
-        $s['status'] = 'active';
-        return $s;
+        // Resolve or migrate legacy student into `users` so `users.id` never collides with staff IDs
+        $studentRoleId = (int) ($pdo->query('SELECT id FROM roles WHERE slug = "student" LIMIT 1')->fetchColumn() ?: 6);
+        $ins = $pdo->prepare(
+            'INSERT INTO users (role_id, full_name, email, phone, password_hash, preferred_exam, preferred_lang, status)
+             VALUES (?, ?, ?, ?, ?, "UPSC", "en", "active")'
+        );
+        $ins->execute([
+            $studentRoleId,
+            (string) $s['full_name'],
+            (string) $s['email'],
+            $s['phone'] !== '' ? $s['phone'] : null,
+            (string) $s['password_hash'],
+        ]);
+        $newUid = (int) $pdo->lastInsertId();
+        return [
+            'id' => $newUid,
+            'full_name' => $s['full_name'],
+            'email' => $s['email'],
+            'phone' => $s['phone'] ?? '',
+            'password_hash' => $s['password_hash'],
+            'role_slug' => 'student',
+            'role_name' => 'Student',
+            'status' => 'active',
+        ];
     }
     return null;
 }
@@ -46,18 +63,28 @@ try {
             $b = getJsonBody();
             $identifier = trim((string) ($b['identifier'] ?? ($b['email'] ?? '')));
             $password = (string) ($b['password'] ?? '');
+            $clientIp = (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
             if ($identifier === '' || $password === '') {
                 errorResponse('Email/Mobile and password are required.', 422);
+            }
+            if (pyqlab_is_login_rate_limited($pdo, $identifier, $clientIp)) {
+                errorResponse('Too many failed login attempts. Please wait 15 minutes and try again.', 429);
             }
 
             $account = findStudentAccount($pdo, $identifier);
             if (!$account || !password_verify($password, (string) $account['password_hash'])) {
+                pyqlab_record_login_failure($pdo, $identifier, $clientIp);
                 errorResponse('Invalid email/mobile or password.', 401);
             }
             if (($account['status'] ?? 'active') !== 'active') {
                 errorResponse('Account is suspended or inactive.', 403);
             }
+            if (($account['role_slug'] ?? 'student') !== 'student') {
+                errorResponse('Staff & Admin accounts must sign in through the Admin Login.', 403);
+            }
 
+            pyqlab_clear_login_failures($pdo, $identifier, $clientIp);
+            session_regenerate_id(true);
             $_SESSION['user_id'] = (int) $account['id'];
             $_SESSION['student_id'] = (int) $account['id'];
             $_SESSION['student'] = [

@@ -16,7 +16,7 @@ function normalizeExamCode(string $code): string
 
 function getActiveUserPass(PDO $pdo, int $userId): ?array
 {
-    if ($userId <= 0) {
+    if ($userId <= 0 || !ENABLE_PASS_PLANS) {
         return null;
     }
 

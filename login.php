@@ -1,11 +1,8 @@
 <?php
 declare(strict_types=1);
 
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
-}
-
 require_once __DIR__ . '/config/db.php';
+pyqlab_start_session();
 
 if (!empty($_SESSION['student'])) {
     header('Location: student.php');
@@ -42,6 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $ins->execute([$studentRoleId, $fullName, $email, password_hash($password, PASSWORD_DEFAULT)]);
                     $userId = (int) $pdo->lastInsertId();
 
+                    session_regenerate_id(true);
                     $_SESSION['user_id'] = $userId;
                     $_SESSION['role_slug'] = 'student';
                     $_SESSION['student_id'] = $userId;
@@ -57,15 +55,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     exit;
                 }
             } catch (Throwable $e) {
-                $authError = 'Registration error: ' . $e->getMessage();
+                error_log('Student register error: ' . $e->getMessage());
+                $authError = 'Unable to create account right now. Please try again.';
             }
         }
     } elseif ($postAction === 'login') {
         $activeTab = 'login';
         $identifier = trim((string) ($_POST['login_identifier'] ?? ''));
         $password = (string) ($_POST['login_password'] ?? '');
+        $clientIp = (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
         if ($identifier === '' || $password === '') {
             $authError = 'Email/Mobile and password are required.';
+        } elseif (pyqlab_is_login_rate_limited($pdo, $identifier, $clientIp)) {
+            $authError = 'Too many failed login attempts. Please wait 15 minutes and try again.';
         } else {
             try {
                 $stmt = $pdo->prepare(
@@ -76,30 +78,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt->execute([$identifier, $identifier]);
                 $u = $stmt->fetch();
                 if (!$u || !password_verify($password, (string) $u['password_hash'])) {
+                    pyqlab_record_login_failure($pdo, $identifier, $clientIp);
                     $authError = 'Invalid email/mobile or password.';
                 } elseif (($u['status'] ?? 'active') !== 'active') {
                     $authError = 'Your account is currently inactive.';
+                } elseif (($u['role_slug'] ?? '') !== 'student') {
+                    $authError = 'Staff & Admin accounts must sign in through the Admin Login (admin/login.php).';
                 } else {
+                    pyqlab_clear_login_failures($pdo, $identifier, $clientIp);
+                    session_regenerate_id(true);
                     $_SESSION['user_id'] = (int) $u['id'];
-                    $_SESSION['role_slug'] = $u['role_slug'];
-                    if ($u['role_slug'] === 'student') {
-                        $_SESSION['student_id'] = (int) $u['id'];
-                        $_SESSION['student'] = [
-                            'id' => (int) $u['id'],
-                            'full_name' => $u['full_name'],
-                            'email' => $u['email'],
-                            'phone' => $u['phone'] ?? '',
-                            'role_slug' => 'student',
-                            'role_name' => $u['role_name'] ?? 'Student',
-                        ];
-                        header('Location: student.php');
-                    } else {
-                        header('Location: admin/dashboard.php');
-                    }
+                    $_SESSION['role_slug'] = 'student';
+                    $_SESSION['student_id'] = (int) $u['id'];
+                    $_SESSION['student'] = [
+                        'id' => (int) $u['id'],
+                        'full_name' => $u['full_name'],
+                        'email' => $u['email'],
+                        'phone' => $u['phone'] ?? '',
+                        'role_slug' => 'student',
+                        'role_name' => $u['role_name'] ?? 'Student',
+                    ];
+                    header('Location: student.php');
                     exit;
                 }
             } catch (Throwable $e) {
-                $authError = 'Login error: ' . $e->getMessage();
+                error_log('Student login error: ' . $e->getMessage());
+                $authError = 'Unable to sign in right now. Please try again.';
             }
         }
     }
@@ -172,6 +176,12 @@ require_once __DIR__ . '/includes/public_header.php';
           <input type="password" id="regPassword" name="register_password" required minlength="6" placeholder="Min 6 characters"
             class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E2E8F0] outline-none text-sm text-[#0F172A]">
         </div>
+        <p class="text-[11px] text-[#64748B] leading-relaxed">
+          By proceeding, you agree to our
+          <a href="terms-and-conditions.php" class="font-bold text-[#0F172A] underline">Terms &amp; Conditions</a>
+          and
+          <a href="refund-policy.php" class="font-bold text-[#0F172A] underline">Refund Policy</a>.
+        </p>
         <button type="submit" id="regSubmitBtn" class="w-full py-3 rounded-xl accent-bg accent-cta-shadow text-white font-bold text-sm">
           Create Free Account
         </button>

@@ -20,6 +20,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['ajax_save'] ?? '') === '1')
         exit;
     }
     $body = json_decode((string) file_get_contents('php://input'), true) ?: $_POST;
+    $csrfSent = (string) ($body['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+    $csrfSess = (string) ($_SESSION['exam_csrf'] ?? '');
+    if ($csrfSess === '' || $csrfSent === '' || !hash_equals($csrfSess, $csrfSent)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Invalid CSRF token.']);
+        exit;
+    }
     $attId = (int) ($body['attempt_id'] ?? 0);
     $remSec = max(0, (int) ($body['time_remaining_seconds'] ?? 0));
     $answers = is_array($body['answers'] ?? null) ? $body['answers'] : [];
@@ -66,8 +73,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['ajax_save'] ?? '') === '1')
 
         echo json_encode(['success' => true]);
     } catch (Throwable $e) {
+        error_log('exam-simulator ajax_save error: ' . $e->getMessage());
         http_response_code(500);
-        echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+        echo json_encode(['success' => false, 'error' => 'Failed to save progress.']);
     }
     exit;
 }
@@ -121,8 +129,8 @@ if ($ywpId > 0) {
     );
     $yStmt->execute([$ywpId]);
     $ywp = $yStmt->fetch();
-    if (!$ywp || (!$isStaff && $ywp['status'] !== 'published')) {
-        $_SESSION['portal_error'] = 'Test paper not found or not published.';
+    if (!$ywp || (!$isStaff && ($ywp['status'] !== 'published' || (int) ($ywp['is_live'] ?? 0) !== 1))) {
+        $_SESSION['portal_error'] = 'Test paper not found or not live yet.';
         header('Location: student.php');
         exit;
     }
@@ -321,8 +329,11 @@ if ($ywpId > 0) {
 }
 
 if (empty($questions)) {
-    $_SESSION['portal_error'] = 'No questions found in this test paper yet.';
-    header('Location: student.php');
+    $_SESSION['portal_error'] = 'This paper has not been uploaded yet.';
+    $backUrl = !empty($ywp['sub_exam_id'])
+        ? ('course_papers.php?sub_exam_id=' . (int) $ywp['sub_exam_id'])
+        : 'course_papers.php';
+    header('Location: ' . $backUrl);
     exit;
 }
 
@@ -337,6 +348,22 @@ $aStmt->execute([$testId, $userId]);
 $attempt = $aStmt->fetch();
 
 if (!$attempt) {
+    // Enforce one-attempt-per-paper rule for students
+    if (!$isStaff) {
+        $doneChk = $pdo->prepare(
+            'SELECT id FROM test_attempts
+             WHERE test_id = ? AND user_id = ? AND status != "in_progress"
+             ORDER BY id DESC LIMIT 1'
+        );
+        $doneChk->execute([$testId, $userId]);
+        $completedAttId = (int) $doneChk->fetchColumn();
+        if ($completedAttId > 0) {
+            $_SESSION['att_flash'] = 'You have already attempted this paper. Only one attempt per paper is allowed.';
+            header('Location: student_attempts.php');
+            exit;
+        }
+    }
+
     $durationSec = $durationMinutes * 60;
     $insAtt = $pdo->prepare(
         'INSERT INTO test_attempts (test_id, paper_id, user_id, status, language, time_remaining_seconds, timer_status, last_tick_at)
@@ -423,11 +450,15 @@ $initialAnswered = count($savedAnswers);
         </h1>
       </div>
 
-      <!-- Center: Live Countdown Timer + Progress Pill -->
+      <!-- Center: Live Countdown Timer + Pause/Resume + Progress Pill -->
       <div class="flex items-center gap-2 shrink-0">
         <div id="liveTimer" class="bg-slate-950/70 border border-emerald-700/60 px-3 py-1.5 rounded-xl font-mono text-xs sm:text-sm font-extrabold text-amber-300">
           --:--
         </div>
+        <button type="button" id="pauseTimerBtn" onclick="togglePauseTimer()"
+                class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-extrabold text-white transition">
+          ⏸ Pause
+        </button>
         <div class="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 text-xs font-bold">
           <span>Answered:</span>
           <span id="hdrAnsweredCount" class="text-emerald-300 font-extrabold"><?= $initialAnswered ?></span>
@@ -444,22 +475,21 @@ $initialAnswered = count($savedAnswers);
     </div>
   </header>
 
-  <!-- Mobile Collapsible Navigator Bar -->
-  <div class="lg:hidden bg-white border-b border-slate-200 px-4 py-2.5 sticky top-16 z-30 flex items-center justify-between">
-    <span class="text-xs font-bold text-slate-700">
-      Progress: <span id="mobAnsweredCount" class="text-[#0F3D2E] font-extrabold"><?= $initialAnswered ?></span> / <?= $totalQuestions ?> Answered
-    </span>
-    <button type="button" onclick="document.getElementById('navigatorDrawer').classList.toggle('hidden')"
-            class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-[#0F3D2E]">
-      Question Navigator ▾
-    </button>
+  <!-- Progress Sub-Header Bar -->
+  <div class="bg-white border-b border-slate-200 px-4 py-2.5 sticky top-16 z-20">
+    <div class="max-w-5xl mx-auto flex items-center justify-between">
+      <span class="text-xs font-bold text-slate-700">
+        Progress: <span id="mobAnsweredCount" class="text-[#0F3D2E] font-extrabold"><?= $initialAnswered ?></span> / <?= $totalQuestions ?> Answered
+      </span>
+      <span class="text-[11px] font-semibold text-slate-500">Scrollable Bilingual Exam Mode</span>
+    </div>
   </div>
 
-  <!-- Main Two-Column Scrollable Paper + Floating Navigator -->
-  <div class="max-w-7xl w-full mx-auto px-3 sm:px-6 py-6 grid lg:grid-cols-12 gap-6 items-start flex-1">
+  <!-- Main Scrollable Paper -->
+  <div class="max-w-5xl w-full mx-auto px-3 sm:px-6 py-6 flex-1">
 
-    <!-- Left: Continuous Scrollable Question Paper Form -->
-    <main class="lg:col-span-9 space-y-5">
+    <!-- Continuous Scrollable Question Paper Form -->
+    <main class="space-y-5">
       <div id="draftNotice" class="hidden bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl px-4 py-2.5 text-xs font-semibold flex items-center justify-between">
         <span>Draft progress auto-saved.</span>
         <span id="draftTime" class="text-[11px] text-emerald-600"></span>
@@ -575,34 +605,31 @@ $initialAnswered = count($savedAnswers);
         </section>
       </form>
     </main>
+  </div>
 
-    <!-- Right: Compact Floating Question Navigator -->
-    <aside id="navigatorDrawer" class="hidden lg:block lg:col-span-3 lg:sticky lg:top-20 bg-white rounded-2xl border border-slate-200 shadow-xs p-4 space-y-4">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="text-xs font-extrabold uppercase tracking-wider text-[#0F3D2E]">Question Navigator</h3>
-        <span class="text-[11px] font-bold text-slate-500"><span id="navAnsweredCount"><?= $initialAnswered ?></span>/<?= $totalQuestions ?></span>
+  <!-- Test Paused Overlay (blurs/hides questions while timer is stopped) -->
+  <div id="pausedOverlay" class="hidden fixed inset-0 top-16 z-30 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl border border-slate-200 max-w-md w-full p-7 text-center shadow-2xl space-y-4">
+      <div class="w-12 h-12 mx-auto rounded-2xl bg-amber-100 text-[#F97316] flex items-center justify-center text-2xl font-extrabold">
+        ⏸
       </div>
-
-      <div class="flex items-center gap-3 text-[11px] text-slate-600 font-semibold">
-        <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-emerald-500 inline-block"></span> Answered</span>
-        <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-slate-200 border border-slate-300 inline-block"></span> Pending</span>
+      <div>
+        <h2 class="text-xl font-extrabold text-[#0F3D2E]">Test Paused</h2>
+        <p class="text-xs sm:text-sm text-slate-600 mt-1">
+          Your countdown timer is frozen at <strong id="pausedTimeDisplay" class="font-mono text-[#0F3D2E]">--:--</strong> and your progress has been saved.
+        </p>
       </div>
-
-      <div id="paletteGrid" class="grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-5 gap-1.5 max-h-[60vh] overflow-y-auto pr-1">
-        <?php foreach ($questions as $idx => $q):
-          $qNum = $idx + 1;
-          $qId = (int) $q['id'];
-          $isAns = !empty($savedAnswers[$qId]);
-        ?>
-          <button type="button"
-                  id="nav-pill-<?= $qNum ?>"
-                  onclick="jumpToQuestion(<?= $qNum ?>)"
-                  class="h-8 rounded-lg text-xs font-extrabold border transition <?= $isAns ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200' ?>">
-            <?= $qNum ?>
-          </button>
-        <?php endforeach; ?>
+      <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+        <button type="button" onclick="togglePauseTimer()"
+                class="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-xs font-extrabold shadow-sm transition">
+          ▶ Resume Test
+        </button>
+        <a href="student.php"
+           class="w-full sm:w-auto px-5 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+          &larr; Save &amp; Exit
+        </a>
       </div>
-    </aside>
+    </div>
   </div>
 
   <script>
@@ -612,19 +639,26 @@ $initialAnswered = count($savedAnswers);
     const draftKey = `pyqlab_draft_${attemptId}`;
     let remainingSeconds = <?= $remainingSeconds ?>;
     let isSubmitting = false;
+    let isPaused = false;
+    let timerInterval = null;
 
-    // 1. Live Countdown Timer + Auto-Submit at 00:00
+    // 1. Live Countdown Timer + Pause/Resume + Auto-Submit at 00:00
     function formatTimer(sec) {
       const m = Math.floor(sec / 60);
       const s = sec % 60;
       return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
     }
 
-    function tickTimer() {
+    function renderTimerDisplay() {
       const el = document.getElementById('liveTimer');
       if (el) el.textContent = formatTimer(remainingSeconds);
       const hid = document.getElementById('timeRemainingInput');
       if (hid) hid.value = String(remainingSeconds);
+    }
+
+    function tickTimer() {
+      if (isPaused || isSubmitting) return;
+      renderTimerDisplay();
 
       if (remainingSeconds <= 0 && !isSubmitting) {
         isSubmitting = true;
@@ -637,8 +671,45 @@ $initialAnswered = count($savedAnswers);
       }
       remainingSeconds = Math.max(0, remainingSeconds - 1);
     }
-    tickTimer();
-    setInterval(tickTimer, 1000);
+
+    function startTimer() {
+      if (timerInterval) clearInterval(timerInterval);
+      timerInterval = setInterval(tickTimer, 1000);
+    }
+
+    function togglePauseTimer() {
+      if (isSubmitting) return;
+      const btn = document.getElementById('pauseTimerBtn');
+      const overlay = document.getElementById('pausedOverlay');
+      const pausedTime = document.getElementById('pausedTimeDisplay');
+
+      if (!isPaused) {
+        isPaused = true;
+        if (timerInterval) {
+          clearInterval(timerInterval);
+          timerInterval = null;
+        }
+        renderTimerDisplay();
+        saveProgressNow();
+        if (pausedTime) pausedTime.textContent = formatTimer(remainingSeconds);
+        if (overlay) overlay.classList.remove('hidden');
+        if (btn) {
+          btn.textContent = '▶ Resume';
+          btn.className = 'px-3 py-1.5 rounded-xl bg-[#F97316] hover:bg-orange-600 border border-orange-400 text-xs font-extrabold text-white transition';
+        }
+      } else {
+        isPaused = false;
+        if (overlay) overlay.classList.add('hidden');
+        if (btn) {
+          btn.textContent = '⏸ Pause';
+          btn.className = 'px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-extrabold text-white transition';
+        }
+        startTimer();
+      }
+    }
+
+    renderTimerDisplay();
+    startTimer();
 
     // 2. Bilingual Switcher (English | हिंदी | Both) without losing selections
     function setPaperLang(mode) {
@@ -671,7 +742,7 @@ $initialAnswered = count($savedAnswers);
     function refreshStats() {
       const ans = collectAnswers();
       const count = Object.keys(ans).length;
-      ['hdrAnsweredCount', 'mobAnsweredCount', 'navAnsweredCount', 'sumAttempted'].forEach(id => {
+      ['hdrAnsweredCount', 'mobAnsweredCount', 'sumAttempted'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.textContent = String(count);
       });
@@ -694,17 +765,8 @@ $initialAnswered = count($savedAnswers);
       });
     }
 
-    function updateNavPill(qNum, answered) {
-      const pill = document.getElementById(`nav-pill-${qNum}`);
-      if (!pill) return;
-      pill.className = answered
-        ? 'h-8 rounded-lg text-xs font-extrabold border transition bg-emerald-500 text-white border-emerald-600'
-        : 'h-8 rounded-lg text-xs font-extrabold border transition bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200';
-    }
-
     function onOptionChange(qId, qNum) {
       styleOptionCard(qId);
-      updateNavPill(qNum, true);
       const ans = refreshStats();
       localStorage.setItem(draftKey, JSON.stringify(ans));
     }
@@ -712,19 +774,8 @@ $initialAnswered = count($savedAnswers);
     function clearQuestion(qId, qNum) {
       document.querySelectorAll(`input[name="answers[${qId}]"]`).forEach(r => { r.checked = false; });
       styleOptionCard(qId);
-      updateNavPill(qNum, false);
       const ans = refreshStats();
       localStorage.setItem(draftKey, JSON.stringify(ans));
-    }
-
-    function jumpToQuestion(qNum) {
-      const card = document.getElementById(`q-card-${qNum}`);
-      if (card) {
-        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-      if (window.innerWidth < 1024) {
-        document.getElementById('navigatorDrawer')?.classList.add('hidden');
-      }
     }
 
     // 4. Restore LocalStorage Draft on Load (without overwriting server-saved answers if empty)
@@ -740,10 +791,7 @@ $initialAnswered = count($savedAnswers);
             const target = document.querySelector(`input[name="answers[${qId}]"][value="${val}"]`);
             if (target) {
               target.checked = true;
-              const card = target.closest('.question-card');
-              const qNum = card ? Number(card.dataset.qnum) : 0;
               styleOptionCard(qId);
-              if (qNum > 0) updateNavPill(qNum, true);
             }
           }
         });
@@ -759,8 +807,8 @@ $initialAnswered = count($savedAnswers);
         localStorage.setItem(draftKey, JSON.stringify(answers));
         const res = await fetch('exam-simulator.php?ajax_save=1', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ attempt_id: attemptId, time_remaining_seconds: remainingSeconds, answers })
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': examCsrfToken },
+          body: JSON.stringify({ attempt_id: attemptId, time_remaining_seconds: remainingSeconds, answers, csrf_token: examCsrfToken })
         });
         if (res.ok) {
           const notice = document.getElementById('draftNotice');
@@ -774,24 +822,59 @@ $initialAnswered = count($savedAnswers);
     }
     setInterval(saveProgressNow, 20000);
 
-    // 6. Bookmark Star Toggle via results.php?ajax_bookmark=1
+    // 6. Bookmark Star Toggle via api/bookmark-question.php
+    function showBookmarkToast(msg, isError = false) {
+      let toast = document.getElementById('bmToast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'bmToast';
+        toast.className = 'fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl text-xs font-bold shadow-lg transition-opacity duration-200';
+        document.body.appendChild(toast);
+      }
+      toast.textContent = msg;
+      toast.className = 'fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl text-xs font-bold shadow-lg transition-opacity duration-200 ' +
+        (isError ? 'bg-rose-600 text-white' : 'bg-[#0F3D2E] text-white');
+      toast.style.opacity = '1';
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 2400);
+    }
+
     async function toggleBookmark(qId, btn) {
+      if (btn.dataset.busy === '1') return;
+      btn.dataset.busy = '1';
+      const csrfInput = document.querySelector('#examForm input[name="csrf_token"]');
+      const ywpInput = document.querySelector('#examForm input[name="ywp_id"]');
       try {
-        const res = await fetch('results.php?ajax_bookmark=1', {
+        const res = await fetch('api/bookmark-question.php', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ question_id: qId, paper_id: paperId || null })
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({
+            question_id: qId,
+            paper_id: paperId || null,
+            ywp_id: ywpInput ? Number(ywpInput.value || 0) : null,
+            csrf_token: csrfInput ? csrfInput.value : ''
+          })
         });
-        const d = await res.json();
-        if (!res.ok || !d.success) return;
+        const d = await res.json().catch(() => ({ success: false, error: 'Invalid server response' }));
+        if (!res.ok || !d.success) {
+          showBookmarkToast(d.error || 'Could not save bookmark.', true);
+          return;
+        }
         if (d.bookmarked) {
           btn.textContent = '★ Saved';
           btn.className = 'px-2.5 py-1 rounded-lg border text-xs font-bold transition bg-amber-50 border-amber-300 text-amber-700';
+          showBookmarkToast('Question saved to Bookmarks.');
         } else {
           btn.textContent = '☆ Save';
           btn.className = 'px-2.5 py-1 rounded-lg border text-xs font-bold transition bg-slate-50 border-slate-200 text-slate-500 hover:text-amber-600';
+          showBookmarkToast('Removed from Bookmarks.');
         }
-      } catch {}
+      } catch (err) {
+        showBookmarkToast('Network error while saving bookmark.', true);
+      } finally {
+        btn.dataset.busy = '0';
+      }
     }
 
     // Clear draft on manual submit

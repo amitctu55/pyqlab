@@ -6,6 +6,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 }
 
 require_once __DIR__ . '/config/db.php';
+require_once __DIR__ . '/includes/student_access.php';
 require_once __DIR__ . '/check_access.php';
 require_once __DIR__ . '/includes/payment_helpers.php';
 
@@ -39,6 +40,10 @@ if (!empty($_GET['remove'])) {
 // Entry Mode 1: Direct "Buy Now" (?type=pass&id=2 or ?type=course&id=1)
 $directType = strtolower(trim((string) ($_GET['type'] ?? '')));
 $directId = (int) ($_GET['id'] ?? 0);
+if ($directType === 'pass' && !ENABLE_PASS_PLANS) {
+    header('Location: test-series.php');
+    exit;
+}
 $isDirectMode = in_array($directType, ['pass', 'course'], true) && $directId > 0;
 
 $verifiedItems = [];
@@ -50,6 +55,17 @@ if ($isDirectMode) {
         $q->execute([$directId]);
         $row = $q->fetch();
         if ($row) {
+            $sessUid = !empty($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0;
+            if ($sessUid > 0 && isStudentCoursePurchased($pdo, $sessUid, (int) $row['id'], 0, (string) ($row['exam_category'] ?? ''), (string) ($row['sub_course_name'] ?? ''))) {
+                $_SESSION['portal_error'] = 'You have already purchased this course.';
+                header('Location: courses.php');
+                exit;
+            }
+            if (countSubExamPublishedPapers($pdo, 0, (string) ($row['exam_category'] ?? ''), (string) ($row['sub_course_name'] ?? '')) < 1) {
+                $_SESSION['portal_error'] = 'This course is not available for purchase yet because no papers have been uploaded.';
+                header('Location: courses.php');
+                exit;
+            }
             $price = round((float) $row['price_inr'], 2);
             $verifiedItems['course:' . $directId] = [
                 'item_type' => 'course',
@@ -115,15 +131,22 @@ if ($isDirectMode) {
 
     foreach ($rawCart as $k => $it) {
         $type = ($it['item_type'] ?? '') === 'pass' ? 'pass' : 'course';
+        if ($type === 'pass' && !ENABLE_PASS_PLANS) {
+            continue;
+        }
         $id = (int) ($it['item_id'] ?? 0);
         if ($id <= 0) {
             continue;
         }
         if ($type === 'course') {
-            $q = $pdo->prepare('SELECT id, title, exam_category, price_inr FROM courses WHERE id = ? AND is_active = 1 LIMIT 1');
+            $q = $pdo->prepare('SELECT id, title, exam_category, sub_course_name, price_inr FROM courses WHERE id = ? AND is_active = 1 LIMIT 1');
             $q->execute([$id]);
             $row = $q->fetch();
-            if (!$row) {
+            $sessUid = !empty($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0;
+            if (!$row
+                || ($sessUid > 0 && isStudentCoursePurchased($pdo, $sessUid, (int) $row['id'], 0, (string) ($row['exam_category'] ?? ''), (string) ($row['sub_course_name'] ?? '')))
+                || countSubExamPublishedPapers($pdo, 0, (string) ($row['exam_category'] ?? ''), (string) ($row['sub_course_name'] ?? '')) < 1
+            ) {
                 continue;
             }
             $price = round((float) $row['price_inr'], 2);
@@ -233,6 +256,8 @@ if (empty($_SESSION['checkout_csrf'])) {
     $_SESSION['checkout_csrf'] = bin2hex(random_bytes(16));
 }
 $csrfToken = $_SESSION['checkout_csrf'];
+$initialGst = calculateOrderGst($initialFinal, $gwSettings, (string) ($gwSettings['seller_state'] ?? 'Uttar Pradesh'));
+$initialFinal = (float) $initialGst['final_amount'];
 
 $paymentError = '';
 if (!empty($_SESSION['payment_error'])) {
@@ -392,8 +417,30 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
               <button type="button" onclick="removeCoupon()" class="text-[10px] font-extrabold text-red-500 hover:underline">Remove</button>
             </div>
           </div>
+          <?php if (!empty($gwSettings['gst_enabled'])): ?>
+            <div id="sumGstWrap" class="<?= $initialGst['taxable_amount'] > 0 ? '' : 'hidden' ?> space-y-1.5 pt-2 border-t border-dashed border-slate-200">
+              <div class="flex justify-between text-slate-600">
+                <span>Taxable Value <?= $initialGst['gst_mode'] === 'inclusive' ? '(Incl. GST)' : '' ?></span>
+                <span class="font-bold text-slate-800">₹<span id="sumTaxable"><?= number_format($initialGst['taxable_amount'], 2, '.', '') ?></span></span>
+              </div>
+              <div id="sumIntraRow" class="<?= $initialGst['is_intra_state'] ? '' : 'hidden' ?> space-y-1">
+                <div class="flex justify-between text-slate-600">
+                  <span>CGST (<span id="sumCgstRate"><?= number_format($initialGst['gst_rate'] / 2, 1) ?></span>%)</span>
+                  <span class="font-semibold text-slate-800">₹<span id="sumCgst"><?= number_format($initialGst['cgst_amount'], 2, '.', '') ?></span></span>
+                </div>
+                <div class="flex justify-between text-slate-600">
+                  <span>SGST (<span id="sumSgstRate"><?= number_format($initialGst['gst_rate'] / 2, 1) ?></span>%)</span>
+                  <span class="font-semibold text-slate-800">₹<span id="sumSgst"><?= number_format($initialGst['sgst_amount'], 2, '.', '') ?></span></span>
+                </div>
+              </div>
+              <div id="sumInterRow" class="<?= !$initialGst['is_intra_state'] ? '' : 'hidden' ?> flex justify-between text-slate-600">
+                <span>IGST (<span id="sumIgstRate"><?= number_format($initialGst['gst_rate'], 1) ?></span>%)</span>
+                <span class="font-semibold text-slate-800">₹<span id="sumIgst"><?= number_format($initialGst['igst_amount'], 2, '.', '') ?></span></span>
+              </div>
+            </div>
+          <?php endif; ?>
           <div class="flex justify-between items-center text-base font-black text-slate-900 pt-3 border-t border-slate-200">
-            <span>Final Payable Amount</span>
+            <span>Grand Total Payable</span>
             <span class="text-xl text-[#0A3D2E]">₹<span id="sumTotal"><?= number_format($initialFinal, 2, '.', '') ?></span></span>
           </div>
         </div>
@@ -458,6 +505,21 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
               <div class="text-[10px] font-bold uppercase text-slate-400">Email Address (Receipt &amp; Access)</div>
               <div class="font-extrabold text-slate-900 mt-0.5"><?= htmlspecialchars((string) $student['email'], ENT_QUOTES, 'UTF-8') ?></div>
             </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <label for="buyerStateSelect" class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Billing State (Place of Supply)</label>
+              <select id="buyerStateSelect" onchange="recalcGstPreview()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-bold text-slate-900 outline-none focus:border-[#0A3D2E]">
+                <?php foreach (getIndianStatesList() as $stName => $stCode): ?>
+                  <option value="<?= htmlspecialchars($stName, ENT_QUOTES, 'UTF-8') ?>" <?= strcasecmp((string) ($gwSettings['seller_state'] ?? 'Uttar Pradesh'), $stName) === 0 ? 'selected' : '' ?>>
+                    <?= htmlspecialchars($stName, ENT_QUOTES, 'UTF-8') ?>
+                  </option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <label for="buyerGstinInput" class="block text-[10px] font-bold uppercase text-slate-500 mb-1">GSTIN (Optional — If Claiming ITC)</label>
+              <input id="buyerGstinInput" type="text" maxlength="15" placeholder="e.g. 09AABCP1234A1Z5"
+                     class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono uppercase font-bold text-slate-900 outline-none focus:border-[#0A3D2E]">
+            </div>
           </div>
 
           <!-- Payment Gateway Form -->
@@ -485,21 +547,30 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
                 </label>
               <?php endif; ?>
 
-              <label class="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 hover:border-emerald-300 cursor-pointer">
-                <input type="radio" name="payment_mode" value="sandbox" class="mt-0.5 text-[#0A3D2E] focus:ring-[#0A3D2E]" <?= !$isRazorpayReady ? 'checked' : '' ?>>
+              <?php if (!empty($gwSettings['upi_enabled'])): ?>
+              <label class="flex items-start gap-3 p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/40 cursor-pointer">
+                <input type="radio" name="payment_mode" value="upi_qr" class="mt-0.5 text-[#0A3D2E] focus:ring-[#0A3D2E]" <?= !$isRazorpayReady ? 'checked' : '' ?>>
                 <div class="text-xs">
-                  <div class="font-extrabold text-slate-900">Localhost Test / Sandbox Mode (HMAC-SHA256 Verified)</div>
-                  <div class="text-slate-500 mt-0.5">Simulates payment success or failure on localhost without live gateway keys</div>
+                  <div class="font-extrabold text-slate-900">Pay via Dynamic UPI &amp; QR Code (GPay / PhonePe / Paytm)</div>
+                  <div class="text-slate-500 mt-0.5">Scan the exact-amount QR code and submit your 12-digit UTR for verification</div>
                 </div>
               </label>
+              <?php endif; ?>
             </div>
+
+            <p class="text-[11px] text-slate-500 leading-relaxed">
+              By proceeding, you agree to our
+              <a href="terms-and-conditions.php" target="_blank" class="font-bold text-[#0A3D2E] underline">Terms &amp; Conditions</a>
+              and
+              <a href="refund-policy.php" target="_blank" class="font-bold text-[#0A3D2E] underline">Refund Policy</a>.
+            </p>
 
             <button type="submit" id="payCtaBtn"
                     class="w-full py-3.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white font-extrabold text-sm shadow-md transition">
               <?php if ($initialFinal <= 0): ?>
                 Claim Free Access &amp; Unlock Instantly &rarr;
               <?php else: ?>
-                Pay ₹<span id="btnPayAmount"><?= number_format($initialFinal, 2, '.', '') ?></span> &amp; Unlock Instantly &rarr;
+                Proceed to Pay ₹<span id="btnPayAmount"><?= number_format($initialFinal, 2, '.', '') ?></span> &rarr;
               <?php endif; ?>
             </button>
           </form>
@@ -508,43 +579,72 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
     </div>
   </main>
 
-  <!-- Built-in Localhost Sandbox Payment Modal -->
-  <div id="sandboxModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-    <div class="w-full max-w-md rounded-3xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+  <!-- Dynamic UPI QR & UTR Verification Modal -->
+  <div id="upiQrModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/65 p-4 backdrop-blur-xs overflow-y-auto">
+    <div class="w-full max-w-lg rounded-3xl bg-white shadow-2xl border border-slate-200 overflow-hidden my-6">
       <div class="bg-[#0A3D2E] text-white px-6 py-4 flex items-center justify-between">
         <div>
-          <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-200">PYQLAB Localhost Sandbox</div>
-          <div class="text-base font-extrabold">Simulated Payment Gateway</div>
+          <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-200">Dynamic UPI Payment</div>
+          <div class="text-base font-extrabold">Scan QR &amp; Submit 12-Digit UTR</div>
         </div>
-        <button type="button" onclick="closeSandboxModal('cancelled')" class="text-white/80 hover:text-white text-xl font-bold">&times;</button>
+        <button type="button" onclick="closeUpiQrModal()" class="text-white/80 hover:text-white text-xl font-bold">&times;</button>
       </div>
+
       <div class="p-6 space-y-4 text-xs">
+        <!-- Amount & Order Info -->
         <div class="rounded-2xl bg-slate-50 border border-slate-200 p-4 flex items-center justify-between">
           <div>
-            <div class="text-slate-500 font-semibold">Order Reference</div>
-            <div id="sbxOrderNum" class="font-mono font-extrabold text-slate-900 mt-0.5">-</div>
+            <div class="text-slate-500 font-semibold">Order Number</div>
+            <div id="upiOrderNum" class="font-mono font-extrabold text-slate-900 mt-0.5">-</div>
           </div>
           <div class="text-right">
-            <div class="text-slate-500 font-semibold">Amount Payable</div>
-            <div class="text-xl font-black text-[#0A3D2E]">₹<span id="sbxAmount">0</span></div>
+            <div class="text-slate-500 font-semibold">Exact Payable Amount</div>
+            <div class="text-xl font-black text-[#0A3D2E]">₹<span id="upiAmount">0.00</span></div>
           </div>
         </div>
-        <p class="text-slate-600 leading-relaxed">
-          Choose an outcome below to test server-side HMAC-SHA256 verification, coupon redemption, and automatic course unlocking in <code>student.php</code>.
-        </p>
-        <div class="grid grid-cols-1 gap-2.5 pt-1">
-          <button type="button" id="sbxSuccessBtn" onclick="confirmSandboxPayment('paid')"
-                  class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm transition">
-            ✓ Simulate Payment Success
-          </button>
-          <button type="button" onclick="confirmSandboxPayment('failed')"
-                  class="w-full py-2.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 font-bold transition">
-            ✕ Simulate Payment Failure / Cancel
-          </button>
+
+        <!-- QR Code + UPI ID Copy + Deep Link -->
+        <div class="flex flex-col sm:flex-row items-center gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4">
+          <div id="upiQrCanvas" class="bg-white p-2.5 rounded-xl border border-slate-200 shrink-0"></div>
+          <div class="flex-1 space-y-2.5 text-center sm:text-left min-w-0">
+            <div>
+              <div class="text-[10px] font-bold uppercase text-slate-500">Merchant UPI ID</div>
+              <div class="flex items-center justify-center sm:justify-start gap-2 mt-0.5">
+                <code id="upiIdDisplay" class="font-mono font-extrabold text-slate-900 bg-white px-2.5 py-1 rounded-lg border border-slate-200"></code>
+                <button type="button" onclick="copyUpiId()" class="px-2.5 py-1 rounded-lg bg-[#0A3D2E] text-white font-bold text-[11px]">Copy</button>
+              </div>
+            </div>
+            <a id="upiDeepLink" href="#"
+               class="inline-flex items-center justify-center w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-extrabold transition">
+              Pay via UPI App (GPay / PhonePe / Paytm) &nearr;
+            </a>
+          </div>
         </div>
+
+        <!-- UTR & Screenshot Submission Form -->
+        <form id="upiUtrForm" onsubmit="submitUpiUtr(event)" enctype="multipart/form-data" class="space-y-3 border-t border-slate-100 pt-4">
+          <input type="hidden" id="utrOrderId" name="order_id" value="">
+          <div id="utrFormErr" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-rose-700 font-bold"></div>
+          <div>
+            <label class="block text-[11px] font-extrabold uppercase text-slate-700 mb-1">12-Digit UTR / UPI Reference Number *</label>
+            <input type="text" id="utrInput" name="utr_number" required minlength="10" maxlength="30"
+                   placeholder="e.g. 412345678901"
+                   class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm font-bold uppercase outline-none focus:border-[#0A3D2E]">
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Payment Screenshot (Optional • JPG/PNG/WEBP, Max 2MB)</label>
+            <input type="file" id="utrProofInput" name="payment_proof" accept=".jpg,.jpeg,.png,.webp"
+                   class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px]">
+          </div>
+          <button type="submit" id="utrSubmitBtn"
+                  class="w-full py-3 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white font-extrabold text-sm shadow-sm transition">
+            Submit UTR for Verification &rarr;
+          </button>
+        </form>
       </div>
     </div>
   </div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 
   <?php if ($isRazorpayReady): ?>
     <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
@@ -594,7 +694,54 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
       } catch (ex) { err.textContent = ex.message; err.classList.remove('hidden'); }
     });
 
+    const gstCfg = <?= json_encode([
+      'enabled' => !empty($gwSettings['gst_enabled']),
+      'rate' => (float) ($gwSettings['gst_rate'] ?? 18.0),
+      'mode' => (string) ($gwSettings['gst_mode'] ?? 'exclusive'),
+      'seller_state' => (string) ($gwSettings['seller_state'] ?? 'Uttar Pradesh'),
+    ], JSON_UNESCAPED_UNICODE) ?>;
+    let currentDiscountAmt = <?= json_encode($initialDiscount) ?>;
+    let currentCouponCode = <?= json_encode((string) ($appliedCoupon['coupon_code'] ?? '')) ?>;
+
+    function recalcGstPreview() {
+      const buyerState = (document.getElementById('buyerStateSelect')?.value || gstCfg.seller_state).trim();
+      const netAfterDisc = Math.max(0, Number((baseSubtotal - currentDiscountAmt).toFixed(2)));
+      let taxable = netAfterDisc;
+      let gstTotal = 0;
+      let finalAmt = netAfterDisc;
+
+      if (gstCfg.enabled && gstCfg.rate > 0 && netAfterDisc > 0) {
+        if (gstCfg.mode === 'inclusive') {
+          finalAmt = netAfterDisc;
+          taxable = Number((finalAmt / (1 + gstCfg.rate / 100)).toFixed(2));
+          gstTotal = Number((finalAmt - taxable).toFixed(2));
+        } else {
+          taxable = netAfterDisc;
+          gstTotal = Number((taxable * (gstCfg.rate / 100)).toFixed(2));
+          finalAmt = Number((taxable + gstTotal).toFixed(2));
+        }
+      }
+
+      const isIntra = buyerState.toLowerCase() === gstCfg.seller_state.toLowerCase();
+      const cgst = isIntra ? Number((gstTotal / 2).toFixed(2)) : 0;
+      const sgst = isIntra ? Number((gstTotal - cgst).toFixed(2)) : 0;
+      const igst = isIntra ? 0 : gstTotal;
+
+      const gstWrap = document.getElementById('sumGstWrap');
+      if (gstWrap) gstWrap.classList.toggle('hidden', netAfterDisc <= 0);
+      const tEl = document.getElementById('sumTaxable'); if (tEl) tEl.textContent = taxable.toFixed(2);
+      const cEl = document.getElementById('sumCgst'); if (cEl) cEl.textContent = cgst.toFixed(2);
+      const sEl = document.getElementById('sumSgst'); if (sEl) sEl.textContent = sgst.toFixed(2);
+      const iEl = document.getElementById('sumIgst'); if (iEl) iEl.textContent = igst.toFixed(2);
+      const intraRow = document.getElementById('sumIntraRow'); if (intraRow) intraRow.classList.toggle('hidden', !isIntra);
+      const interRow = document.getElementById('sumInterRow'); if (interRow) interRow.classList.toggle('hidden', isIntra);
+
+      updatePriceUI(finalAmt, currentDiscountAmt, currentCouponCode);
+    }
+
     function updatePriceUI(finalAmt, discountAmt, couponCode) {
+      currentDiscountAmt = Number(discountAmt || 0);
+      currentCouponCode = couponCode || '';
       const fStr = Number(finalAmt).toFixed(2);
       const dStr = Number(discountAmt).toFixed(2);
       const hiddenCoupon = document.getElementById('hiddenCouponCode');
@@ -616,7 +763,7 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
         if (Number(finalAmt) <= 0) {
           payBtn.innerHTML = 'Claim Free Access &amp; Unlock Instantly &rarr;';
         } else {
-          payBtn.innerHTML = `Pay ₹<span id="btnPayAmount">${fStr}</span> &amp; Unlock Instantly &rarr;`;
+          payBtn.innerHTML = `Proceed to Pay ₹<span id="btnPayAmount">${fStr}</span> &rarr;`;
         }
       }
     }
@@ -637,16 +784,21 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
             checkout_mode: checkoutMode,
             direct_type: directType,
             direct_id: directId,
+            buyer_state: document.getElementById('buyerStateSelect')?.value || gstCfg.seller_state,
             csrf_token: checkoutCsrf
           })
         });
         const d = await res.json();
         if (!res.ok || !d.success) throw new Error(d.error || 'Invalid coupon');
-        updatePriceUI(d.final_amount, d.discount_amount, d.coupon_code);
+        currentDiscountAmt = Number(d.discount_amount || 0);
+        currentCouponCode = d.coupon_code || '';
+        recalcGstPreview();
         okText.textContent = `✓ ${d.message}`;
         ok.classList.remove('hidden');
       } catch (ex) {
-        updatePriceUI(baseSubtotal, 0, '');
+        currentDiscountAmt = 0;
+        currentCouponCode = '';
+        recalcGstPreview();
         err.textContent = ex.message;
         err.classList.remove('hidden');
       }
@@ -670,9 +822,13 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
           })
         });
         const d = await res.json();
-        updatePriceUI(d.final_amount ?? baseSubtotal, 0, '');
+        currentDiscountAmt = 0;
+        currentCouponCode = '';
+        recalcGstPreview();
       } catch {
-        updatePriceUI(baseSubtotal, 0, '');
+        currentDiscountAmt = 0;
+        currentCouponCode = '';
+        recalcGstPreview();
       }
     }
 
@@ -697,7 +853,7 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
       payBtn.textContent = 'Creating Secure Order...';
 
       try {
-        const selectedMode = document.querySelector('input[name="payment_mode"]:checked')?.value || 'sandbox';
+        const selectedMode = document.querySelector('input[name="payment_mode"]:checked')?.value || 'upi_qr';
         const couponCode = document.getElementById('hiddenCouponCode')?.value || '';
 
         const res = await fetch('api/create-payment-order.php', {
@@ -709,7 +865,9 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
             direct_type: directType,
             direct_id: directId,
             coupon_code: couponCode,
-            payment_mode: selectedMode
+            payment_mode: selectedMode,
+            buyer_state: document.getElementById('buyerStateSelect')?.value || gstCfg.seller_state,
+            buyer_gstin: (document.getElementById('buyerGstinInput')?.value || '').trim().toUpperCase()
           })
         });
         const d = await res.json();
@@ -751,13 +909,12 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
           rzp.open();
           payBtn.disabled = false;
           payBtn.innerHTML = origHtml;
+        } else if (d.mode === 'upi_qr') {
+          openUpiQrModal(d);
+          payBtn.disabled = false;
+          payBtn.innerHTML = origHtml;
         } else {
-          currentSandboxPayload = d;
-          document.getElementById('sbxOrderNum').textContent = d.order_number;
-          document.getElementById('sbxAmount').textContent = Number(d.final_amount).toFixed(2);
-          const modal = document.getElementById('sandboxModal');
-          modal.classList.remove('hidden');
-          modal.classList.add('flex');
+          showPaymentError('Unsupported payment mode.');
           payBtn.disabled = false;
           payBtn.innerHTML = origHtml;
         }
@@ -768,34 +925,63 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
       }
     });
 
-    async function closeSandboxModal(status) {
-      const modal = document.getElementById('sandboxModal');
-      modal.classList.add('hidden');
-      modal.classList.remove('flex');
-      if (status && currentSandboxPayload) {
-        await verifyGatewayPayment({ order_id: currentSandboxPayload.order_id, status });
+    function openUpiQrModal(d) {
+      document.getElementById('upiOrderNum').textContent = d.order_number;
+      document.getElementById('upiAmount').textContent = Number(d.final_amount).toFixed(2);
+      document.getElementById('upiIdDisplay').textContent = d.upi_id;
+      document.getElementById('upiDeepLink').href = d.upi_uri;
+      document.getElementById('utrOrderId').value = String(d.order_id);
+      document.getElementById('utrInput').value = '';
+      document.getElementById('utrProofInput').value = '';
+      document.getElementById('utrFormErr').classList.add('hidden');
+
+      const box = document.getElementById('upiQrCanvas');
+      if (box && window.QRCode) {
+        box.innerHTML = '';
+        new QRCode(box, { text: d.upi_uri, width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M });
       }
-      currentSandboxPayload = null;
+      const modal = document.getElementById('upiQrModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
     }
 
-    async function confirmSandboxPayment(outcome) {
-      if (!currentSandboxPayload) return;
-      const d = currentSandboxPayload;
-      const modal = document.getElementById('sandboxModal');
+    function closeUpiQrModal() {
+      const modal = document.getElementById('upiQrModal');
       modal.classList.add('hidden');
       modal.classList.remove('flex');
-      currentSandboxPayload = null;
+    }
 
-      if (outcome === 'paid') {
-        await verifyGatewayPayment({
-          order_id: d.order_id,
-          status: 'paid',
-          gateway_order_id: d.gateway_order_id,
-          gateway_payment_id: d.sandbox_payment_id,
-          gateway_signature: d.sandbox_signature
-        });
-      } else {
-        await verifyGatewayPayment({ order_id: d.order_id, status: 'failed' });
+    function copyUpiId() {
+      const txt = document.getElementById('upiIdDisplay').textContent;
+      if (navigator.clipboard) navigator.clipboard.writeText(txt);
+    }
+
+    async function submitUpiUtr(e) {
+      e.preventDefault();
+      const btn = document.getElementById('utrSubmitBtn');
+      const errEl = document.getElementById('utrFormErr');
+      errEl.classList.add('hidden');
+      btn.disabled = true;
+      btn.textContent = 'Submitting UTR...';
+      try {
+        const fd = new FormData(document.getElementById('upiUtrForm'));
+        fd.append('csrf_token', checkoutCsrf);
+        fd.append('checkout_mode', checkoutMode);
+        const res = await fetch('api/submit-upi-utr.php', { method: 'POST', body: fd });
+        const d = await res.json().catch(() => ({ success: false, error: 'Invalid server response' }));
+        if (!res.ok || !d.success) {
+          errEl.textContent = d.error || 'Could not submit UTR.';
+          errEl.classList.remove('hidden');
+          btn.disabled = false;
+          btn.textContent = 'Submit UTR for Verification →';
+          return;
+        }
+        window.location.href = d.redirect_url || ('order-success.php?order=' + encodeURIComponent(d.order_number));
+      } catch (err) {
+        errEl.textContent = 'Network error. Please try again.';
+        errEl.classList.remove('hidden');
+        btn.disabled = false;
+        btn.textContent = 'Submit UTR for Verification →';
       }
     }
 

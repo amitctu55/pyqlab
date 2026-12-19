@@ -134,9 +134,14 @@ class PublicController
         $identifier = trim((string) ($body['identifier'] ?? $body['email'] ?? ''));
         $password = (string) ($body['password'] ?? '');
         $loginType = (string) ($body['login_type'] ?? 'student'); // 'student' or 'staff'
+        $clientIp = (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
 
         if ($identifier === '' || $password === '') {
             errorResponse('Email/Phone and password are required.', 422);
+        }
+
+        if (function_exists('pyqlab_is_login_rate_limited') && pyqlab_is_login_rate_limited($pdo, $identifier, $clientIp)) {
+            errorResponse('Too many failed login attempts. Please wait 15 minutes and try again.', 429);
         }
 
         $stmt = $pdo->prepare(
@@ -150,6 +155,9 @@ class PublicController
         $user = $stmt->fetch();
 
         if (!$user || !password_verify($password, $user['password_hash'])) {
+            if (function_exists('pyqlab_record_login_failure')) {
+                pyqlab_record_login_failure($pdo, $identifier, $clientIp);
+            }
             errorResponse('Invalid credentials. Please check your email/phone and password.', 401);
         }
 
@@ -158,9 +166,15 @@ class PublicController
         }
 
         if ($loginType === 'staff' && $user['role_slug'] === 'student') {
-            errorResponse('This portal is for Staff/Admin accounts. Please use Student Login.', 403);
+            errorResponse('Student accounts cannot access the Admin Panel. Please use the Student Login.', 403);
+        }
+        if ($loginType === 'student' && $user['role_slug'] !== 'student') {
+            errorResponse('Staff & Admin accounts must sign in through the Admin Login (admin/login.php).', 403);
         }
 
+        if (function_exists('pyqlab_clear_login_failures')) {
+            pyqlab_clear_login_failures($pdo, $identifier, $clientIp);
+        }
         $pdo->prepare('UPDATE users SET last_login_at = NOW() WHERE id = ?')->execute([$user['id']]);
 
         $permStmt = $pdo->prepare(
@@ -177,9 +191,10 @@ class PublicController
         ], $config['jwt_secret'], $config['jwt_ttl_seconds']);
 
         if (session_status() === PHP_SESSION_ACTIVE) {
-            $_SESSION['user_id'] = (int) $user['id'];
-            $_SESSION['role_slug'] = $user['role_slug'];
+            session_regenerate_id(true);
             if ($user['role_slug'] === 'student') {
+                $_SESSION['user_id'] = (int) $user['id'];
+                $_SESSION['role_slug'] = 'student';
                 $_SESSION['student_id'] = (int) $user['id'];
                 $_SESSION['student'] = [
                     'id' => (int) $user['id'],
@@ -189,6 +204,10 @@ class PublicController
                     'role_slug' => 'student',
                     'role_name' => $user['role_name'] ?? 'Student',
                 ];
+            } else {
+                $_SESSION['staff_id'] = (int) $user['id'];
+                $_SESSION['staff_role'] = (string) $user['role_slug'];
+                $_SESSION['staff_permissions'] = $permissions;
             }
         }
 

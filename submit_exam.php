@@ -57,6 +57,15 @@ if ($attempt['status'] !== 'in_progress') {
 $testId = (int) $attempt['test_id'];
 $paperId = (int) ($attempt['paper_id'] ?? 0);
 
+// Derive ywp_id strictly from the attempt's test slug (prevent cross-paper grading tampering)
+$tSlugStmt = $pdo->prepare('SELECT slug FROM tests WHERE id = ? LIMIT 1');
+$tSlugStmt->execute([$testId]);
+$tSlug = (string) ($tSlugStmt->fetchColumn() ?: '');
+$ywpId = 0;
+if (preg_match('/^ywp-(\d+)$/', $tSlug, $slugMatch)) {
+    $ywpId = (int) $slugMatch[1];
+}
+
 // Fetch default marking scheme from paper or test
 $defaultMarks = 2.0;
 $defaultNeg = 0.66;

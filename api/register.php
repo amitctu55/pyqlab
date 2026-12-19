@@ -73,6 +73,7 @@ try {
         $config['jwt_ttl_seconds']
     );
 
+    session_regenerate_id(true);
     $_SESSION['user_id'] = $userId;
     $_SESSION['role_slug'] = 'student';
     $_SESSION['student_id'] = $userId;

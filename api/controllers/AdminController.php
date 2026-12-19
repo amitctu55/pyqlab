@@ -61,6 +61,7 @@ class AdminController
                     r.name AS role_name, r.slug AS role_slug
              FROM users u
              JOIN roles r ON r.id = u.role_id
+             WHERE r.slug != "student"
              ORDER BY u.role_id ASC, u.id DESC'
         )->fetchAll();
 
@@ -132,6 +133,9 @@ class AdminController
         if ($fullName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || $roleId <= 0) {
             errorResponse('Full name, valid email, and role are required.', 422);
         }
+        if ($roleId === 1 && ($user['role_slug'] ?? '') !== 'super_admin') {
+            errorResponse('Only Super Admin can create a Super Admin account.', 403);
+        }
 
         $exists = $pdo->prepare('SELECT id FROM users WHERE email = ?');
         $exists->execute([$email]);
@@ -161,6 +165,12 @@ class AdminController
         if ($id <= 0 || $fullName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || $roleId <= 0) {
             errorResponse('Valid user ID, full name, email, and role are required.', 422);
         }
+        $tRoleStmt = $pdo->prepare('SELECT r.slug FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1');
+        $tRoleStmt->execute([$id]);
+        $targetRoleSlug = (string) ($tRoleStmt->fetchColumn() ?: '');
+        if (($roleId === 1 || $targetRoleSlug === 'super_admin') && ($user['role_slug'] ?? '') !== 'super_admin') {
+            errorResponse('Only Super Admin can modify or assign Super Admin accounts.', 403);
+        }
 
         $dup = $pdo->prepare('SELECT id FROM users WHERE email = ? AND id != ?');
         $dup->execute([$email, $id]);
@@ -187,6 +197,11 @@ class AdminController
         if ($targetId === (int) $user['id']) {
             errorResponse('You cannot suspend your own account.', 400);
         }
+        $tRoleStmt = $pdo->prepare('SELECT r.slug FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1');
+        $tRoleStmt->execute([$targetId]);
+        if ((string) ($tRoleStmt->fetchColumn() ?: '') === 'super_admin' && ($user['role_slug'] ?? '') !== 'super_admin') {
+            errorResponse('Only Super Admin can change a Super Admin account status.', 403);
+        }
 
         $pdo->prepare('UPDATE users SET status = ? WHERE id = ?')->execute([$status, $targetId]);
         logAudit($pdo, (int) $user['id'], 'rbac.user_status_changed', 'user', (string) $targetId, ['status' => $status]);
@@ -201,6 +216,11 @@ class AdminController
         $newPass = (string) ($body['new_password'] ?? 'Password@123');
         if ($targetId <= 0 || strlen($newPass) < 6) {
             errorResponse('Valid user_id and password (min 6 chars) required.', 422);
+        }
+        $tRoleStmt = $pdo->prepare('SELECT r.slug FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1');
+        $tRoleStmt->execute([$targetId]);
+        if ((string) ($tRoleStmt->fetchColumn() ?: '') === 'super_admin' && ($user['role_slug'] ?? '') !== 'super_admin') {
+            errorResponse('Only Super Admin can reset a Super Admin password.', 403);
         }
         $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
             ->execute([password_hash($newPass, PASSWORD_BCRYPT), $targetId]);

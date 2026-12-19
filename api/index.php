@@ -28,13 +28,9 @@ try {
             PublicController::search($pdo);
             break;
         case 'public/checkout/apply-coupon':
-            ShowcasePaymentController::applyCoupon($pdo);
-            break;
         case 'public/checkout/create-order':
-            ShowcasePaymentController::createOrder($pdo);
-            break;
         case 'public/checkout/verify-payment':
-            ShowcasePaymentController::verifyPayment($pdo);
+            errorResponse('Legacy checkout endpoint is disabled. Please use the Dynamic UPI QR checkout flow.', 410);
             break;
         case 'auth/login':
             PublicController::login($pdo, $config);
@@ -47,7 +43,14 @@ try {
             jsonResponse(['success' => true, 'user' => $user]);
             break;
         case 'auth/logout':
-            session_destroy();
+            $_SESSION = [];
+            if (ini_get('session.use_cookies')) {
+                $params = session_get_cookie_params();
+                setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], $params['secure'], $params['httponly']);
+            }
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_destroy();
+            }
             jsonResponse(['success' => true]);
             break;
 

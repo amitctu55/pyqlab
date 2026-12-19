@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 class AuthMiddleware
 {
-    public static function authenticate(PDO $pdo, array $config): array
+    public static function authenticate(PDO $pdo, array $config, bool $preferStaff = false): array
     {
         $token = self::extractBearerToken();
         $userId = null;
@@ -13,8 +13,22 @@ class AuthMiddleware
             if ($payload && isset($payload['sub'])) {
                 $userId = (int) $payload['sub'];
             }
-        } elseif (session_status() === PHP_SESSION_ACTIVE && isset($_SESSION['user_id'])) {
-            $userId = (int) $_SESSION['user_id'];
+        } elseif (session_status() === PHP_SESSION_ACTIVE) {
+            if ($preferStaff) {
+                if (!empty($_SESSION['staff_id'])) {
+                    $userId = (int) $_SESSION['staff_id'];
+                } elseif (!empty($_SESSION['user_id']) && ($_SESSION['role_slug'] ?? 'student') !== 'student') {
+                    $userId = (int) $_SESSION['user_id'];
+                }
+            } else {
+                if (!empty($_SESSION['user_id'])) {
+                    $userId = (int) $_SESSION['user_id'];
+                } elseif (!empty($_SESSION['staff_id'])) {
+                    $userId = (int) $_SESSION['staff_id'];
+                } elseif (!empty($_SESSION['student_id'])) {
+                    $userId = (int) $_SESSION['student_id'];
+                }
+            }
         }
 
         if (!$userId) {
@@ -47,6 +61,15 @@ class AuthMiddleware
         $permStmt->execute([$user['role_id']]);
         $user['permissions'] = $permStmt->fetchAll(PDO::FETCH_COLUMN);
 
+        return $user;
+    }
+
+    public static function authenticateStaff(PDO $pdo, array $config): array
+    {
+        $user = self::authenticate($pdo, $config, true);
+        if (($user['role_slug'] ?? 'student') === 'student') {
+            errorResponse('Admin or staff authorization required.', 403);
+        }
         return $user;
     }
 

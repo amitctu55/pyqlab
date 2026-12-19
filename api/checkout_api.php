@@ -400,19 +400,30 @@ try {
                 errorResponse('Payment failed or was cancelled by user.', 400);
             }
 
-            // Optional Razorpay HMAC SHA256 verification when live signature is passed
-            if ($rzpOrderId !== '' && $rzpPayId !== '' && $rzpSig !== '') {
-                $secret = (string) ($pdo->query("SELECT setting_value FROM cms_settings WHERE setting_key = 'razorpay_key_secret' LIMIT 1")->fetchColumn() ?: '');
-                if ($secret !== '') {
-                    $expected = hash_hmac('sha256', $rzpOrderId . '|' . $rzpPayId, $secret);
-                    if (!hash_equals($expected, $rzpSig)) {
-                        $pdo->prepare('UPDATE payment_orders SET status = "failed" WHERE id = ?')->execute([(int) $order['id']]);
-                        errorResponse('Payment signature verification failed.', 400);
-                    }
-                }
+            if ($simStatus !== '') {
+                errorResponse('Demo/Sandbox payment simulation is disabled.', 403);
             }
 
-            $txnId = $rzpPayId !== '' ? $rzpPayId : 'TXN-' . strtoupper(substr(bin2hex(random_bytes(5)), 0, 10));
+            if ($rzpOrderId === '' || $rzpPayId === '' || $rzpSig === '') {
+                errorResponse('Missing Razorpay payment verification parameters. Please use Dynamic UPI QR checkout.', 400);
+            }
+
+            require_once __DIR__ . '/../includes/payment_helpers.php';
+            $paySettings = getPaymentSettings($pdo, true);
+            $secret = trim((string) ($paySettings['api_key_secret'] ?? ''));
+            if ($secret === '') {
+                $secret = (string) ($pdo->query("SELECT setting_value FROM cms_settings WHERE setting_key = 'razorpay_key_secret' LIMIT 1")->fetchColumn() ?: '');
+            }
+            if ($secret === '') {
+                errorResponse('Razorpay secret key is not configured on the server.', 503);
+            }
+            $expected = hash_hmac('sha256', $rzpOrderId . '|' . $rzpPayId, $secret);
+            if (!hash_equals($expected, $rzpSig)) {
+                $pdo->prepare('UPDATE payment_orders SET status = "failed" WHERE id = ?')->execute([(int) $order['id']]);
+                errorResponse('Payment signature verification failed.', 400);
+            }
+
+            $txnId = $rzpPayId;
             $items = json_decode((string) ($order['items_json'] ?? '[]'), true) ?: [[
                 'item_type' => $order['item_type'] === 'pass' ? 'pass_plan' : 'sub_course',
                 'item_id' => $order['item_id'],
@@ -423,11 +434,19 @@ try {
 
             $pdo->beginTransaction();
             try {
+                $lockStmt = $pdo->prepare('SELECT status FROM payment_orders WHERE id = ? FOR UPDATE');
+                $lockStmt->execute([(int) $order['id']]);
+                $lockedStatus = (string) ($lockStmt->fetchColumn() ?: '');
+                if ($lockedStatus === 'success') {
+                    $pdo->rollBack();
+                    errorResponse('Order has already been verified.', 409);
+                }
+
                 $pdo->prepare(
                     'UPDATE payment_orders
                      SET status = "success", gateway_txn_id = ?, gateway_order_id = ?, payment_method = ?
                      WHERE id = ?'
-                )->execute([$txnId, $rzpOrderId !== '' ? $rzpOrderId : null, $method, (int) $order['id']]);
+                )->execute([$txnId, $rzpOrderId, $method, (int) $order['id']]);
 
                 if (!empty($order['coupon_code'])) {
                     $pdo->prepare('UPDATE discount_coupons SET used_count = used_count + 1 WHERE code = ?')

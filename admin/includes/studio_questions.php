@@ -345,6 +345,7 @@ declare(strict_types=1);
     const q = options.query ? '&' + options.query : '';
     const res = await fetch(`../api/hierarchy_api.php?action=${encodeURIComponent(action)}${q}`, {
       method: options.method || 'GET',
+      credentials: 'same-origin',
       headers,
       body: options.body ? (isFormData ? options.body : JSON.stringify(options.body)) : undefined,
     });
@@ -354,31 +355,38 @@ declare(strict_types=1);
   }
 
   async function initQB() {
-    const [tree, papersRes] = await Promise.all([hFetch('tree'), hFetch('papers/list')]);
-    qb.categories = tree.categories || [];
-    qb.subExams = tree.sub_exams || [];
-    qb.papers = papersRes.papers || [];
+    try {
+      const [tree, papersRes] = await Promise.all([hFetch('tree'), hFetch('papers/list')]);
+      qb.categories = tree.categories || [];
+      qb.subExams = tree.sub_exams || [];
+      qb.papers = papersRes.papers || [];
 
-    const subjOpts = CORE_SUBJECTS.map(s => `<option value="${s}">${s}</option>`).join('');
-    document.getElementById('fltSubj').innerHTML = `<option value="">Subject</option>${subjOpts}`;
-    document.getElementById('sq-subj').innerHTML = subjOpts;
-    document.getElementById('bulkSubjectSelect').innerHTML = `<option value="">Change Subject...</option>${subjOpts}`;
+      const subjOpts = CORE_SUBJECTS.map(s => `<option value="${s}">${s}</option>`).join('');
+      document.getElementById('fltSubj').innerHTML = `<option value="">Subject</option>${subjOpts}`;
+      document.getElementById('sq-subj').innerHTML = subjOpts;
+      document.getElementById('bulkSubjectSelect').innerHTML = `<option value="">Change Subject...</option>${subjOpts}`;
 
-    const catOpts = qb.categories.map(c => `<option value="${c.id}">${escapeHtml(c.exam_name)}</option>`).join('');
-    document.getElementById('fltCat').innerHTML = `<option value="">All Exams</option>${catOpts}`;
-    document.getElementById('sq-cat').innerHTML = catOpts;
-    document.getElementById('bulk-paper-id').innerHTML = qb.papers.map(p => `<option value="${p.id}">${escapeHtml(p.paper_title)} (${escapeHtml(p.exam_code)} • ${escapeHtml(p.sub_exam_code)})</option>`).join('');
+      const catOpts = qb.categories.map(c => `<option value="${c.id}">${escapeHtml(c.exam_name)}</option>`).join('');
+      document.getElementById('fltCat').innerHTML = `<option value="">All Exams</option>${catOpts}`;
+      document.getElementById('sq-cat').innerHTML = catOpts;
+      document.getElementById('bulk-paper-id').innerHTML = qb.papers.map(p => `<option value="${p.id}">${escapeHtml(p.paper_title)} (${escapeHtml(p.exam_code)} • ${escapeHtml(p.sub_exam_code)})</option>`).join('');
 
-    const urlPaperId = new URLSearchParams(window.location.search).get('paper_id') || '';
-    if (urlPaperId) {
-      const pObj = qb.papers.find(p => String(p.id) === urlPaperId);
-      if (pObj) {
-        document.getElementById('fltCat').value = String(pObj.exam_category_id);
-        onFltCatChange(String(pObj.sub_exam_id), String(pObj.id));
-        return;
+      const urlPaperId = new URLSearchParams(window.location.search).get('paper_id') || '';
+      if (urlPaperId) {
+        const pObj = qb.papers.find(p => String(p.id) === urlPaperId);
+        if (pObj) {
+          document.getElementById('fltCat').value = String(pObj.exam_category_id);
+          onFltCatChange(String(pObj.sub_exam_id), String(pObj.id));
+          return;
+        }
+      }
+      onFltCatChange();
+    } catch (err) {
+      const tbody = document.getElementById('qbTbody');
+      if (tbody) {
+        tbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-rose-600 font-bold">Failed to load questions: ${escapeHtml(err.message || 'Server error')}</td></tr>`;
       }
     }
-    onFltCatChange();
   }
 
   function resetFilters() {

@@ -66,7 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_SESSION['csrf_token'])) {
 }
 
 try {
-    $admin = AuthMiddleware::authenticate($pdo, $config);
+    $admin = AuthMiddleware::authenticateStaff($pdo, $config);
     $roleSlug = (string) ($admin['role_slug'] ?? '');
     if ($roleSlug === 'student') {
         sendCleanJson(['success' => false, 'error' => 'Admin access required.'], 403);
@@ -268,8 +268,11 @@ try {
                 sendCleanJson(['success' => false, 'error' => 'Full name, valid email, password (min 6 chars), and role are required.'], 422);
             }
             // Only Super Admin can create another Super Admin
-            if ($roleId === 1 && $roleSlug !== 'super_admin') {
-                sendCleanJson(['success' => false, 'error' => 'Only Super Admin can assign the Super Admin role.'], 403);
+            $tRoleStmt = $pdo->prepare('SELECT r.slug FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1');
+            $tRoleStmt->execute([$uid]);
+            $targetRoleSlug = (string) ($tRoleStmt->fetchColumn() ?: '');
+            if (($roleId === 1 || $targetRoleSlug === 'super_admin') && $roleSlug !== 'super_admin') {
+                sendCleanJson(['success' => false, 'error' => 'Only Super Admin can modify or assign the Super Admin role.'], 403);
             }
 
             $dup = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
@@ -333,8 +336,11 @@ try {
             if ($uid <= 0 || $fullName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || $roleId <= 0) {
                 sendCleanJson(['success' => false, 'error' => 'Valid user ID, full name, email, and role are required.'], 422);
             }
-            if ($roleId === 1 && $roleSlug !== 'super_admin') {
-                sendCleanJson(['success' => false, 'error' => 'Only Super Admin can assign the Super Admin role.'], 403);
+            $tRoleStmt = $pdo->prepare('SELECT r.slug FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1');
+            $tRoleStmt->execute([$uid]);
+            $targetRoleSlug = (string) ($tRoleStmt->fetchColumn() ?: '');
+            if (($roleId === 1 || $targetRoleSlug === 'super_admin') && $roleSlug !== 'super_admin') {
+                sendCleanJson(['success' => false, 'error' => 'Only Super Admin can modify or assign the Super Admin role.'], 403);
             }
 
             $dup = $pdo->prepare('SELECT id FROM users WHERE email = ? AND id != ? LIMIT 1');
@@ -368,6 +374,11 @@ try {
             }
             if ($uid === (int) $admin['id']) {
                 sendCleanJson(['success' => false, 'error' => 'You cannot delete or deactivate your own currently logged-in admin account.'], 422);
+            }
+            $tRoleStmt = $pdo->prepare('SELECT r.slug FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1');
+            $tRoleStmt->execute([$uid]);
+            if ((string) ($tRoleStmt->fetchColumn() ?: '') === 'super_admin' && $roleSlug !== 'super_admin') {
+                sendCleanJson(['success' => false, 'error' => 'Only Super Admin can delete or deactivate a Super Admin account.'], 403);
             }
 
             if ($mode === 'deactivate') {
