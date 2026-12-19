@@ -64,7 +64,7 @@ if ($attemptId <= 0) {
 }
 
 $attStmt = $pdo->prepare(
-    'SELECT ta.*, t.title AS test_title, t.total_marks, t.duration_minutes, t.negative_marking_ratio,
+    'SELECT ta.*, t.title AS test_title, t.slug AS test_slug, t.total_marks, t.duration_minutes, t.negative_marking_ratio,
             e.code AS exam_code, e.name AS exam_name,
             COALESCE(ta.paper_id, (SELECT ep.id FROM exam_papers ep WHERE ep.test_id = t.id LIMIT 1)) AS resolved_paper_id
      FROM test_attempts ta
@@ -88,9 +88,30 @@ if (!$attempt) {
 
 $resolvedPaperId = (int) ($attempt['resolved_paper_id'] ?? 0);
 $testId = (int) $attempt['test_id'];
+$testSlug = (string) ($attempt['test_slug'] ?? '');
+$ywpId = 0;
+if (preg_match('/^ywp-(\d+)$/', $testSlug, $slugMatch)) {
+    $ywpId = (int) $slugMatch[1];
+}
 
 // Fetch ALL questions for this paper/test with LEFT JOIN on student_answers & student_bookmarks
-if ($resolvedPaperId > 0) {
+if ($ywpId > 0) {
+    $qStmt = $pdo->prepare(
+        'SELECT pq.id, pq.paper_id, NULL AS question_order, pq.question_number, NULL AS exam_year,
+                pq.question_type, pq.question_en, pq.question_hi, pq.options_json,
+                NULL AS options_en, NULL AS options_hi, pq.correct_option,
+                pq.explanation_en, pq.explanation_hi, "medium" AS difficulty,
+                2.0 AS marks, 0.66 AS negative_marks,
+                sa.selected_option AS user_answer, sa.time_spent_seconds, sa.is_correct, sa.marks_awarded,
+                CASE WHEN sb.id IS NOT NULL THEN 1 ELSE 0 END AS is_bookmarked
+         FROM pyq_questions pq
+         LEFT JOIN student_answers sa ON sa.question_id = pq.id AND sa.attempt_id = ?
+         LEFT JOIN student_bookmarks sb ON sb.question_id = pq.id AND sb.user_id = ?
+         WHERE pq.paper_id = ? AND pq.status = "published"
+         ORDER BY pq.id ASC'
+    );
+    $qStmt->execute([$attemptId, $userId, $ywpId]);
+} elseif ($resolvedPaperId > 0) {
     $qStmt = $pdo->prepare(
         'SELECT q.id, q.paper_id, q.question_order, q.exam_year, q.question_type, q.question_en, q.question_hi,
                 q.options_en, q.options_hi, q.correct_option, q.explanation_en, q.explanation_hi,
@@ -167,12 +188,18 @@ foreach ($rawQuestions as $idx => $q) {
         }
     }
 
-    $optsEn = json_decode((string) $q['options_en'], true) ?: [];
-    $optsHi = json_decode((string) ($q['options_hi'] ?? ''), true) ?: [];
+    if (!empty($q['options_json'])) {
+        $optsDecoded = json_decode((string) $q['options_json'], true) ?: [];
+        $optsEn = is_array($optsDecoded['en'] ?? null) ? $optsDecoded['en'] : $optsDecoded;
+        $optsHi = is_array($optsDecoded['hi'] ?? null) ? $optsDecoded['hi'] : [];
+    } else {
+        $optsEn = json_decode((string) $q['options_en'], true) ?: [];
+        $optsHi = json_decode((string) ($q['options_hi'] ?? ''), true) ?: [];
+    }
 
     $questionsList[] = [
         'id' => (int) $q['id'],
-        'paper_id' => (int) ($q['paper_id'] ?? $resolvedPaperId),
+        'paper_id' => (int) ($q['paper_id'] ?? ($ywpId ?: $resolvedPaperId)),
         'q_no' => (int) ($q['question_order'] ?: ($idx + 1)),
         'question_type' => (string) $q['question_type'],
         'difficulty' => $diff,
@@ -205,7 +232,26 @@ $topperScore = (float) ($cmpRow['topper_score'] ?? $attempt['score']);
 $avgScore = (float) ($cmpRow['avg_score'] ?? $attempt['score']);
 $topperAcc = (float) ($cmpRow['topper_acc'] ?? $attempt['accuracy_pct']);
 $avgAcc = (float) ($cmpRow['avg_acc'] ?? $attempt['accuracy_pct']);
+// Fallback to saved attempt summary counts if per-question rows were unavailable
+if (count($questionsList) === 0) {
+    $correctCount = (int) ($attempt['correct_count'] ?? 0);
+    $incorrectCount = (int) ($attempt['incorrect_count'] ?? 0);
+    $unattemptedCount = (int) ($attempt['unattempted_count'] ?? 0);
+}
+
+$totalQuestionsCount = count($questionsList) > 0
+    ? count($questionsList)
+    : ($correctCount + $incorrectCount + $unattemptedCount);
+
 $attemptedTotal = $correctCount + $incorrectCount;
+$displayAccuracy = $attemptedTotal > 0
+    ? round(($correctCount / $attemptedTotal) * 100, 1)
+    : (float) ($attempt['accuracy_pct'] ?? 0);
+
+// Fall back to elapsed duration when per-question time_spent_seconds is 0
+if ($totalTimeSec === 0 && (int) ($attempt['duration_minutes'] ?? 0) > 0 && $attempt['time_remaining_seconds'] !== null) {
+    $totalTimeSec = max(0, ((int) $attempt['duration_minutes'] * 60) - (int) $attempt['time_remaining_seconds']);
+}
 $avgTimePerQ = $attemptedTotal > 0 ? round($totalTimeSec / $attemptedTotal, 1) : 0.0;
 ?>
 
@@ -246,13 +292,13 @@ $avgTimePerQ = $attemptedTotal > 0 ? round($totalTimeSec / $attemptedTotal, 1) :
   </div>
   <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
     <div class="text-[11px] font-bold uppercase text-slate-500">Accuracy</div>
-    <div class="text-2xl font-black text-emerald-600 mt-1"><?= number_format((float) $attempt['accuracy_pct'], 1) ?>%</div>
+    <div class="text-2xl font-black text-emerald-600 mt-1"><?= number_format($displayAccuracy, 1) ?>%</div>
     <div class="text-[11px] text-slate-400 mt-0.5"><?= $attemptedTotal ?> Attempted</div>
   </div>
   <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
     <div class="text-[11px] font-bold uppercase text-emerald-600">Correct</div>
     <div class="text-2xl font-black text-emerald-600 mt-1"><?= $correctCount ?></div>
-    <div class="text-[11px] text-slate-400 mt-0.5">of <?= count($questionsList) ?> Qs</div>
+    <div class="text-[11px] text-slate-400 mt-0.5">of <?= $totalQuestionsCount ?> Qs</div>
   </div>
   <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
     <div class="text-[11px] font-bold uppercase text-red-600">Incorrect</div>
@@ -272,7 +318,7 @@ $avgTimePerQ = $attemptedTotal > 0 ? round($totalTimeSec / $attemptedTotal, 1) :
   <div class="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
     <div class="flex items-center justify-between mb-3">
       <h3 class="font-extrabold text-[#0F3D2E] text-base">Attempt Summary</h3>
-      <span class="text-xs font-semibold text-slate-400"><?= count($questionsList) ?> Total Qs</span>
+      <span class="text-xs font-semibold text-slate-400"><?= $totalQuestionsCount ?> Total Qs</span>
     </div>
     <div class="h-56 flex items-center justify-center">
       <canvas id="summaryChart" class="max-h-56"></canvas>
