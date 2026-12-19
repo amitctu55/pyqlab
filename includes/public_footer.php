@@ -120,7 +120,12 @@
               class="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm text-[#0F172A]">
           </div>
           <div>
-            <label class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1">Password</label>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-[11px] font-bold uppercase tracking-wider text-[#475569]">Password</label>
+              <button type="button" onclick="openForgotPassword()" class="text-[11px] font-bold accent-text hover:underline">
+                Forgot Password?
+              </button>
+            </div>
             <input type="password" id="loginPassword" required placeholder="••••••••"
               class="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm text-[#0F172A]">
           </div>
@@ -156,7 +161,59 @@
           </button>
         </form>
 
-        <div class="mt-4 pt-3 border-t border-[#E2E8F0] text-center text-xs text-[#475569]">
+        <div id="forgotPasswordBox" class="hidden space-y-3.5">
+          <div class="flex items-center justify-between">
+            <span id="fpRoleBadge" class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#F1F5F9] text-[#0F172A] border border-[#E2E8F0]">
+              Student Account Recovery
+            </span>
+            <button type="button" onclick="closeForgotPassword()" class="text-xs font-bold accent-text hover:underline">
+              &larr; Back to Sign In
+            </button>
+          </div>
+
+          <div id="fpInlineAlert" class="hidden rounded-xl px-3 py-2 text-xs font-semibold"></div>
+
+          <!-- Step 1: Request OTP -->
+          <form id="fpStep1Form" class="space-y-3.5" novalidate>
+            <div>
+              <label for="fpIdentifier" class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1">Email or Mobile</label>
+              <input type="text" id="fpIdentifier" required placeholder="student@pyqlab.in"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm text-[#0F172A]">
+            </div>
+            <button type="submit" id="fpSendBtn" class="w-full py-3 rounded-xl accent-bg text-white font-bold text-sm flex items-center justify-center gap-2">
+              <span id="fpSendText">Send OTP / Reset Code</span>
+            </button>
+          </form>
+
+          <!-- Step 2: Verify OTP & Set New Password -->
+          <form id="fpStep2Form" class="hidden space-y-3" novalidate>
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label for="fpOtpCode" class="block text-[11px] font-bold uppercase tracking-wider text-[#475569]">6-Digit Verification Code</label>
+                <button type="button" id="fpResendBtn" disabled class="text-[11px] font-bold accent-text hover:underline disabled:text-[#94A3B8] disabled:no-underline">
+                  Resend in 60s
+                </button>
+              </div>
+              <input type="text" id="fpOtpCode" inputmode="numeric" maxlength="6" pattern="\d{6}" required placeholder="123456"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm font-mono font-bold tracking-widest text-[#0F172A]">
+            </div>
+            <div>
+              <label for="fpNewPassword" class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1">New Password</label>
+              <input type="password" id="fpNewPassword" required minlength="6" placeholder="••••••••"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm text-[#0F172A]">
+            </div>
+            <div>
+              <label for="fpConfirmPassword" class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1">Confirm Password</label>
+              <input type="password" id="fpConfirmPassword" required minlength="6" placeholder="••••••••"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm text-[#0F172A]">
+            </div>
+            <button type="submit" id="fpResetBtn" class="w-full py-3 rounded-xl accent-bg text-white font-bold text-sm">
+              Reset Password
+            </button>
+          </form>
+        </div>
+
+        <div id="authToggleRow" class="mt-4 pt-3 border-t border-[#E2E8F0] text-center text-xs text-[#475569]">
           <span id="authToggleLabel">New to PYQLAB?</span>
           <button type="button" id="authToggleBtn" onclick="toggleRegister()" class="font-bold accent-text ml-1">Sign Up</button>
         </div>
@@ -268,14 +325,185 @@
     // Shared Auth Modal Logic
     let loginType = 'student';
     let isRegisterMode = false;
+    let isForgotMode = false;
+    let fpCooldownTimer = null;
+    const MODAL_CSRF_TOKEN = <?= json_encode(pyqlab_csrf_token()) ?>;
 
     function openAuthModal(type = 'student') {
+      closeForgotPassword();
       setLoginType(type);
       document.getElementById('authModal')?.classList.remove('hidden');
     }
     function closeAuthModal() {
       document.getElementById('authModal')?.classList.add('hidden');
     }
+    function showFpAlert(message, isError = true) {
+      const box = document.getElementById('fpInlineAlert');
+      if (!box) return;
+      box.textContent = message;
+      box.className = `rounded-xl px-3 py-2 text-xs font-semibold ${isError
+        ? 'bg-red-50 border border-red-200 text-red-700'
+        : 'bg-emerald-50 border border-emerald-200 text-emerald-800'}`;
+    }
+    function startFpCooldown(seconds) {
+      const btn = document.getElementById('fpResendBtn');
+      if (!btn) return;
+      if (fpCooldownTimer) clearInterval(fpCooldownTimer);
+      let left = Number(seconds) || 0;
+      btn.disabled = left > 0;
+      btn.textContent = left > 0 ? `Resend in ${left}s` : 'Resend Code';
+      if (left <= 0) return;
+      fpCooldownTimer = setInterval(() => {
+        left -= 1;
+        if (left <= 0) {
+          clearInterval(fpCooldownTimer);
+          btn.disabled = false;
+          btn.textContent = 'Resend Code';
+        } else {
+          btn.textContent = `Resend in ${left}s`;
+        }
+      }, 1000);
+    }
+    function openForgotPassword() {
+      isForgotMode = true;
+      if (isRegisterMode) toggleRegister();
+      document.getElementById('loginForm')?.classList.add('hidden');
+      document.getElementById('loginTabs')?.classList.add('hidden');
+      document.getElementById('authToggleRow')?.classList.add('hidden');
+      document.getElementById('forgotPasswordBox')?.classList.remove('hidden');
+      document.getElementById('fpStep1Form')?.classList.remove('hidden');
+      document.getElementById('fpStep2Form')?.classList.add('hidden');
+      document.getElementById('fpInlineAlert')?.classList.add('hidden');
+
+      const title = document.getElementById('authModalTitle');
+      if (title) title.textContent = 'Reset Your Password';
+      const badge = document.getElementById('fpRoleBadge');
+      if (badge) badge.textContent = loginType === 'staff' ? 'Admin / Staff Recovery' : 'Student Account Recovery';
+
+      const loginId = document.getElementById('loginIdentifier')?.value.trim() || '';
+      const fpId = document.getElementById('fpIdentifier');
+      if (fpId) {
+        fpId.placeholder = loginType === 'staff' ? 'admin@pyqlab.in' : 'student@pyqlab.in or mobile';
+        if (loginId) fpId.value = loginId;
+        fpId.focus();
+      }
+    }
+    function closeForgotPassword() {
+      isForgotMode = false;
+      document.getElementById('forgotPasswordBox')?.classList.add('hidden');
+      document.getElementById('loginForm')?.classList.remove('hidden');
+      document.getElementById('loginTabs')?.classList.remove('hidden');
+      document.getElementById('authToggleRow')?.classList.remove('hidden');
+      const title = document.getElementById('authModalTitle');
+      if (title) title.textContent = 'Sign In to PYQLAB';
+    }
+    async function requestModalPasswordReset(identifier) {
+      const res = await fetch('api/forgot_password.php', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-CSRF-Token': MODAL_CSRF_TOKEN
+        },
+        body: JSON.stringify({
+          action: 'request_reset',
+          identifier,
+          login_type: loginType,
+          csrf_token: MODAL_CSRF_TOKEN
+        })
+      });
+      const data = await res.json();
+      return { ok: res.ok, data };
+    }
+    document.getElementById('fpStep1Form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const identifier = document.getElementById('fpIdentifier').value.trim();
+      if (!identifier) return showFpAlert('Please enter your email or mobile number.');
+      const btn = document.getElementById('fpSendBtn');
+      const txt = document.getElementById('fpSendText');
+      btn.disabled = true;
+      if (txt) txt.textContent = 'Sending...';
+      try {
+        const { ok, data } = await requestModalPasswordReset(identifier);
+        if (!ok || !data.success) {
+          showFpAlert(data.message || 'Unable to send reset code.');
+          if (data.cooldown_remaining > 0) startFpCooldown(data.cooldown_remaining);
+          return;
+        }
+        showFpAlert(data.message, false);
+        document.getElementById('fpStep1Form')?.classList.add('hidden');
+        document.getElementById('fpStep2Form')?.classList.remove('hidden');
+        startFpCooldown(data.cooldown_remaining || 60);
+        document.getElementById('fpOtpCode')?.focus();
+      } catch {
+        showFpAlert('Network error. Please try again.');
+      } finally {
+        btn.disabled = false;
+        if (txt) txt.textContent = 'Send OTP / Reset Code';
+      }
+    });
+    document.getElementById('fpResendBtn')?.addEventListener('click', async () => {
+      const identifier = document.getElementById('fpIdentifier').value.trim();
+      if (!identifier) return;
+      try {
+        const { ok, data } = await requestModalPasswordReset(identifier);
+        showFpAlert(data.message || 'Code sent.', !(ok && data.success));
+        startFpCooldown(data.cooldown_remaining || 60);
+      } catch {
+        showFpAlert('Network error while resending code.');
+      }
+    });
+    document.getElementById('fpStep2Form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const identifier = document.getElementById('fpIdentifier').value.trim();
+      const otpCode = document.getElementById('fpOtpCode').value.trim();
+      const newPassword = document.getElementById('fpNewPassword').value;
+      const confirmPassword = document.getElementById('fpConfirmPassword').value;
+
+      if (!/^\d{6}$/.test(otpCode)) return showFpAlert('Please enter the 6-digit verification code.');
+      if (newPassword !== confirmPassword) return showFpAlert('Passwords do not match.');
+      if (loginType === 'staff' && (newPassword.length < 8 || !/[A-Z]/.test(newPassword) || !/\d/.test(newPassword))) {
+        return showFpAlert('Staff passwords require min 8 characters, 1 uppercase letter, and 1 number.');
+      }
+      if (newPassword.length < 6) return showFpAlert('Password must be at least 6 characters.');
+
+      const btn = document.getElementById('fpResetBtn');
+      btn.disabled = true;
+      btn.textContent = 'Resetting...';
+      try {
+        const res = await fetch('api/forgot_password.php', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-Token': MODAL_CSRF_TOKEN
+          },
+          body: JSON.stringify({
+            action: 'complete_reset',
+            identifier,
+            login_type: loginType,
+            otp_code: otpCode,
+            new_password: newPassword,
+            confirm_password: confirmPassword,
+            csrf_token: MODAL_CSRF_TOKEN
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          return showFpAlert(data.message || 'Could not reset password.');
+        }
+        showToast(data.message || 'Password updated!');
+        closeForgotPassword();
+        document.getElementById('loginIdentifier').value = identifier;
+        document.getElementById('loginPassword').value = '';
+        document.getElementById('loginPassword').focus();
+      } catch {
+        showFpAlert('Network error. Please try again.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Reset Password';
+      }
+    });
     function setLoginType(type) {
       loginType = type;
       if (isRegisterMode) toggleRegister();
