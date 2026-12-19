@@ -1,11 +1,15 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/config/db.php';
-pyqlab_start_session();
+require_once __DIR__ . '/includes/auth_guard.php';
 
-if (!empty($_SESSION['student'])) {
-    header('Location: student.php');
+if ($sessionUser && ($sessionUser['status'] ?? '') === 'active' && ($sessionUser['role_slug'] ?? '') !== 'student') {
+    header('Location: ' . getDashboardUrlByRole((string) $sessionUser['role_slug']));
+    exit;
+}
+
+if (!empty($_SESSION['student']) || !empty($_SESSION['student_id'])) {
+    header('Location: ' . getDashboardUrlByRole('student'));
     exit;
 }
 
@@ -51,7 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'role_slug' => 'student',
                         'role_name' => 'Student',
                     ];
-                    header('Location: student.php');
+                    header('Location: ' . getDashboardUrlByRole('student'));
                     exit;
                 }
             } catch (Throwable $e) {
@@ -98,7 +102,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'role_slug' => 'student',
                         'role_name' => $u['role_name'] ?? 'Student',
                     ];
-                    header('Location: student.php');
+                    header('Location: ' . getDashboardUrlByRole('student'));
                     exit;
                 }
             } catch (Throwable $e) {

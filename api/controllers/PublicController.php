@@ -213,7 +213,8 @@ class PublicController
 
         logAudit($pdo, (int) $user['id'], 'user.login', 'user', (string) $user['id'], ['login_type' => $loginType]);
 
-        $redirect = ($user['role_slug'] === 'student') ? 'student.php' : 'admin/dashboard.php';
+        require_once __DIR__ . '/../../includes/auth_guard.php';
+        $redirect = getDashboardUrlByRole((string) $user['role_slug']);
 
         jsonResponse([
             'success' => true,

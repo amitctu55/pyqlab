@@ -7,9 +7,9 @@
   const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]')?.content || '';
   const currentUser = Auth.getUser();
   if (!currentUser || !Auth.getToken()) {
-    window.location.href = 'login.php';
+    window.location.href = <?= json_encode(ADMIN_URL . '/login.php?auth_error=session_expired') ?>;
   } else if (currentUser.role_slug === 'student') {
-    window.location.href = '../student.php';
+    window.location.href = <?= json_encode(BASE_URL . '/student.php') ?>;
   }
   if (currentUser) {
     document.getElementById('adminUserName').textContent = currentUser.full_name;
@@ -30,7 +30,7 @@
   function adminLogout() {
     Auth.clear();
     fetch('../api/index.php?route=auth/logout', { method: 'POST' }).finally(() => {
-      window.location.href = 'logout.php';
+      window.location.href = <?= json_encode(ADMIN_URL . '/logout.php') ?>;
     });
   }
 
@@ -51,7 +51,7 @@
     });
     const data = await res.json().catch(() => ({ success: false, error: 'Invalid server response' }));
     if (!res.ok || data.success === false) {
-      if (res.status === 401) { Auth.clear(); window.location.href = 'login.php'; }
+      if (res.status === 401) { Auth.clear(); window.location.href = <?= json_encode(ADMIN_URL . '/login.php?auth_error=session_expired') ?>; }
       throw new Error(data.error || `Request failed (${res.status})`);
     }
     return data;

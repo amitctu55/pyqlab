@@ -4,8 +4,22 @@ declare(strict_types=1);
 require_once __DIR__ . '/../includes/auth_guard.php';
 
 if ($sessionUser && ($sessionUser['status'] ?? '') === 'active' && ($sessionUser['role_slug'] ?? '') !== 'student') {
-    header('Location: dashboard.php');
+    header('Location: ' . getDashboardUrlByRole((string) $sessionUser['role_slug']));
     exit;
+}
+
+$authNotice = '';
+$authNoticeType = 'info';
+$authErrParam = trim((string) ($_GET['auth_error'] ?? ''));
+if ($authErrParam === 'session_expired') {
+    $authNotice = 'Your admin session expired or requires sign-in. Please log in to continue.';
+    $authNoticeType = 'warn';
+} elseif (!empty($_GET['logged_out'])) {
+    $authNotice = 'You have been signed out of the Admin Panel.';
+    $authNoticeType = 'ok';
+} elseif (!empty($_SESSION['student_id'])) {
+    $authNotice = 'You are currently signed in as a Student. Please use a Staff / Admin account to access the Admin Panel.';
+    $authNoticeType = 'warn';
 }
 ?>
 <!DOCTYPE html>
@@ -31,8 +45,14 @@ if ($sessionUser && ($sessionUser['status'] ?? '') === 'active' && ($sessionUser
           <h1 class="text-lg font-extrabold text-[#0F172A]">PYQLAB Admin Sign In</h1>
         </div>
       </div>
-      <a href="../index.php" class="text-xs font-bold text-[#475569] hover:text-[#0F172A]">&larr; Public Site</a>
+      <a href="<?= htmlspecialchars(BASE_URL . '/index.php', ENT_QUOTES, 'UTF-8') ?>" class="text-xs font-bold text-[#475569] hover:text-[#0F172A]">&larr; Public Site</a>
     </div>
+
+    <?php if ($authNotice !== ''): ?>
+      <div class="mx-6 mt-5 rounded-xl px-4 py-2.5 text-xs font-bold <?= $authNoticeType === 'ok' ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' : 'bg-amber-50 border border-amber-200 text-amber-800' ?>">
+        <?= htmlspecialchars($authNotice, ENT_QUOTES, 'UTF-8') ?>
+      </div>
+    <?php endif; ?>
 
     <form id="adminLoginForm" class="p-6 space-y-4">
       <div>
@@ -79,7 +99,7 @@ if ($sessionUser && ($sessionUser['status'] ?? '') === 'active' && ($sessionUser
         }
         Auth.setSession(res.token, res.user);
         showToast(`Welcome, ${res.user.full_name}!`);
-        setTimeout(() => { window.location.href = 'dashboard.php'; }, 350);
+        setTimeout(() => { window.location.href = res.redirect || <?= json_encode(ADMIN_URL . '/dashboard.php') ?>; }, 350);
       } catch (err) {
         showToast(err.message || 'Login failed', 'error');
         btn.disabled = false;

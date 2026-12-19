@@ -543,7 +543,7 @@
         Auth.setSession(res.token, res.user);
         showToast(`Welcome back, ${res.user.full_name}!`);
         setTimeout(() => {
-          window.location.href = res.user.role_slug === 'student' ? 'student.php' : 'admin/dashboard.php';
+          window.location.href = res.redirect || (res.user.role_slug === 'student' ? <?= json_encode(BASE_URL . '/student.php') ?> : <?= json_encode(ADMIN_URL . '/dashboard.php') ?>);
         }, 300);
       } catch (err) { showToast(err.message, 'error'); }
     });
@@ -581,7 +581,7 @@
         if (data.token && data.user) Auth.setSession(data.token, data.user);
         showRegAlert(data.message || 'Account created!', false);
         showToast(data.message || 'Account created!');
-        setTimeout(() => { window.location.href = data.redirect || 'student.php'; }, 450);
+        setTimeout(() => { window.location.href = data.redirect || <?= json_encode(BASE_URL . '/student.php') ?>; }, 450);
       } catch (err) {
         showRegAlert(err.message || 'Registration failed.');
         showToast(err.message || 'Registration failed.', 'error');

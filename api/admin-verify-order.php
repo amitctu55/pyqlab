@@ -77,24 +77,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['action'] ?? 'list') === 'lis
         exit;
     }
 
-    $orders = $pdo->query(
-        'SELECT o.*, u.full_name AS student_name, u.email AS student_email, u.phone AS student_phone,
-                (SELECT GROUP_CONCAT(oi.item_title SEPARATOR ", ") FROM order_items oi WHERE oi.order_id = o.id) AS items_title
+    $month = trim((string) ($_GET['month'] ?? ''));
+    $monthWhere = '';
+    $monthParams = [];
+    if (preg_match('/^\d{4}-\d{2}$/', $month)) {
+        $monthWhere = 'WHERE DATE_FORMAT(COALESCE(o.paid_at, o.created_at), "%Y-%m") = ?';
+        $monthParams[] = $month;
+    }
+
+    $ordStmt = $pdo->prepare(
+        "SELECT o.*, u.full_name AS student_name, u.email AS student_email, u.phone AS student_phone,
+                (SELECT GROUP_CONCAT(oi.item_title SEPARATOR ', ') FROM order_items oi WHERE oi.order_id = o.id) AS items_title
          FROM orders o
          LEFT JOIN users u ON u.id = o.user_id
-         ORDER BY (o.payment_status = "pending_verification") DESC, o.id DESC
-         LIMIT 250'
-    )->fetchAll();
+         {$monthWhere}
+         ORDER BY (COALESCE(NULLIF(o.payment_status, ''), o.status) = 'pending_verification') DESC, o.id DESC
+         LIMIT 250"
+    );
+    $ordStmt->execute($monthParams);
+    $orders = $ordStmt->fetchAll();
 
-    $sum = $pdo->query(
-        'SELECT
-            COALESCE(SUM(CASE WHEN payment_status IN ("paid", "success") THEN COALESCE(final_amount, total_amount) ELSE 0 END), 0) AS total_revenue,
-            COALESCE(SUM(CASE WHEN payment_status IN ("paid", "success") AND YEAR(created_at) = YEAR(CURDATE()) AND MONTH(created_at) = MONTH(CURDATE()) THEN COALESCE(final_amount, total_amount) ELSE 0 END), 0) AS month_revenue,
-            SUM(CASE WHEN payment_status IN ("paid", "success") THEN 1 ELSE 0 END) AS success_count,
-            SUM(CASE WHEN payment_status = "pending_verification" THEN 1 ELSE 0 END) AS pending_verification_count,
-            SUM(CASE WHEN payment_status IN ("pending", "failed", "rejected", "refunded") THEN 1 ELSE 0 END) AS issue_count
-         FROM orders'
-    )->fetch() ?: [];
+    $sumStmt = $pdo->prepare(
+        "SELECT
+            COALESCE(SUM(CASE WHEN COALESCE(NULLIF(o.payment_status, ''), o.status) IN ('paid', 'success') THEN COALESCE(o.final_amount, o.total_amount) ELSE 0 END), 0) AS total_revenue,
+            COALESCE(SUM(CASE WHEN COALESCE(NULLIF(o.payment_status, ''), o.status) IN ('paid', 'success') AND YEAR(COALESCE(o.paid_at, o.created_at)) = YEAR(CURDATE()) AND MONTH(COALESCE(o.paid_at, o.created_at)) = MONTH(CURDATE()) THEN COALESCE(o.final_amount, o.total_amount) ELSE 0 END), 0) AS month_revenue,
+            SUM(CASE WHEN COALESCE(NULLIF(o.payment_status, ''), o.status) IN ('paid', 'success') THEN 1 ELSE 0 END) AS success_count,
+            SUM(CASE WHEN COALESCE(NULLIF(o.payment_status, ''), o.status) = 'pending_verification' THEN 1 ELSE 0 END) AS pending_verification_count,
+            SUM(CASE WHEN COALESCE(NULLIF(o.payment_status, ''), o.status) IN ('pending', 'failed', 'rejected', 'refunded') THEN 1 ELSE 0 END) AS issue_count
+         FROM orders o
+         {$monthWhere}"
+    );
+    $sumStmt->execute($monthParams);
+    $sum = $sumStmt->fetch() ?: [];
 
     echo json_encode([
         'success' => true,

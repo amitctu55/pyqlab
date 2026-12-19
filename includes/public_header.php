@@ -6,6 +6,7 @@ if (!headers_sent()) {
 }
 
 require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/auth_guard.php';
 pyqlab_start_session();
 $publicCsrfToken = pyqlab_csrf_token();
 
@@ -95,6 +96,7 @@ if ($loggedUser) {
     $nameParts = preg_split('/\s+/', $rawName) ?: [$rawName];
     $ini = strtoupper(substr($nameParts[0], 0, 1) . (isset($nameParts[1]) ? substr($nameParts[1], 0, 1) : ''));
     $loggedInitials = $ini !== '' ? $ini : 'U';
+    $loggedDashboardUrl = getDashboardUrlByRole($rawRoleSlug);
 }
 
 // Load CMS settings & visibility helper
@@ -323,20 +325,20 @@ $publicNavTabs = [
 
               <div class="py-1.5">
                 <?php if ($loggedRoleCategory === 'admin'): ?>
-                  <a href="admin/dashboard.php" role="menuitem" class="block px-4 py-2 font-bold text-[#064E3B] hover:bg-emerald-50">Admin Panel</a>
-                  <a href="admin/my-profile-password.php" role="menuitem" class="block px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50">Profile &amp; Account</a>
+                  <a href="<?= htmlspecialchars($loggedDashboardUrl, ENT_QUOTES, 'UTF-8') ?>" role="menuitem" class="block px-4 py-2 font-bold text-[#064E3B] hover:bg-emerald-50">Admin Panel</a>
+                  <a href="<?= htmlspecialchars(ADMIN_URL . '/my-profile-password.php', ENT_QUOTES, 'UTF-8') ?>" role="menuitem" class="block px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50">Profile &amp; Account</a>
                 <?php elseif ($loggedRoleCategory === 'student'): ?>
-                  <a href="student.php" role="menuitem" class="block px-4 py-2 font-bold text-[#0F172A] hover:bg-slate-50">Student Dashboard</a>
-                  <a href="subscribed-papers.php" role="menuitem" class="block px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50">My Courses &amp; Papers</a>
-                  <a href="test-series.php" role="menuitem" class="block px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50">Test Series</a>
+                  <a href="<?= htmlspecialchars($loggedDashboardUrl, ENT_QUOTES, 'UTF-8') ?>" role="menuitem" class="block px-4 py-2 font-bold text-[#0F172A] hover:bg-slate-50">Student Dashboard</a>
+                  <a href="<?= htmlspecialchars(BASE_URL . '/subscribed-papers.php', ENT_QUOTES, 'UTF-8') ?>" role="menuitem" class="block px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50">My Courses &amp; Papers</a>
+                  <a href="<?= htmlspecialchars(BASE_URL . '/test-series.php', ENT_QUOTES, 'UTF-8') ?>" role="menuitem" class="block px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50">Test Series</a>
                 <?php else: ?>
-                  <a href="student.php" role="menuitem" class="block px-4 py-2 font-bold text-[#0F172A] hover:bg-slate-50">Dashboard</a>
-                  <a href="courses.php" role="menuitem" class="block px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50">Browse Courses</a>
+                  <a href="<?= htmlspecialchars($loggedDashboardUrl, ENT_QUOTES, 'UTF-8') ?>" role="menuitem" class="block px-4 py-2 font-bold text-[#0F172A] hover:bg-slate-50">Dashboard</a>
+                  <a href="<?= htmlspecialchars(BASE_URL . '/courses.php', ENT_QUOTES, 'UTF-8') ?>" role="menuitem" class="block px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50">Browse Courses</a>
                 <?php endif; ?>
               </div>
 
               <div class="border-t border-[#E2E8F0] p-1.5">
-                <form method="POST" action="logout.php" onsubmit="if(window.Auth) Auth.clear();">
+                <form method="POST" action="<?= htmlspecialchars(BASE_URL . '/logout.php', ENT_QUOTES, 'UTF-8') ?>" onsubmit="if(window.Auth) Auth.clear();">
                   <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($publicCsrfToken, ENT_QUOTES, 'UTF-8') ?>">
                   <button type="submit" role="menuitem" class="w-full text-left px-3 py-2 rounded-xl font-bold text-rose-600 hover:bg-rose-50 transition">
                     Logout
@@ -345,7 +347,7 @@ $publicNavTabs = [
               </div>
             </div>
           <?php else: ?>
-            <a href="admin/login.php" class="px-3 py-2 rounded-lg bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#0F172A] text-xs font-bold smooth-200">
+            <a href="<?= htmlspecialchars(ADMIN_URL . '/login.php', ENT_QUOTES, 'UTF-8') ?>" class="px-3 py-2 rounded-lg bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#0F172A] text-xs font-bold smooth-200">
               Admin
             </a>
             <button type="button" onclick="openAuthModal('student')" class="px-3.5 py-2 rounded-lg accent-bg text-white text-xs font-bold">
@@ -392,20 +394,18 @@ $publicNavTabs = [
           </div>
           <div class="grid grid-cols-2 gap-2">
             <?php if ($loggedRoleCategory === 'admin'): ?>
-              <a href="admin/dashboard.php" class="mobile-nav-link py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-center text-xs font-bold text-emerald-800">Admin Panel</a>
-            <?php elseif ($loggedRoleCategory === 'student'): ?>
-              <a href="student.php" class="mobile-nav-link py-2.5 rounded-lg accent-bg text-white text-center text-xs font-bold">Dashboard</a>
+              <a href="<?= htmlspecialchars($loggedDashboardUrl, ENT_QUOTES, 'UTF-8') ?>" class="mobile-nav-link py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-center text-xs font-bold text-emerald-800">Admin Panel</a>
             <?php else: ?>
-              <a href="student.php" class="mobile-nav-link py-2.5 rounded-lg accent-bg text-white text-center text-xs font-bold">Dashboard</a>
+              <a href="<?= htmlspecialchars($loggedDashboardUrl, ENT_QUOTES, 'UTF-8') ?>" class="mobile-nav-link py-2.5 rounded-lg accent-bg text-white text-center text-xs font-bold">Dashboard</a>
             <?php endif; ?>
-            <form method="POST" action="logout.php" onsubmit="if(window.Auth) Auth.clear();">
+            <form method="POST" action="<?= htmlspecialchars(BASE_URL . '/logout.php', ENT_QUOTES, 'UTF-8') ?>" onsubmit="if(window.Auth) Auth.clear();">
               <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($publicCsrfToken, ENT_QUOTES, 'UTF-8') ?>">
               <button type="submit" class="w-full py-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-center text-xs font-bold">Logout</button>
             </form>
           </div>
         <?php else: ?>
           <div class="grid grid-cols-2 gap-2">
-            <a href="admin/login.php" class="mobile-nav-link py-2.5 rounded-lg bg-[#F1F5F9] text-center text-xs font-bold text-[#0F172A]">Admin Login</a>
+            <a href="<?= htmlspecialchars(ADMIN_URL . '/login.php', ENT_QUOTES, 'UTF-8') ?>" class="mobile-nav-link py-2.5 rounded-lg bg-[#F1F5F9] text-center text-xs font-bold text-[#0F172A]">Admin Login</a>
             <button type="button" onclick="openAuthModal('student')" class="mobile-nav-link py-2.5 rounded-lg accent-bg text-white text-center text-xs font-bold">Login / Sign Up</button>
           </div>
         <?php endif; ?>

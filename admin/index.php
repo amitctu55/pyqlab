@@ -1,13 +1,12 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/../config/db.php';
-pyqlab_start_session();
+require_once __DIR__ . '/../includes/auth_guard.php';
 
-if (!empty($_SESSION['staff_id']) && ($_SESSION['staff_role'] ?? '') !== 'student') {
-    header('Location: dashboard.php');
+if ($sessionUser && ($sessionUser['status'] ?? '') === 'active' && ($sessionUser['role_slug'] ?? '') !== 'student') {
+    header('Location: ' . getDashboardUrlByRole((string) $sessionUser['role_slug']));
     exit;
 }
 
-header('Location: login.php');
+header('Location: ' . ADMIN_URL . '/login.php');
 exit;

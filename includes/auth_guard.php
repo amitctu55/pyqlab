@@ -37,18 +37,46 @@ if ($staffCandidateId > 0) {
     }
 }
 
+function getDashboardUrlByRole(string $role): string
+{
+    $r = strtolower(trim($role));
+    return match ($r) {
+        'super_admin', 'admin', 'sub_admin', 'sme', 'moderator', 'support' => ADMIN_URL . '/dashboard.php',
+        'mentor' => BASE_URL . '/mentor.php',
+        'student', 'user' => BASE_URL . '/student.php',
+        default => BASE_URL . '/index.php',
+    };
+}
+
 function requireAdminAuth(): array
 {
     global $sessionUser;
     if (!$sessionUser || ($sessionUser['status'] ?? '') !== 'active') {
-        header('Location: ' . ADMIN_URL . '/login.php');
+        header('Location: ' . ADMIN_URL . '/login.php?auth_error=session_expired');
         exit;
     }
     if (($sessionUser['role_slug'] ?? '') === 'student') {
-        header('Location: ' . BASE_URL . '/student.php');
+        header('Location: ' . getDashboardUrlByRole('student'));
         exit;
     }
     return $sessionUser;
+}
+
+function requireRole(array $allowedRoles, ?string $permission = null): array
+{
+    $user = requireAdminAuth();
+    $normalized = array_map(static fn($r) => strtolower(trim((string) $r)), $allowedRoles);
+    $roleSlug = strtolower(trim((string) ($user['role_slug'] ?? '')));
+    if (!in_array($roleSlug, $normalized, true)) {
+        renderAdmin403Page($permission ?? ('role:' . implode('|', $normalized)));
+    }
+    if ($permission !== null && $roleSlug !== 'super_admin') {
+        $perms = $user['permissions'] ?? [];
+        if (!in_array($permission, $perms, true)) {
+            renderAdmin403Page($permission);
+        }
+    }
+    return $user;
 }
 
 function renderAdmin403Page(string $missingPerm = ''): void

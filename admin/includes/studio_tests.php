@@ -413,6 +413,18 @@ declare(strict_types=1);
     renderPapersLibrary();
   }
 
+  function getPaperUploadBadge(p) {
+    const qCnt = Number(p.question_count || 0);
+    const pdfUrl = String(p.pdf_asset_url || '').trim();
+    if (pdfUrl !== '') {
+      return `<a href="../${escapeHtml(pdfUrl)}" target="_blank" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-[10px] font-extrabold transition" title="Open uploaded source PDF">PDF Uploaded</a>`;
+    }
+    if (qCnt > 0) {
+      return `<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold" title="Questions attached; no source PDF file">Qs Attached (No PDF)</span>`;
+    }
+    return `<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-bold">Not Uploaded</span>`;
+  }
+
   function renderPapersLibrary() {
     const filtered = pbState.papers.filter(p => {
       const qCnt = Number(p.question_count || 0);
@@ -464,9 +476,9 @@ declare(strict_types=1);
                   </td>
                   <td class="px-4 py-3">
                     <div class="font-extrabold text-[#0F172A]">${escapeHtml(p.paper_title)}</div>
-                    <div class="flex items-center gap-2 mt-0.5">
+                    <div class="flex flex-wrap items-center gap-1.5 mt-1">
                       <span class="text-[10px] font-bold ${isFree ? 'text-emerald-700' : 'text-slate-500'}">${accessTag}</span>
-                      ${p.pdf_asset_url ? `<a href="../${escapeHtml(p.pdf_asset_url)}" target="_blank" class="text-[10px] font-bold text-indigo-600 underline">PDF</a>` : ''}
+                      ${getPaperUploadBadge(p)}
                     </div>
                   </td>
                   <td class="px-4 py-3 whitespace-nowrap">
@@ -544,9 +556,12 @@ declare(strict_types=1);
 
             <div class="flex items-start gap-3">
               <div class="w-10 h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center text-lg shrink-0">📄</div>
-              <div>
+              <div class="min-w-0">
                 <h3 class="font-extrabold text-sm text-[#0A3D2E] leading-snug">${escapeHtml(p.paper_title)}</h3>
-                <div class="text-[11px] font-bold text-emerald-700 mt-0.5">${p.question_count} Question(s) Attached</div>
+                <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                  <span class="text-[11px] font-bold ${Number(p.question_count || 0) > 0 ? 'text-emerald-700' : 'text-slate-500'}">${p.question_count} Question(s)</span>
+                  ${getPaperUploadBadge(p)}
+                </div>
               </div>
             </div>
 
@@ -554,7 +569,6 @@ declare(strict_types=1);
               <span>${p.duration_mins} Mins</span> •
               <span>${Number(p.total_marks).toFixed(0)} Marks</span> •
               <span>-${p.negative_marks} Neg</span>
-              ${p.pdf_asset_url ? `• <a href="../${escapeHtml(p.pdf_asset_url)}" target="_blank" class="text-indigo-600 font-bold underline">PDF</a>` : ''}
             </div>
           </div>
 

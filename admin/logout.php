@@ -10,5 +10,5 @@ if (empty($_SESSION['student_id'])) {
 }
 session_regenerate_id(true);
 
-header('Location: login.php');
+header('Location: ' . ADMIN_URL . '/login.php?logged_out=1');
 exit;

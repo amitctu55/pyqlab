@@ -16,7 +16,7 @@ require_once __DIR__ . '/includes/admin_header.php';
   </div>
   <div class="flex flex-wrap items-center gap-2">
     <div class="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs">
-      <input id="gstMonthFilter" type="month" value="<?= date('Y-m') ?>" class="outline-none font-bold text-slate-700 bg-transparent">
+      <input id="gstMonthFilter" type="month" value="<?= date('Y-m') ?>" onchange="loadOrders()" class="outline-none font-bold text-slate-700 bg-transparent">
       <button type="button" onclick="downloadGstCsv()" class="rounded-lg bg-emerald-700 hover:bg-emerald-800 px-2.5 py-1 text-[11px] font-extrabold text-white">
         Download GST Report (CSV)
       </button>
@@ -36,7 +36,7 @@ require_once __DIR__ . '/includes/admin_header.php';
 <div class="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
   <div class="rounded-2xl border border-emerald-950/10 bg-white p-4 shadow-xs">
     <div class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Total Verified Revenue</div>
-    <div id="rev-total" class="mt-1 text-2xl font-black text-navy">₹0</div>
+    <div id="rev-total" class="mt-1 text-2xl font-black text-navy">₹0.00</div>
   </div>
   <div class="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 shadow-xs">
     <div class="text-[11px] font-bold uppercase tracking-wide text-amber-800">Pending Verification</div>
@@ -143,13 +143,15 @@ require_once __DIR__ . '/includes/admin_header.php';
   }
 
   async function loadOrders() {
-    const res = await fetch('../api/admin-verify-order.php?action=list');
+    const month = document.getElementById('gstMonthFilter')?.value || '';
+    const qs = month ? `&month=${encodeURIComponent(month)}` : '';
+    const res = await fetch(`../api/admin-verify-order.php?action=list${qs}`);
     const data = await res.json();
     if (!data.success) return showToast(data.error || 'Failed to load orders', 'error');
 
     allOrders = data.orders || [];
     const s = data.summary || {};
-    document.getElementById('rev-total').textContent = `₹${Number(s.total_revenue || 0).toFixed(0)}`;
+    document.getElementById('rev-total').textContent = `₹${Number(s.total_revenue || 0).toFixed(2)}`;
     document.getElementById('rev-pending-ver').textContent = String(s.pending_verification_count || 0);
     document.getElementById('rev-success').textContent = String(s.success_count || 0);
     document.getElementById('rev-issues').textContent = String(s.issue_count || 0);
@@ -205,7 +207,7 @@ require_once __DIR__ . '/includes/admin_header.php';
           ${deleteBtnHtml}
         </div>` : (isPaid
           ? `<div class="inline-flex items-center gap-2">
-               <span class="text-[10px] font-mono text-slate-500">${escapeHtml(o.invoice_number || '')}</span>
+               <span class="text-[10px] font-mono text-slate-500">${escapeHtml(o.invoice_number || o.order_number || o.order_uid || '')}</span>
                <a href="../invoice.php?order_id=${o.id}" target="_blank" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-navy text-navy font-extrabold text-[11px]">🧾 Invoice</a>
                ${deleteBtnHtml}
              </div>`
@@ -219,7 +221,7 @@ require_once __DIR__ . '/includes/admin_header.php';
       const baseAmt = Number(o.taxable_amount ?? 0) > 0 ? Number(o.taxable_amount) : Math.max(0, finalAmt - gstAmt);
       const amountSubHtml = gstAmt > 0
         ? `<div class="text-[10px] font-semibold text-slate-500">Base ₹${baseAmt.toFixed(2)} + GST ₹${gstAmt.toFixed(2)}</div>`
-        : '';
+        : (finalAmt > 0 ? `<div class="text-[10px] font-semibold text-slate-400">Base ₹${baseAmt.toFixed(2)} + GST ₹0.00</div>` : '');
 
       return `
         <tr class="${isPendingVer ? 'bg-amber-50/40' : 'hover:bg-slate-50/70'}">
