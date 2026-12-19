@@ -22,6 +22,8 @@ $navItems = [
     ...(defined('ENABLE_PASS_PLANS') && ENABLE_PASS_PLANS ? [['file' => 'pyqlab-pass-plans.php', 'label' => 'PYQLAB Pass Plans', 'perms' => ['rbac.view']]] : []),
     ['file' => 'coupons.php', 'label' => 'Coupon Manager', 'perms' => ['rbac.view']],
     ['file' => 'payment-settings.php', 'label' => 'Payment Settings', 'perms' => ['rbac.view']],
+    ['file' => 'email-settings.php', 'label' => 'Email Gateway', 'perms' => ['rbac.view']],
+    ['file' => 'email-logs.php', 'label' => 'Email Logs', 'perms' => ['rbac.view']],
     ['file' => 'payments-transactions.php', 'label' => 'Payments & Transactions', 'perms' => ['rbac.view', 'analytics.view']],
     ['file' => 'gst-management.php', 'label' => 'GST Management', 'perms' => ['gst_management']],
     ['file' => 'gallery-achievers.php', 'label' => 'Gallery & Achievers', 'perms' => ['cms.view', 'questions.publish']],

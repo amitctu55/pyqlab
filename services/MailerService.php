@@ -1,0 +1,464 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Services;
+
+use Database;
+use EncryptionHelper;
+use PDO;
+use PHPMailer\PHPMailer\Exception as PHPMailerException;
+use PHPMailer\PHPMailer\PHPMailer;
+use PHPMailer\PHPMailer\SMTP;
+use RuntimeException;
+use Throwable;
+
+require_once __DIR__ . '/../vendor/autoload.php';
+require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/encryption.php';
+
+class MailerService
+{
+    private PDO $pdo;
+    private string $templateDir;
+
+    public function __construct(?PDO $pdo = null, ?string $templateDir = null)
+    {
+        $this->pdo = $pdo ?? Database::getConnection();
+        $this->templateDir = $templateDir ?? dirname(__DIR__) . '/templates/emails';
+    }
+
+    /**
+     * Fetch the latest saved SMTP configuration from MySQL.
+     */
+    public function getSettings(): ?array
+    {
+        $stmt = $this->pdo->query('SELECT * FROM email_settings ORDER BY id DESC LIMIT 1');
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return $row ?: null;
+    }
+
+    /**
+     * Pre-flight TCP connectivity check to distinguish firewall/port blocks from SSL or auth errors.
+     *
+     * @return array{reachable: bool, error: string}
+     */
+    public function checkConnectivity(string $host, int $port, int $timeout = 5): array
+    {
+        $host = trim($host);
+        if ($host === '' || $port < 1 || $port > 65535) {
+            return ['reachable' => false, 'error' => 'Invalid SMTP host or port.'];
+        }
+
+        $errno = 0;
+        $errstr = '';
+        $socket = @stream_socket_client(
+            "tcp://{$host}:{$port}",
+            $errno,
+            $errstr,
+            $timeout,
+            STREAM_CLIENT_CONNECT
+        );
+
+        if ($socket === false) {
+            $detail = $errstr !== '' ? $errstr : "Error code {$errno}";
+            return [
+                'reachable' => false,
+                'error' => "Pre-flight TCP check failed for {$host}:{$port} ({$detail}).",
+            ];
+        }
+
+        fclose($socket);
+        return ['reachable' => true, 'error' => ''];
+    }
+
+    /**
+     * Send an email using the active SMTP settings (or an explicit override config)
+     * and log the attempt into `email_logs`.
+     *
+     * @return array{success: bool, error: string, debug_log?: string, hint?: string}
+     */
+    public function sendEmail(
+        string $to,
+        string $subject,
+        string $htmlBody,
+        string $type = 'notification',
+        ?string $altBody = null,
+        ?array $overrideConfig = null,
+        bool $ignoreDisabled = false,
+        bool $captureDebug = false
+    ): array {
+        $to = trim($to);
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+            $err = 'Invalid recipient email address.';
+            $this->logAttempt($to, $subject, $type, 'failed', $err);
+            return ['success' => false, 'error' => $err, 'hint' => 'Verify the recipient email format.'];
+        }
+
+        $allowedTypes = ['otp', 'password_reset', 'notification', 'test'];
+        if (!in_array($type, $allowedTypes, true)) {
+            $type = 'notification';
+        }
+
+        $config = $overrideConfig ?? $this->getSettings();
+        if (!$config) {
+            $err = 'SMTP settings are not configured yet.';
+            $this->logAttempt($to, $subject, $type, 'failed', $err);
+            return ['success' => false, 'error' => $err, 'hint' => 'Save your SMTP host, port, and credentials first.'];
+        }
+
+        if (!$ignoreDisabled && (int) ($config['is_enabled'] ?? 0) !== 1) {
+            $err = 'Email service is currently disabled in Admin Email Settings.';
+            $this->logAttempt($to, $subject, $type, 'failed', $err);
+            return ['success' => false, 'error' => $err, 'hint' => 'Enable the Email Service toggle in Admin Email Settings.'];
+        }
+
+        $mail = new PHPMailer(true);
+        $debugLines = [];
+        $errorMessage = '';
+
+        try {
+            $this->configureMailer($mail, $config, $captureDebug, static function (string $str) use (&$debugLines): void {
+                $debugLines[] = rtrim($str, "\r\n");
+            });
+
+            $fromEmail = (string) ($config['from_email'] ?? '');
+            $fromName = (string) ($config['from_name'] ?? 'System');
+            $mail->setFrom($fromEmail, $fromName);
+            $mail->addAddress($to);
+
+            $mail->isHTML(true);
+            $mail->Subject = $subject;
+            $mail->Body = $htmlBody;
+            $mail->AltBody = $altBody ?? $this->htmlToPlainText($htmlBody);
+
+            $mail->send();
+            $this->logAttempt($to, $subject, $type, 'sent', null);
+
+            return [
+                'success' => true,
+                'error' => '',
+                'debug_log' => $captureDebug ? $this->maskSmtpTranscript($debugLines) : '',
+                'hint' => '',
+            ];
+        } catch (PHPMailerException $e) {
+            $errorMessage = $mail->ErrorInfo !== '' ? $mail->ErrorInfo : $e->getMessage();
+        } catch (Throwable $e) {
+            $errorMessage = $e->getMessage();
+        }
+
+        $this->logAttempt($to, $subject, $type, 'failed', $errorMessage);
+
+        return [
+            'success' => false,
+            'error' => $errorMessage,
+            'hint' => $this->diagnoseSmtpError($errorMessage),
+            'debug_log' => $captureDebug ? $this->maskSmtpTranscript($debugLines) : '',
+        ];
+    }
+
+    /**
+     * Load an HTML template from /templates/emails, replace {{PLACEHOLDERS}},
+     * and send with an automatic plain-text AltBody.
+     *
+     * @param array<string, string|int> $placeholders
+     * @return array{success: bool, error: string, debug_log?: string, hint?: string}
+     */
+    public function sendTemplate(
+        string $to,
+        string $subject,
+        string $templateName,
+        array $placeholders = [],
+        string $type = 'notification',
+        bool $ignoreDisabled = false,
+        bool $captureDebug = false
+    ): array {
+        $safeName = preg_replace('/[^a-zA-Z0-9_-]/', '', $templateName);
+        $templatePath = $this->templateDir . '/' . $safeName . '.html';
+
+        if (!is_file($templatePath)) {
+            $err = "Email template '{$safeName}.html' not found.";
+            $this->logAttempt($to, $subject, $type, 'failed', $err);
+            return ['success' => false, 'error' => $err];
+        }
+
+        $html = file_get_contents($templatePath);
+        if ($html === false) {
+            throw new RuntimeException("Unable to read email template '{$safeName}.html'.");
+        }
+
+        $defaults = [
+            'APP_NAME' => 'PYQLAB',
+            'YEAR' => date('Y'),
+        ];
+        $merged = array_merge($defaults, $placeholders);
+
+        foreach ($merged as $key => $value) {
+            $safeValue = htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+            $html = str_replace('{{' . $key . '}}', $safeValue, $html);
+        }
+
+        return $this->sendEmail($to, $subject, $html, $type, null, null, $ignoreDisabled, $captureDebug);
+    }
+
+    /**
+     * Run pre-flight TCP check + send a test email with live SMTP transcript capture.
+     *
+     * @return array{success: bool, error: string, hint: string, debug_log: string}
+     */
+    public function sendTestEmail(string $to): array
+    {
+        $settings = $this->getSettings();
+        $subject = 'SMTP Test Email — Email Gateway Verification';
+
+        if (!$settings) {
+            $err = 'SMTP settings are not configured yet.';
+            $this->logAttempt($to, $subject, 'test', 'failed', $err);
+            return [
+                'success' => false,
+                'error' => $err,
+                'hint' => 'Save your SMTP configuration before running a connection test.',
+                'debug_log' => '',
+            ];
+        }
+
+        $host = (string) ($settings['smtp_host'] ?? '');
+        $port = (int) ($settings['smtp_port'] ?? 587);
+
+        // Pre-flight TCP reachability check
+        $preflight = $this->checkConnectivity($host, $port, 5);
+        if (!$preflight['reachable']) {
+            $this->logAttempt($to, $subject, 'test', 'failed', $preflight['error']);
+            return [
+                'success' => false,
+                'error' => $preflight['error'],
+                'hint' => $this->diagnoseSmtpError($preflight['error']),
+                'debug_log' => "[PRE-FLIGHT] {$preflight['error']}",
+            ];
+        }
+
+        $result = $this->sendTemplate(
+            $to,
+            $subject,
+            'test-email',
+            [
+                'SMTP_HOST' => $host,
+                'SENT_AT' => date('Y-m-d H:i:s T'),
+            ],
+            'test',
+            true,
+            true
+        );
+
+        return [
+            'success' => (bool) ($result['success'] ?? false),
+            'error' => (string) ($result['error'] ?? ''),
+            'hint' => (string) ($result['hint'] ?? ''),
+            'debug_log' => (string) ($result['debug_log'] ?? ''),
+        ];
+    }
+
+    /**
+     * Apply SMTP host, port, encryption, SSL options, and optional debug callback to PHPMailer.
+     */
+    private function configureMailer(
+        PHPMailer $mail,
+        array $config,
+        bool $enableDebug = false,
+        ?callable $debugCallback = null
+    ): void {
+        $smtpPassword = '';
+        if (!empty($config['smtp_password_plain'])) {
+            $smtpPassword = (string) $config['smtp_password_plain'];
+        } elseif (!empty($config['smtp_password_encrypted'])) {
+            $smtpPassword = EncryptionHelper::decrypt((string) $config['smtp_password_encrypted']);
+        }
+
+        $mail->isSMTP();
+        $mail->Host = (string) $config['smtp_host'];
+        $mail->Port = (int) $config['smtp_port'];
+        $mail->Timeout = 15;
+        $mail->CharSet = 'UTF-8';
+
+        if ($enableDebug && $debugCallback !== null) {
+            $mail->SMTPDebug = SMTP::DEBUG_SERVER;
+            $mail->Debugoutput = $debugCallback;
+        }
+
+        $encryption = strtolower((string) ($config['smtp_encryption'] ?? 'tls'));
+        if ($encryption === 'tls') {
+            $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
+        } elseif ($encryption === 'ssl') {
+            $mail->SMTPSecure = PHPMailer::ENCRYPTION_SMTPS;
+        } else {
+            $mail->SMTPSecure = '';
+            $mail->SMTPAutoTLS = false;
+        }
+
+        $allowSelfSigned = (int) ($config['allow_self_signed_ssl'] ?? $config['allow_self_signed'] ?? 0) === 1;
+        if ($allowSelfSigned) {
+            $mail->SMTPOptions = [
+                'ssl' => [
+                    'verify_peer' => false,
+                    'verify_peer_name' => false,
+                    'allow_self_signed' => true,
+                ],
+            ];
+        } else {
+            $caFile = $this->resolveCaBundlePath();
+            if ($caFile !== null) {
+                $mail->SMTPOptions = [
+                    'ssl' => [
+                        'verify_peer' => true,
+                        'verify_peer_name' => true,
+                        'cafile' => $caFile,
+                    ],
+                ];
+            }
+        }
+
+        $username = (string) ($config['smtp_username'] ?? '');
+        if ($username !== '' || $smtpPassword !== '') {
+            $mail->SMTPAuth = true;
+            $mail->Username = $username;
+            $mail->Password = $smtpPassword;
+        } else {
+            $mail->SMTPAuth = false;
+        }
+    }
+
+    /**
+     * Resolve a local CA bundle path for strict SSL verification on XAMPP/WAMP/Laragon.
+     */
+    private function resolveCaBundlePath(): ?string
+    {
+        $candidates = [];
+
+        $envCa = getenv('SMTP_CA_BUNDLE');
+        if ($envCa !== false && $envCa !== '') {
+            $candidates[] = $envCa;
+        }
+
+        $appConfigPath = dirname(__DIR__) . '/config/app.php';
+        if (is_file($appConfigPath)) {
+            $appConfig = require $appConfigPath;
+            if (!empty($appConfig['smtp_ca_bundle'])) {
+                $candidates[] = (string) $appConfig['smtp_ca_bundle'];
+            }
+        }
+
+        $iniCa = ini_get('openssl.cafile');
+        if ($iniCa !== false && $iniCa !== '') {
+            $candidates[] = $iniCa;
+        }
+
+        foreach ($candidates as $path) {
+            if (is_file($path) && is_readable($path)) {
+                return $path;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Mask base64-encoded credentials in captured SMTP debug transcripts.
+     *
+     * @param string[] $lines
+     */
+    private function maskSmtpTranscript(array $lines): string
+    {
+        $masked = [];
+        $maskNextClientLine = false;
+
+        foreach ($lines as $line) {
+            if (preg_match('/^CLIENT\s*->\s*SERVER:\s*AUTH\s+PLAIN\s+\S+/i', $line)) {
+                $masked[] = 'CLIENT -> SERVER: AUTH PLAIN [REDACTED]';
+                continue;
+            }
+
+            if ($maskNextClientLine && stripos($line, 'CLIENT -> SERVER:') !== false) {
+                $masked[] = 'CLIENT -> SERVER: [CREDENTIALS REDACTED]';
+                $maskNextClientLine = false;
+                continue;
+            }
+
+            // SMTP 334 VXNlcm5hbWU6 ("Username:") and 334 UGFzc3dvcmQ6 ("Password:")
+            if (preg_match('/^SERVER\s*->\s*CLIENT:\s*334\s+(VXNlcm5hbWU6|UGFzc3dvcmQ6)/i', $line)) {
+                $maskNextClientLine = true;
+            }
+
+            $masked[] = $line;
+        }
+
+        return implode("\n", $masked);
+    }
+
+    /**
+     * Map common SMTP / OpenSSL errors to actionable troubleshooting hints.
+     */
+    private function diagnoseSmtpError(string $error): string
+    {
+        $lower = strtolower($error);
+
+        if (str_contains($lower, 'certificate verify failed')) {
+            return 'SSL certificate verification failed. On localhost or shared hosting with a self-signed/mismatched certificate, enable "Allow Self-Signed SSL" and save, or verify that your SMTP host matches the certificate CN/SAN.';
+        }
+
+        if (str_contains($lower, '535') || str_contains($lower, 'authentication failed') || str_contains($lower, 'could not authenticate')) {
+            return 'SMTP authentication was rejected (535). Double-check your SMTP Username and Password (re-enter the password if needed).';
+        }
+
+        if (str_contains($lower, 'timed out') || str_contains($lower, '10060') || str_contains($lower, 'connection refused') || str_contains($lower, 'pre-flight tcp check failed')) {
+            return 'The SMTP host/port could not be reached. Verify the hostname and try switching between Port 587 (TLS / STARTTLS) and Port 465 (SSL / SMTPS), or check your firewall.';
+        }
+
+        if (str_contains($lower, 'from address failed') || str_contains($lower, 'sender address rejected')) {
+            return 'The From Email address was rejected by the mail server. Ensure From Email matches your authenticated SMTP account.';
+        }
+
+        return 'Check your SMTP Host, Port, Encryption mode, and credentials, then inspect the raw SMTP transcript below.';
+    }
+
+    /**
+     * Convert HTML email body into a readable plain-text AltBody fallback.
+     */
+    private function htmlToPlainText(string $html): string
+    {
+        $text = preg_replace('/<\s*br\s*\/?>/i', "\n", $html);
+        $text = preg_replace('/<\/(p|div|h1|h2|h3|h4|li|tr)>/i', "\n", (string) $text);
+        $text = strip_tags((string) $text);
+        $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = preg_replace("/[ \t]+/", ' ', $text);
+        $text = preg_replace("/\n{3,}/", "\n\n", (string) $text);
+
+        return trim((string) $text);
+    }
+
+    /**
+     * Persist every email send attempt to `email_logs`.
+     */
+    private function logAttempt(
+        string $recipient,
+        string $subject,
+        string $type,
+        string $status,
+        ?string $errorMessage
+    ): void {
+        try {
+            $stmt = $this->pdo->prepare(
+                'INSERT INTO email_logs (recipient_email, subject, email_type, status, error_message)
+                 VALUES (?, ?, ?, ?, ?)'
+            );
+            $stmt->execute([
+                substr($recipient, 0, 160),
+                substr($subject, 0, 255),
+                $type,
+                $status,
+                $errorMessage !== null ? substr($errorMessage, 0, 2000) : null,
+            ]);
+        } catch (Throwable $e) {
+            error_log('Failed to write email_logs: ' . $e->getMessage());
+        }
+    }
+}
