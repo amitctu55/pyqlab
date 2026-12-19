@@ -66,13 +66,17 @@ class MailerService
                 "CREATE TABLE IF NOT EXISTS `email_logs` (
                   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
                   `recipient_email` VARCHAR(160) NOT NULL,
+                  `sender_email` VARCHAR(255) NULL DEFAULT NULL,
                   `subject` VARCHAR(255) NOT NULL,
                   `email_type` ENUM('otp', 'password_reset', 'notification', 'test') NOT NULL DEFAULT 'notification',
                   `status` ENUM('sent', 'failed') NOT NULL,
                   `error_message` TEXT NULL,
+                  `body_html` LONGTEXT NULL,
+                  `body_text` TEXT NULL,
                   `sent_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                   PRIMARY KEY (`id`),
                   KEY `idx_email_logs_recipient` (`recipient_email`),
+                  KEY `idx_email_logs_recipient_sent` (`recipient_email`, `sent_at`),
                   KEY `idx_email_logs_type_status` (`email_type`, `status`),
                   KEY `idx_email_logs_sent_at` (`sent_at`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
@@ -123,6 +127,18 @@ class MailerService
             $purposeCheck = $this->pdo->query("SHOW COLUMNS FROM `otp_codes` LIKE 'purpose'");
             if ($purposeCheck && !$purposeCheck->fetch()) {
                 $this->pdo->exec("ALTER TABLE `otp_codes` ADD COLUMN `purpose` VARCHAR(40) NOT NULL DEFAULT 'login' AFTER `email`, ADD INDEX `idx_otp_email_purpose` (`email`, `purpose`, `is_used`, `expires_at`)");
+            }
+
+            // Ensure sender_email, body_html, body_text exist on email_logs
+            $logBodyCheck = $this->pdo->query("SHOW COLUMNS FROM `email_logs` LIKE 'body_html'");
+            if ($logBodyCheck && !$logBodyCheck->fetch()) {
+                $this->pdo->exec(
+                    "ALTER TABLE `email_logs`
+                     ADD COLUMN `sender_email` VARCHAR(255) NULL DEFAULT NULL AFTER `recipient_email`,
+                     ADD COLUMN `body_html` LONGTEXT NULL AFTER `error_message`,
+                     ADD COLUMN `body_text` TEXT NULL AFTER `body_html`,
+                     ADD INDEX `idx_email_logs_recipient_sent` (`recipient_email`, `sent_at`)"
+                );
             }
         } catch (Throwable $e) {
             error_log('MailerService::ensureTablesExist failed: ' . $e->getMessage());
@@ -192,10 +208,11 @@ class MailerService
         bool $ignoreDisabled = false,
         bool $captureDebug = false
     ): array {
+        $plainBody = $altBody ?? $this->htmlToPlainText($htmlBody);
         $to = trim($to);
         if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
             $err = 'Invalid recipient email address.';
-            $this->logAttempt($to, $subject, $type, 'failed', $err);
+            $this->logAttempt($to, null, $subject, $type, 'failed', $err, $htmlBody, $plainBody);
             return ['success' => false, 'error' => $err, 'hint' => 'Verify the recipient email format.'];
         }
 
@@ -207,13 +224,15 @@ class MailerService
         $config = $overrideConfig ?? $this->getSettings();
         if (!$config) {
             $err = 'SMTP settings are not configured yet.';
-            $this->logAttempt($to, $subject, $type, 'failed', $err);
+            $this->logAttempt($to, null, $subject, $type, 'failed', $err, $htmlBody, $plainBody);
             return ['success' => false, 'error' => $err, 'hint' => 'Save your SMTP host, port, and credentials first.'];
         }
 
+        $fromEmail = (string) ($config['from_email'] ?? '');
+
         if (!$ignoreDisabled && (int) ($config['is_enabled'] ?? 0) !== 1) {
             $err = 'Email service is currently disabled in Admin Email Settings.';
-            $this->logAttempt($to, $subject, $type, 'failed', $err);
+            $this->logAttempt($to, $fromEmail, $subject, $type, 'failed', $err, $htmlBody, $plainBody);
             return ['success' => false, 'error' => $err, 'hint' => 'Enable the Email Service toggle in Admin Email Settings.'];
         }
 
@@ -226,7 +245,6 @@ class MailerService
                 $debugLines[] = rtrim($str, "\r\n");
             });
 
-            $fromEmail = (string) ($config['from_email'] ?? '');
             $fromName = (string) ($config['from_name'] ?? 'System');
             if (str_contains($fromEmail, '@')) {
                 $fromDomain = strtolower(substr(strrchr($fromEmail, '@') ?: '', 1));
@@ -243,10 +261,10 @@ class MailerService
             $mail->isHTML(true);
             $mail->Subject = $subject;
             $mail->Body = $htmlBody;
-            $mail->AltBody = $altBody ?? $this->htmlToPlainText($htmlBody);
+            $mail->AltBody = $plainBody;
 
             $mail->send();
-            $this->logAttempt($to, $subject, $type, 'sent', null);
+            $this->logAttempt($to, $fromEmail, $subject, $type, 'sent', null, $htmlBody, $plainBody);
 
             return [
                 'success' => true,
@@ -260,7 +278,7 @@ class MailerService
             $errorMessage = $e->getMessage();
         }
 
-        $this->logAttempt($to, $subject, $type, 'failed', $errorMessage);
+        $this->logAttempt($to, $fromEmail, $subject, $type, 'failed', $errorMessage, $htmlBody, $plainBody);
 
         return [
             'success' => false,
@@ -549,26 +567,53 @@ class MailerService
     }
 
     /**
-     * Persist every email send attempt to `email_logs`.
+     * Mask sensitive OTP codes and reset tokens before persisting log bodies.
+     */
+    private function maskSensitiveLogContent(string $content, string $type): string
+    {
+        if ($content === '' || !in_array($type, ['otp', 'password_reset'], true)) {
+            return $content;
+        }
+
+        // Mask reset tokens in URLs (?token=... or &token=...)
+        $masked = preg_replace('/([?&]token=)([a-f0-9]{16,})/i', '$1******', $content) ?? $content;
+
+        // Mask standalone 6-digit OTPs (between tags, whitespace, or punctuation)
+        $masked = preg_replace('/(?<![\d#a-fA-F])(\d{6})(?!\d)/', '******', $masked) ?? $masked;
+
+        return $masked;
+    }
+
+    /**
+     * Persist every email send attempt to `email_logs` with full (masked) body content.
      */
     private function logAttempt(
         string $recipient,
+        ?string $senderEmail,
         string $subject,
         string $type,
         string $status,
-        ?string $errorMessage
+        ?string $errorMessage,
+        ?string $bodyHtml = null,
+        ?string $bodyText = null
     ): void {
         try {
+            $safeHtml = $bodyHtml !== null ? $this->maskSensitiveLogContent($bodyHtml, $type) : null;
+            $safeText = $bodyText !== null ? $this->maskSensitiveLogContent($bodyText, $type) : null;
+
             $stmt = $this->pdo->prepare(
-                'INSERT INTO email_logs (recipient_email, subject, email_type, status, error_message)
-                 VALUES (?, ?, ?, ?, ?)'
+                'INSERT INTO email_logs (recipient_email, sender_email, subject, email_type, status, error_message, body_html, body_text)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $stmt->execute([
                 substr($recipient, 0, 160),
+                $senderEmail !== null && $senderEmail !== '' ? substr($senderEmail, 0, 255) : null,
                 substr($subject, 0, 255),
                 $type,
                 $status,
                 $errorMessage !== null ? substr($errorMessage, 0, 2000) : null,
+                $safeHtml,
+                $safeText !== null ? substr($safeText, 0, 65000) : null,
             ]);
         } catch (Throwable $e) {
             error_log('Failed to write email_logs: ' . $e->getMessage());

@@ -46,13 +46,17 @@ CREATE TABLE IF NOT EXISTS `email_settings` (
 CREATE TABLE IF NOT EXISTS `email_logs` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `recipient_email` VARCHAR(160) NOT NULL,
+  `sender_email` VARCHAR(255) NULL DEFAULT NULL,
   `subject` VARCHAR(255) NOT NULL,
   `email_type` ENUM('otp', 'password_reset', 'notification', 'test') NOT NULL DEFAULT 'notification',
   `status` ENUM('sent', 'failed') NOT NULL,
   `error_message` TEXT NULL,
+  `body_html` LONGTEXT NULL,
+  `body_text` TEXT NULL,
   `sent_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_email_logs_recipient` (`recipient_email`),
+  KEY `idx_email_logs_recipient_sent` (`recipient_email`, `sent_at`),
   KEY `idx_email_logs_type_status` (`email_type`, `status`),
   KEY `idx_email_logs_sent_at` (`sent_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
