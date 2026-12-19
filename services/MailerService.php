@@ -12,7 +12,10 @@ use PHPMailer\PHPMailer\SMTP;
 use RuntimeException;
 use Throwable;
 
-require_once __DIR__ . '/../vendor/autoload.php';
+$autoloadPath = __DIR__ . '/../vendor/autoload.php';
+if (is_file($autoloadPath)) {
+    require_once $autoloadPath;
+}
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../config/encryption.php';
 
@@ -25,6 +28,99 @@ class MailerService
     {
         $this->pdo = $pdo ?? Database::getConnection();
         $this->templateDir = $templateDir ?? dirname(__DIR__) . '/templates/emails';
+        $this->ensureTablesExist();
+    }
+
+    /**
+     * Ensure required email & auth tables exist on first run (safe for auto-deploys without manual SQL import).
+     */
+    private function ensureTablesExist(): void
+    {
+        static $ready = false;
+        if ($ready) {
+            return;
+        }
+
+        try {
+            $this->pdo->exec(
+                "CREATE TABLE IF NOT EXISTS `email_settings` (
+                  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                  `smtp_host` VARCHAR(255) NOT NULL,
+                  `smtp_port` SMALLINT UNSIGNED NOT NULL DEFAULT 587,
+                  `smtp_encryption` ENUM('tls', 'ssl', 'none') NOT NULL DEFAULT 'tls',
+                  `smtp_username` VARCHAR(255) NOT NULL DEFAULT '',
+                  `smtp_password_encrypted` TEXT NOT NULL,
+                  `from_email` VARCHAR(160) NOT NULL,
+                  `from_name` VARCHAR(120) NOT NULL,
+                  `is_enabled` TINYINT(1) NOT NULL DEFAULT 0,
+                  `allow_self_signed_ssl` TINYINT(1) NOT NULL DEFAULT 0,
+                  `updated_by` BIGINT UNSIGNED NULL DEFAULT NULL,
+                  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_email_settings_enabled` (`is_enabled`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+            );
+
+            $this->pdo->exec(
+                "CREATE TABLE IF NOT EXISTS `email_logs` (
+                  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                  `recipient_email` VARCHAR(160) NOT NULL,
+                  `subject` VARCHAR(255) NOT NULL,
+                  `email_type` ENUM('otp', 'password_reset', 'notification', 'test') NOT NULL DEFAULT 'notification',
+                  `status` ENUM('sent', 'failed') NOT NULL,
+                  `error_message` TEXT NULL,
+                  `sent_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_email_logs_recipient` (`recipient_email`),
+                  KEY `idx_email_logs_type_status` (`email_type`, `status`),
+                  KEY `idx_email_logs_sent_at` (`sent_at`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+            );
+
+            $this->pdo->exec(
+                "CREATE TABLE IF NOT EXISTS `otp_codes` (
+                  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                  `user_id` BIGINT UNSIGNED NOT NULL,
+                  `email` VARCHAR(160) NOT NULL,
+                  `code_hash` VARCHAR(255) NOT NULL,
+                  `attempts` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+                  `is_used` TINYINT(1) NOT NULL DEFAULT 0,
+                  `expires_at` DATETIME NOT NULL,
+                  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_otp_email_active` (`email`, `is_used`, `expires_at`),
+                  KEY `idx_otp_user_created` (`user_id`, `created_at`),
+                  KEY `idx_otp_expires_at` (`expires_at`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+            );
+
+            $this->pdo->exec(
+                "CREATE TABLE IF NOT EXISTS `password_resets` (
+                  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                  `user_id` BIGINT UNSIGNED NOT NULL,
+                  `email` VARCHAR(160) NOT NULL,
+                  `token_hash` CHAR(64) NOT NULL,
+                  `is_used` TINYINT(1) NOT NULL DEFAULT 0,
+                  `expires_at` DATETIME NOT NULL,
+                  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  UNIQUE KEY `uk_password_resets_token_hash` (`token_hash`),
+                  KEY `idx_password_resets_email_active` (`email`, `is_used`, `expires_at`),
+                  KEY `idx_password_resets_expires_at` (`expires_at`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+            );
+
+            // Ensure allow_self_signed_ssl column exists if upgrading an older email_settings table
+            $colCheck = $this->pdo->query("SHOW COLUMNS FROM `email_settings` LIKE 'allow_self_signed_ssl'");
+            if ($colCheck && !$colCheck->fetch()) {
+                $this->pdo->exec("ALTER TABLE `email_settings` ADD COLUMN `allow_self_signed_ssl` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_enabled`");
+            }
+        } catch (Throwable $e) {
+            error_log('MailerService::ensureTablesExist failed: ' . $e->getMessage());
+        }
+
+        $ready = true;
     }
 
     /**

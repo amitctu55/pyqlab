@@ -11,8 +11,5 @@ Thumbs.db
 *.log
 .env
 
-# Composer dependencies
-/vendor/
-
 config/env.prod.php
 database/upchar5510_pyqlab_dump.*

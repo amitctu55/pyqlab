@@ -3,8 +3,10 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/includes/rbac_guard.php';
+require_once __DIR__ . '/../services/MailerService.php';
 
 $sessionUser = require_permission('rbac.view');
+new \App\Services\MailerService($pdo);
 
 $search = trim((string) ($_GET['q'] ?? ''));
 $typeFilter = trim((string) ($_GET['type'] ?? ''));
