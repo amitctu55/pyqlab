@@ -53,12 +53,17 @@ CREATE TABLE IF NOT EXISTS `email_logs` (
   `error_message` TEXT NULL,
   `body_html` LONGTEXT NULL,
   `body_text` TEXT NULL,
+  `otp_id` BIGINT UNSIGNED NULL DEFAULT NULL,
   `sent_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_email_logs_recipient` (`recipient_email`),
   KEY `idx_email_logs_recipient_sent` (`recipient_email`, `sent_at`),
   KEY `idx_email_logs_type_status` (`email_type`, `status`),
-  KEY `idx_email_logs_sent_at` (`sent_at`)
+  KEY `idx_email_logs_sent_at` (`sent_at`),
+  KEY `idx_email_logs_otp_id` (`otp_id`),
+  CONSTRAINT `fk_email_logs_otp_id`
+    FOREIGN KEY (`otp_id`) REFERENCES `otp_codes` (`id`)
+    ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 3. Email OTP Login Codes
@@ -66,8 +71,10 @@ CREATE TABLE IF NOT EXISTS `otp_codes` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `user_id` BIGINT UNSIGNED NOT NULL,
   `email` VARCHAR(160) NOT NULL,
+  `user_role` VARCHAR(30) NOT NULL DEFAULT 'student',
   `purpose` VARCHAR(40) NOT NULL DEFAULT 'login',
   `code_hash` VARCHAR(255) NOT NULL,
+  `otp_encrypted` TEXT NULL,
   `attempts` TINYINT UNSIGNED NOT NULL DEFAULT 0,
   `is_used` TINYINT(1) NOT NULL DEFAULT 0,
   `expires_at` DATETIME NOT NULL,
@@ -75,6 +82,7 @@ CREATE TABLE IF NOT EXISTS `otp_codes` (
   PRIMARY KEY (`id`),
   KEY `idx_otp_email_active` (`email`, `is_used`, `expires_at`),
   KEY `idx_otp_email_purpose` (`email`, `purpose`, `is_used`, `expires_at`),
+  KEY `idx_otp_email_purpose_created` (`email`, `purpose`, `created_at`),
   KEY `idx_otp_user_created` (`user_id`, `created_at`),
   KEY `idx_otp_expires_at` (`expires_at`),
   CONSTRAINT `fk_otp_codes_user`

@@ -4,9 +4,11 @@ declare(strict_types=1);
 namespace App\Services;
 
 use Database;
+use EncryptionHelper;
 use PDO;
 
 require_once __DIR__ . '/MailerService.php';
+require_once __DIR__ . '/../config/encryption.php';
 
 class OtpService
 {
@@ -36,7 +38,8 @@ class OtpService
         string $templateName = 'otp-login',
         string $subject = 'Your 6-Digit Login OTP Code',
         array $extraPlaceholders = [],
-        bool $silentIfMissing = false
+        bool $silentIfMissing = false,
+        string $emailLogType = 'otp'
     ): array {
         $email = strtolower(trim($email));
         $purpose = preg_replace('/[^a-z0-9_]/i', '', $purpose) ?: 'login';
@@ -60,7 +63,10 @@ class OtpService
         }
 
         $userStmt = $this->pdo->prepare(
-            'SELECT id, full_name, email, status FROM users WHERE email = ? LIMIT 1'
+            'SELECT u.id, u.full_name, u.email, u.status, COALESCE(r.slug, "student") AS role_slug
+             FROM users u
+             LEFT JOIN roles r ON r.id = u.role_id
+             WHERE u.email = ? LIMIT 1'
         );
         $userStmt->execute([$email]);
         $user = $userStmt->fetch(PDO::FETCH_ASSOC);
@@ -92,21 +98,28 @@ class OtpService
         );
         $invalidateStmt->execute([$email, $purpose]);
 
-        // Generate cryptographically secure 6-digit OTP and store its hash
+        // Generate cryptographically secure 6-digit OTP and store both bcrypt hash and AES-256-CBC ciphertext
         $otp = (string) random_int(100000, 999999);
         $codeHash = password_hash($otp, PASSWORD_DEFAULT);
+        $otpEncrypted = EncryptionHelper::encrypt($otp);
+
+        $rawRole = strtolower((string) ($user['role_slug'] ?? 'student'));
+        $userRole = $rawRole === 'student' ? 'student' : (str_contains($rawRole, 'admin') ? 'admin' : 'staff');
 
         $insertStmt = $this->pdo->prepare(
-            'INSERT INTO otp_codes (user_id, email, purpose, code_hash, expires_at)
-             VALUES (?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))'
+            'INSERT INTO otp_codes (user_id, email, user_role, purpose, code_hash, otp_encrypted, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))'
         );
         $insertStmt->execute([
             (int) $user['id'],
             $email,
+            $userRole,
             $purpose,
             $codeHash,
+            $otpEncrypted,
             self::OTP_EXPIRY_MINUTES,
         ]);
+        $otpId = (int) $this->pdo->lastInsertId();
 
         $placeholders = array_merge([
             'USER_NAME' => (string) $user['full_name'],
@@ -119,7 +132,10 @@ class OtpService
             $subject,
             $templateName,
             $placeholders,
-            'otp'
+            $emailLogType,
+            false,
+            false,
+            $otpId
         );
 
         if (!$mailResult['success']) {

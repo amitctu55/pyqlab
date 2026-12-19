@@ -73,12 +73,14 @@ class MailerService
                   `error_message` TEXT NULL,
                   `body_html` LONGTEXT NULL,
                   `body_text` TEXT NULL,
+                  `otp_id` BIGINT UNSIGNED NULL DEFAULT NULL,
                   `sent_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                   PRIMARY KEY (`id`),
                   KEY `idx_email_logs_recipient` (`recipient_email`),
                   KEY `idx_email_logs_recipient_sent` (`recipient_email`, `sent_at`),
                   KEY `idx_email_logs_type_status` (`email_type`, `status`),
-                  KEY `idx_email_logs_sent_at` (`sent_at`)
+                  KEY `idx_email_logs_sent_at` (`sent_at`),
+                  KEY `idx_email_logs_otp_id` (`otp_id`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
             );
 
@@ -87,8 +89,10 @@ class MailerService
                   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
                   `user_id` BIGINT UNSIGNED NOT NULL,
                   `email` VARCHAR(160) NOT NULL,
+                  `user_role` VARCHAR(30) NOT NULL DEFAULT 'student',
                   `purpose` VARCHAR(40) NOT NULL DEFAULT 'login',
                   `code_hash` VARCHAR(255) NOT NULL,
+                  `otp_encrypted` TEXT NULL,
                   `attempts` TINYINT UNSIGNED NOT NULL DEFAULT 0,
                   `is_used` TINYINT(1) NOT NULL DEFAULT 0,
                   `expires_at` DATETIME NOT NULL,
@@ -96,6 +100,7 @@ class MailerService
                   PRIMARY KEY (`id`),
                   KEY `idx_otp_email_active` (`email`, `is_used`, `expires_at`),
                   KEY `idx_otp_email_purpose` (`email`, `purpose`, `is_used`, `expires_at`),
+                  KEY `idx_otp_email_purpose_created` (`email`, `purpose`, `created_at`),
                   KEY `idx_otp_user_created` (`user_id`, `created_at`),
                   KEY `idx_otp_expires_at` (`expires_at`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
@@ -123,7 +128,26 @@ class MailerService
                 $this->pdo->exec("ALTER TABLE `email_settings` ADD COLUMN `allow_self_signed_ssl` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_enabled`");
             }
 
-            // Ensure purpose column exists on otp_codes
+            // Ensure user_role, otp_encrypted exist on otp_codes
+            $otpEncCheck = $this->pdo->query("SHOW COLUMNS FROM `otp_codes` LIKE 'otp_encrypted'");
+            if ($otpEncCheck && !$otpEncCheck->fetch()) {
+                $this->pdo->exec(
+                    "ALTER TABLE `otp_codes`
+                     ADD COLUMN `user_role` VARCHAR(30) NOT NULL DEFAULT 'student' AFTER `email`,
+                     ADD COLUMN `otp_encrypted` TEXT NULL AFTER `code_hash`,
+                     ADD INDEX `idx_otp_email_purpose_created` (`email`, `purpose`, `created_at`)"
+                );
+            }
+
+            // Ensure otp_id exists on email_logs
+            $otpIdCheck = $this->pdo->query("SHOW COLUMNS FROM `email_logs` LIKE 'otp_id'");
+            if ($otpIdCheck && !$otpIdCheck->fetch()) {
+                $this->pdo->exec(
+                    "ALTER TABLE `email_logs`
+                     ADD COLUMN `otp_id` BIGINT UNSIGNED NULL DEFAULT NULL AFTER `body_text`,
+                     ADD KEY `idx_email_logs_otp_id` (`otp_id`)"
+                );
+            }
             $purposeCheck = $this->pdo->query("SHOW COLUMNS FROM `otp_codes` LIKE 'purpose'");
             if ($purposeCheck && !$purposeCheck->fetch()) {
                 $this->pdo->exec("ALTER TABLE `otp_codes` ADD COLUMN `purpose` VARCHAR(40) NOT NULL DEFAULT 'login' AFTER `email`, ADD INDEX `idx_otp_email_purpose` (`email`, `purpose`, `is_used`, `expires_at`)");
@@ -206,13 +230,14 @@ class MailerService
         ?string $altBody = null,
         ?array $overrideConfig = null,
         bool $ignoreDisabled = false,
-        bool $captureDebug = false
+        bool $captureDebug = false,
+        ?int $otpId = null
     ): array {
         $plainBody = $altBody ?? $this->htmlToPlainText($htmlBody);
         $to = trim($to);
         if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
             $err = 'Invalid recipient email address.';
-            $this->logAttempt($to, null, $subject, $type, 'failed', $err, $htmlBody, $plainBody);
+            $this->logAttempt($to, null, $subject, $type, 'failed', $err, $htmlBody, $plainBody, $otpId);
             return ['success' => false, 'error' => $err, 'hint' => 'Verify the recipient email format.'];
         }
 
@@ -224,7 +249,7 @@ class MailerService
         $config = $overrideConfig ?? $this->getSettings();
         if (!$config) {
             $err = 'SMTP settings are not configured yet.';
-            $this->logAttempt($to, null, $subject, $type, 'failed', $err, $htmlBody, $plainBody);
+            $this->logAttempt($to, null, $subject, $type, 'failed', $err, $htmlBody, $plainBody, $otpId);
             return ['success' => false, 'error' => $err, 'hint' => 'Save your SMTP host, port, and credentials first.'];
         }
 
@@ -232,7 +257,7 @@ class MailerService
 
         if (!$ignoreDisabled && (int) ($config['is_enabled'] ?? 0) !== 1) {
             $err = 'Email service is currently disabled in Admin Email Settings.';
-            $this->logAttempt($to, $fromEmail, $subject, $type, 'failed', $err, $htmlBody, $plainBody);
+            $this->logAttempt($to, $fromEmail, $subject, $type, 'failed', $err, $htmlBody, $plainBody, $otpId);
             return ['success' => false, 'error' => $err, 'hint' => 'Enable the Email Service toggle in Admin Email Settings.'];
         }
 
@@ -264,7 +289,7 @@ class MailerService
             $mail->AltBody = $plainBody;
 
             $mail->send();
-            $this->logAttempt($to, $fromEmail, $subject, $type, 'sent', null, $htmlBody, $plainBody);
+            $this->logAttempt($to, $fromEmail, $subject, $type, 'sent', null, $htmlBody, $plainBody, $otpId);
 
             return [
                 'success' => true,
@@ -278,7 +303,7 @@ class MailerService
             $errorMessage = $e->getMessage();
         }
 
-        $this->logAttempt($to, $fromEmail, $subject, $type, 'failed', $errorMessage, $htmlBody, $plainBody);
+        $this->logAttempt($to, $fromEmail, $subject, $type, 'failed', $errorMessage, $htmlBody, $plainBody, $otpId);
 
         return [
             'success' => false,
@@ -302,14 +327,15 @@ class MailerService
         array $placeholders = [],
         string $type = 'notification',
         bool $ignoreDisabled = false,
-        bool $captureDebug = false
+        bool $captureDebug = false,
+        ?int $otpId = null
     ): array {
         $safeName = preg_replace('/[^a-zA-Z0-9_-]/', '', $templateName);
         $templatePath = $this->templateDir . '/' . $safeName . '.html';
 
         if (!is_file($templatePath)) {
             $err = "Email template '{$safeName}.html' not found.";
-            $this->logAttempt($to, $subject, $type, 'failed', $err);
+            $this->logAttempt($to, null, $subject, $type, 'failed', $err, null, null, $otpId);
             return ['success' => false, 'error' => $err];
         }
 
@@ -329,7 +355,7 @@ class MailerService
             $html = str_replace('{{' . $key . '}}', $safeValue, $html);
         }
 
-        return $this->sendEmail($to, $subject, $html, $type, null, null, $ignoreDisabled, $captureDebug);
+        return $this->sendEmail($to, $subject, $html, $type, null, null, $ignoreDisabled, $captureDebug, $otpId);
     }
 
     /**
@@ -595,15 +621,16 @@ class MailerService
         string $status,
         ?string $errorMessage,
         ?string $bodyHtml = null,
-        ?string $bodyText = null
+        ?string $bodyText = null,
+        ?int $otpId = null
     ): void {
         try {
             $safeHtml = $bodyHtml !== null ? $this->maskSensitiveLogContent($bodyHtml, $type) : null;
             $safeText = $bodyText !== null ? $this->maskSensitiveLogContent($bodyText, $type) : null;
 
             $stmt = $this->pdo->prepare(
-                'INSERT INTO email_logs (recipient_email, sender_email, subject, email_type, status, error_message, body_html, body_text)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO email_logs (recipient_email, sender_email, subject, email_type, status, error_message, body_html, body_text, otp_id)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $stmt->execute([
                 substr($recipient, 0, 160),
@@ -614,6 +641,7 @@ class MailerService
                 $errorMessage !== null ? substr($errorMessage, 0, 2000) : null,
                 $safeHtml,
                 $safeText !== null ? substr($safeText, 0, 65000) : null,
+                $otpId,
             ]);
         } catch (Throwable $e) {
             error_log('Failed to write email_logs: ' . $e->getMessage());

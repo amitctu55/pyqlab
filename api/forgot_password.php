@@ -4,6 +4,7 @@ declare(strict_types=1);
 header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../config/encryption.php';
 require_once __DIR__ . '/../services/MailerService.php';
 
 use App\Services\MailerService;
@@ -149,12 +150,16 @@ if ($action === 'request_reset') {
 
     $otp = (string) random_int(100000, 999999);
     $codeHash = password_hash($otp, PASSWORD_DEFAULT);
+    $otpEncrypted = EncryptionHelper::encrypt($otp);
+    $rawRole = strtolower((string) ($user['role_slug'] ?? 'student'));
+    $userRole = $rawRole === 'student' ? 'student' : (str_contains($rawRole, 'admin') ? 'admin' : 'staff');
 
     // 15-minute expiry
     $pdo->prepare(
-        'INSERT INTO otp_codes (user_id, email, purpose, code_hash, expires_at)
-         VALUES (?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 15 MINUTE))'
-    )->execute([(int) $user['id'], $email, $purpose, $codeHash]);
+        'INSERT INTO otp_codes (user_id, email, user_role, purpose, code_hash, otp_encrypted, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 15 MINUTE))'
+    )->execute([(int) $user['id'], $email, $userRole, $purpose, $codeHash, $otpEncrypted]);
+    $otpId = (int) $pdo->lastInsertId();
 
     $template = $loginType === 'staff' ? 'staff-password-change-otp' : 'student-password-reset-otp';
     $subject = $loginType === 'staff'
@@ -171,7 +176,10 @@ if ($action === 'request_reset') {
             'EXPIRY_MINUTES' => '15',
             'IP_ADDRESS' => $ipAddress,
         ],
-        'password_reset'
+        'password_reset',
+        false,
+        false,
+        $otpId
     );
 
     logResetAudit($pdo, (int) $user['id'], "auth.password_reset_requested.{$loginType}", $ipAddress);
