@@ -50,7 +50,8 @@ $hasAnyAdminPerm = static function (?array $user, array $perms): bool {
   <meta name="robots" content="noindex, nofollow">
   <meta name="csrf-token" content="<?= htmlspecialchars($csrfToken ?? '', ENT_QUOTES, 'UTF-8') ?>">
   <title><?= htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8') ?></title>
-  <link rel="icon" type="image/png" href="../assets/images/favicon.png">
+  <link rel="icon" type="image/png" href="<?= htmlspecialchars(BASE_URL . '/assets/images/logo.png', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="apple-touch-icon" href="<?= htmlspecialchars(BASE_URL . '/assets/images/logo.png', ENT_QUOTES, 'UTF-8') ?>">
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="stylesheet" href="../assets/css/theme.css">
@@ -79,7 +80,7 @@ $hasAnyAdminPerm = static function (?array $user, array $perms): bool {
   <aside class="admin-sidebar bg-navy text-white flex flex-col shrink-0 shadow-xl">
     <div class="p-5 border-b border-emerald-900 flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
-        <img src="../assets/images/favicon.png" alt="PYQLAB" class="w-8 h-8 rounded-lg bg-white p-0.5 object-contain shrink-0">
+        <img src="<?= htmlspecialchars(BASE_URL . '/assets/images/logo.png', ENT_QUOTES, 'UTF-8') ?>" alt="PYQ Lab Logo" class="w-9 h-9 rounded-xl bg-white p-1 object-contain shrink-0">
         <div class="min-w-0">
           <div class="font-extrabold text-white text-base truncate">PYQLAB Admin</div>
           <div class="text-[11px] text-amber-300 font-bold truncate" id="adminRoleBadge">

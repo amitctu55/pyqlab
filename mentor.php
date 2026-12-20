@@ -13,7 +13,8 @@ $mentorCsrf = pyqlab_csrf_token();
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="csrf-token" content="<?= htmlspecialchars($mentorCsrf, ENT_QUOTES, 'UTF-8') ?>">
   <title>Mentor Portal — PYQLAB</title>
-  <link rel="icon" type="image/png" href="assets/images/favicon.png">
+  <link rel="icon" type="image/png" href="<?= htmlspecialchars(BASE_URL . '/assets/images/logo.png', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="apple-touch-icon" href="<?= htmlspecialchars(BASE_URL . '/assets/images/logo.png', ENT_QUOTES, 'UTF-8') ?>">
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }</style>
@@ -21,7 +22,9 @@ $mentorCsrf = pyqlab_csrf_token();
 <body class="bg-[#F4F8F6] text-slate-900 min-h-screen flex flex-col">
   <header class="bg-[#0F3D2E] text-white h-16 px-4 sm:px-8 flex items-center justify-between shadow-md sticky top-0 z-30">
     <div class="flex items-center gap-3">
-      <span class="w-9 h-9 rounded-xl bg-white text-[#0F3D2E] font-extrabold text-sm flex items-center justify-center shadow-xs">PQ</span>
+      <a href="<?= htmlspecialchars(BASE_URL . '/index.php', ENT_QUOTES, 'UTF-8') ?>" class="shrink-0">
+        <img src="<?= htmlspecialchars(BASE_URL . '/assets/images/logo.png', ENT_QUOTES, 'UTF-8') ?>" alt="PYQ Lab Logo" class="w-9 h-9 rounded-xl bg-white p-1 object-contain">
+      </a>
       <div>
         <div class="font-extrabold text-base leading-none">PYQLAB Mentor Portal</div>
         <div class="text-[11px] text-amber-300 mt-0.5">

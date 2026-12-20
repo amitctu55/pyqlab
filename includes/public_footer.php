@@ -6,10 +6,8 @@
 
         <!-- Col 1: Brand -->
         <div class="space-y-3">
-          <a href="index.php" class="inline-flex items-center gap-2.5">
-            <span class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0F2952] via-[#0284C7] to-[#1EC8F5] text-white font-extrabold text-sm flex items-center justify-center tracking-tight">
-              PQ
-            </span>
+          <a href="<?= htmlspecialchars(BASE_URL . '/index.php', ENT_QUOTES, 'UTF-8') ?>" class="inline-flex items-center gap-2.5">
+            <img src="<?= htmlspecialchars(BASE_URL . '/assets/images/logo.png', ENT_QUOTES, 'UTF-8') ?>" alt="PYQ Lab Logo" class="w-10 h-10 rounded-xl bg-white p-1 object-contain shrink-0">
             <span class="font-wordmark text-xl font-extrabold tracking-wider uppercase">
               <span class="text-white">PYQ</span><span class="text-[#1EC8F5]">LAB</span>
             </span>

@@ -20,10 +20,8 @@ $isPortalPage = ($currentStudentPage === 'student.php');
 
   <!-- Brand Header -->
   <div class="px-4 py-4 border-b border-white/10 flex items-center justify-between gap-2">
-    <a href="index.php" class="flex items-center gap-2.5 min-w-0">
-      <span class="w-9 h-9 rounded-xl bg-white text-[#0F3D2E] font-extrabold text-sm flex items-center justify-center shrink-0 shadow-sm">
-        PQ
-      </span>
+    <a href="<?= htmlspecialchars(BASE_URL . '/index.php', ENT_QUOTES, 'UTF-8') ?>" class="flex items-center gap-2.5 min-w-0">
+      <img src="<?= htmlspecialchars(BASE_URL . '/assets/images/logo.png', ENT_QUOTES, 'UTF-8') ?>" alt="PYQ Lab Logo" class="w-9 h-9 rounded-xl bg-white p-1 object-contain shrink-0 shadow-xs">
       <div class="sidebar-brand-text min-w-0">
         <div class="font-wordmark text-base font-extrabold tracking-wider text-white leading-none">PYQLAB</div>
         <div class="text-[9px] font-bold tracking-[0.14em] text-emerald-300 uppercase mt-1 truncate">DECODE EVERY EXAM</div>

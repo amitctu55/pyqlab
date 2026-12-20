@@ -133,7 +133,9 @@ $publicNavTabs = [
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><?= htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8') ?></title>
-  <link rel="icon" type="image/png" href="assets/images/favicon.png">
+  <link rel="icon" type="image/png" href="<?= htmlspecialchars(BASE_URL . '/assets/images/logo.png', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="apple-touch-icon" href="<?= htmlspecialchars(BASE_URL . '/assets/images/logo.png', ENT_QUOTES, 'UTF-8') ?>">
+  <meta property="og:image" content="<?= htmlspecialchars(BASE_URL . '/assets/images/logo.png', ENT_QUOTES, 'UTF-8') ?>">
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -246,10 +248,8 @@ $publicNavTabs = [
 
       <!-- Left: Brand + 6 Nav Tabs -->
       <div class="flex items-center gap-5 xl:gap-7">
-        <a href="index.php" class="flex items-center gap-2.5 shrink-0 focus:outline-none" aria-label="PYQLAB Home">
-          <span class="w-9 h-9 rounded-xl bg-[#0F766E] text-white font-extrabold text-sm flex items-center justify-center shadow-xs tracking-tight ring-1 ring-teal-500/20">
-            PQ
-          </span>
+        <a href="<?= htmlspecialchars(BASE_URL . '/index.php', ENT_QUOTES, 'UTF-8') ?>" class="flex items-center gap-2.5 shrink-0 focus:outline-none" aria-label="PYQLAB Home">
+          <img src="<?= htmlspecialchars(BASE_URL . '/assets/images/logo.png', ENT_QUOTES, 'UTF-8') ?>" alt="PYQ Lab Logo" class="w-10 h-10 object-contain shrink-0">
           <span class="font-wordmark text-xl font-extrabold tracking-wider uppercase">
             <span class="text-[#0F172A]">PYQ</span><span class="accent-text">LAB</span>
           </span>
