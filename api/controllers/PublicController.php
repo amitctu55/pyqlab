@@ -249,33 +249,65 @@ class PublicController
         }
 
         try {
-            $exists = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1');
+            $pdo->beginTransaction();
+
+            $exists = $pdo->prepare('SELECT id, status FROM users WHERE LOWER(email) = ? LIMIT 1 FOR UPDATE');
             $exists->execute([$email]);
-            if ($exists->fetch()) {
-                errorResponse('An account with this email already exists.', 409);
-            }
+            $existingUser = $exists->fetch();
 
             $studentRoleId = (int) $pdo->query('SELECT id FROM roles WHERE slug = "student" LIMIT 1')->fetchColumn();
             if (!$studentRoleId) {
                 $studentRoleId = 6;
             }
+            $passwordHash = password_hash($password, PASSWORD_DEFAULT);
 
-            $stmt = $pdo->prepare(
-                'INSERT INTO users (role_id, full_name, email, phone, password_hash, preferred_exam, preferred_lang, status)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, "active")'
-            );
-            $stmt->execute([
-                $studentRoleId,
-                $fullName,
-                $email,
-                $phone !== '' ? $phone : null,
-                password_hash($password, PASSWORD_DEFAULT),
-                $preferredExam,
-                $preferredLang,
-            ]);
+            if ($existingUser) {
+                if (($existingUser['status'] ?? '') === 'pending') {
+                    // Complete previously incomplete/unverified registration
+                    $userId = (int) $existingUser['id'];
+                    $upd = $pdo->prepare(
+                        'UPDATE users
+                         SET role_id = ?, full_name = ?, phone = ?, password_hash = ?,
+                             preferred_exam = ?, preferred_lang = ?, status = "active"
+                         WHERE id = ?'
+                    );
+                    $upd->execute([
+                        $studentRoleId,
+                        $fullName,
+                        $phone !== '' ? $phone : null,
+                        $passwordHash,
+                        $preferredExam,
+                        $preferredLang,
+                        $userId,
+                    ]);
+                } else {
+                    $pdo->rollBack();
+                    errorResponse('An account with this email already exists.', 409);
+                }
+            } else {
+                $stmt = $pdo->prepare(
+                    'INSERT INTO users (role_id, full_name, email, phone, password_hash, preferred_exam, preferred_lang, status)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, "active")'
+                );
+                $stmt->execute([
+                    $studentRoleId,
+                    $fullName,
+                    $email,
+                    $phone !== '' ? $phone : null,
+                    $passwordHash,
+                    $preferredExam,
+                    $preferredLang,
+                ]);
+                $userId = (int) $pdo->lastInsertId();
+            }
 
-            $userId = (int) $pdo->lastInsertId();
             $token = generateJwt(['sub' => $userId, 'role' => 'student'], $config['jwt_secret'], $config['jwt_ttl_seconds']);
+
+            try {
+                logAudit($pdo, $userId, 'user.register', 'user', (string) $userId);
+            } catch (Throwable) {}
+
+            $pdo->commit();
 
             if (session_status() === PHP_SESSION_ACTIVE) {
                 session_regenerate_id(true);
@@ -291,10 +323,6 @@ class PublicController
                     'role_name' => 'Student',
                 ];
             }
-
-            try {
-                logAudit($pdo, $userId, 'user.register', 'user', (string) $userId);
-            } catch (Throwable) {}
 
             require_once __DIR__ . '/../../includes/auth_guard.php';
             $redirect = getDashboardUrlByRole('student');
@@ -316,12 +344,28 @@ class PublicController
                 ],
             ], 201);
         } catch (PDOException $e) {
-            if ((string) $e->getCode() === '23000') {
-                errorResponse('An account with this email already exists.', 409);
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            $mysqlErrNo = (int) ($e->errorInfo[1] ?? 0);
+            if ($mysqlErrNo === 1062 || (string) $e->getCode() === '23000') {
+                $msg = $e->getMessage();
+                if ($mysqlErrNo === 1062) {
+                    if (stripos($msg, 'phone') !== false) {
+                        errorResponse('An account with this mobile number already exists.', 409);
+                    }
+                    if (stripos($msg, 'email') !== false || stripos($msg, 'uk_users_email') !== false) {
+                        errorResponse('An account with this email already exists.', 409);
+                    }
+                }
+                errorResponse('Account data conflicts with an existing record.', 409);
             }
             error_log('Register PDO error: ' . $e->getMessage());
             errorResponse('Could not create account. Please try again.', 500);
         } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             error_log('Register error: ' . $e->getMessage());
             errorResponse('Registration failed: ' . $e->getMessage(), 500);
         }

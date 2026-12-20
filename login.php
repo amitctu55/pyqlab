@@ -30,18 +30,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $authError = 'Valid full name, email address, and password (min 6 characters) are required.';
         } else {
             try {
-                $exists = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
+                $pdo->beginTransaction();
+                $exists = $pdo->prepare('SELECT id, status FROM users WHERE LOWER(email) = ? LIMIT 1 FOR UPDATE');
                 $exists->execute([$email]);
-                if ($exists->fetch()) {
+                $existingRow = $exists->fetch();
+                if ($existingRow && ($existingRow['status'] ?? '') !== 'pending') {
+                    $pdo->rollBack();
                     $authError = 'Email already registered. Please sign in instead.';
                 } else {
                     $studentRoleId = (int) ($pdo->query('SELECT id FROM roles WHERE slug = "student" LIMIT 1')->fetchColumn() ?: 6);
-                    $ins = $pdo->prepare(
-                        'INSERT INTO users (role_id, full_name, email, password_hash, preferred_exam, preferred_lang, status)
-                         VALUES (?, ?, ?, ?, "UPSC", "en", "active")'
-                    );
-                    $ins->execute([$studentRoleId, $fullName, $email, password_hash($password, PASSWORD_DEFAULT)]);
-                    $userId = (int) $pdo->lastInsertId();
+                    $pwdHash = password_hash($password, PASSWORD_DEFAULT);
+                    if ($existingRow) {
+                        $userId = (int) $existingRow['id'];
+                        $pdo->prepare('UPDATE users SET role_id = ?, full_name = ?, password_hash = ?, status = "active" WHERE id = ?')
+                            ->execute([$studentRoleId, $fullName, $pwdHash, $userId]);
+                    } else {
+                        $ins = $pdo->prepare(
+                            'INSERT INTO users (role_id, full_name, email, password_hash, preferred_exam, preferred_lang, status)
+                             VALUES (?, ?, ?, ?, "UPSC", "en", "active")'
+                        );
+                        $ins->execute([$studentRoleId, $fullName, $email, $pwdHash]);
+                        $userId = (int) $pdo->lastInsertId();
+                    }
+                    $pdo->commit();
 
                     session_regenerate_id(true);
                     $_SESSION['user_id'] = $userId;
@@ -59,6 +70,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     exit;
                 }
             } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
                 error_log('Student register error: ' . $e->getMessage());
                 $authError = 'Unable to create account right now. Please try again.';
             }
@@ -247,8 +261,11 @@ require_once __DIR__ . '/includes/public_header.php';
     }
   });
 
+  let isRegisterSubmitting = false;
   document.getElementById('studentRegisterForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (isRegisterSubmitting) return;
+    isRegisterSubmitting = true;
     const btn = document.getElementById('regSubmitBtn');
     btn.disabled = true;
     btn.textContent = 'Creating Account...';
@@ -280,6 +297,7 @@ require_once __DIR__ . '/includes/public_header.php';
     } catch (err) {
       showAuthAlert(err.message || 'Registration failed', true);
       if (typeof showToast === 'function') showToast(err.message || 'Registration failed', 'error');
+      isRegisterSubmitting = false;
       btn.disabled = false;
       btn.textContent = 'Create Free Account';
     }

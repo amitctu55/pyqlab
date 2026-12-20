@@ -162,7 +162,7 @@ CREATE TABLE `cart` (
   UNIQUE KEY `uk_cart_session_item` (`session_id`,`item_type`,`item_id`),
   KEY `idx_cart_user` (`user_id`),
   CONSTRAINT `fk_cart_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=30 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=32 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -232,7 +232,7 @@ CREATE TABLE `cms_settings` (
   UNIQUE KEY `uk_cms_key` (`setting_key`),
   KEY `fk_cms_user` (`updated_by`),
   CONSTRAINT `fk_cms_user` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB AUTO_INCREMENT=175 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=177 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -241,7 +241,7 @@ CREATE TABLE `cms_settings` (
 
 LOCK TABLES `cms_settings` WRITE;
 /*!40000 ALTER TABLE `cms_settings` DISABLE KEYS */;
-INSERT INTO `cms_settings` VALUES (1,'site_name','PYQLAB',NULL,'general',1,7,'2026-12-07 20:24:09'),(2,'hero_headline','One Destination for UPSC, UPPSC, BPSC & UGC NET Humanities PYQs',NULL,'hero',1,NULL,'2026-12-07 10:14:33'),(3,'hero_subheadline','Practice 25,000+ authentic Previous Year Questions with bilingual solutions, All-India Rank, and real exam interface.',NULL,'hero',1,NULL,'2026-12-07 10:14:33'),(4,'announcement_banner','New: UGC NET June 2025 & UPSC Prelims 2025 Bilingual PYQ Papers Now Live!',NULL,'hero',1,NULL,'2026-12-07 11:02:41'),(5,'contact_email','support@pyqlab.in',NULL,'footer',1,7,'2026-12-08 20:01:39'),(6,'contact_phone','+91 98765 43210',NULL,'footer',1,7,'2026-12-08 20:01:39'),(7,'website_url','https://pyqlab.in',NULL,'footer',1,NULL,'2026-12-07 10:08:54'),(28,'course_prices','{\"UPSC::CSE\":499}',NULL,'pricing',1,7,'2026-12-07 20:51:54'),(36,'razorpay_key_id','rzp_live_UDucFHIpKT1BzL',NULL,'payment',1,NULL,'2026-12-19 13:04:17'),(37,'razorpay_mode','live',NULL,'payment',1,NULL,'2026-12-16 20:14:42'),(46,'mentors_json','[{\"exam\":\"UPSC\",\"name\":\"Dr. Raghavendra Kulkarni\",\"initials\":\"RK\",\"badge\":\"3x UPSC Interview . History & Polity\",\"ribbon\":\"ribbon-emerald\",\"pillBg\":\"bg-emerald-50 border-emerald-200\",\"bio\":\"Mentored 400+ CSE Prelims qualifiers over 7 years.\",\"hackTitle\":\"2-Step Elimination + Chronology Anchor\",\"hack\":\"Map every History & Polity PYQ onto a 3-era timeline first.\",\"prompt\":\"Book a 15-min Prelims + Optional PYQ audit.\"},{\"exam\":\"UPPSC\",\"name\":\"Anjali Srivastava\",\"initials\":\"AS\",\"badge\":\"UPPSC Top Ranker • GS1 & RO\\/ARO\",\"ribbon\":\"ribbon-orange\",\"pillBg\":\"bg-orange-50 border-orange-200\",\"bio\":\"Cleared UPPSC Upper Subordinate & RO\\/ARO with top scores in Humanities GS.\",\"hackTitle\":\"Statement Fact-Check Grid\",\"hack\":\"Pair UPPSC PYQs from 2012–2026 by recurring themes.\",\"prompt\":\"Get personalized guidance on UPPSC GS 1 or RO\\/ARO.\"},{\"exam\":\"BPSC\",\"name\":\"Vivek Kumar Jha\",\"initials\":\"VJ\",\"badge\":\"BPSC Selected • GS & Bihar Special\",\"ribbon\":\"ribbon-teal\",\"pillBg\":\"bg-teal-50 border-teal-200\",\"bio\":\"Specialist in 65th–70th BPSC Prelims evolution.\",\"hackTitle\":\"Bihar Trend & Static Link\",\"hack\":\"Every Modern History & Geography topic in BPSC has a Bihar anchor.\",\"prompt\":\"Ask how to balance BPSC GS with Bihar Special PYQs.\"},{\"exam\":\"UGC NET\",\"name\":\"Prof. Nandini Chatterjee\",\"initials\":\"NC\",\"badge\":\"UGC NET JRF (99.8%ile) • Humanities\",\"ribbon\":\"ribbon-violet\",\"pillBg\":\"bg-violet-50 border-violet-200\",\"bio\":\"Senior Humanities researcher & JRF mentor.\",\"hackTitle\":\"Thinker–Concept–Work Matrix\",\"hack\":\"Build a 1-page thinker-book-concept matrix per unit.\",\"prompt\":\"Request a Paper 1 + Paper 2 JRF score-boost plan.\"}]',NULL,'landing',1,7,'2026-12-08 08:30:14'),(50,'hero_title_en','',NULL,'general',1,7,'2026-12-08 20:01:39'),(51,'hero_title_hi','',NULL,'general',1,7,'2026-12-08 20:01:39'),(52,'hero_subtitle','',NULL,'general',1,7,'2026-12-08 20:01:39'),(53,'hero_cta_text','',NULL,'general',1,7,'2026-12-08 20:01:39'),(54,'hero_cta_link','',NULL,'general',1,7,'2026-12-08 20:01:39'),(55,'hero_banner_url','',NULL,'general',1,7,'2026-12-08 20:01:39'),(56,'stat_total_pyqs','',NULL,'general',1,7,'2026-12-08 20:01:39'),(57,'stat_active_aspirants','',NULL,'general',1,7,'2026-12-08 20:01:39'),(58,'stat_mock_tests','',NULL,'general',1,7,'2026-12-08 20:01:39'),(59,'stat_success_stories','',NULL,'general',1,7,'2026-12-08 20:01:39'),(60,'featured_exam_codes','',NULL,'general',1,7,'2026-12-08 20:01:39'),(63,'whatsapp_url','',NULL,'general',1,7,'2026-12-08 20:01:39'),(64,'telegram_url','',NULL,'general',1,7,'2026-12-08 20:01:39'),(65,'announcement_bar','',NULL,'general',1,7,'2026-12-08 20:01:39'),(66,'show_hero_section','1',NULL,'general',1,7,'2026-12-08 20:02:34'),(67,'show_about_section','1',NULL,'general',1,7,'2026-12-08 20:03:48'),(68,'show_courses_section','1',NULL,'general',1,7,'2026-12-08 20:03:48'),(69,'show_pass_plans_section','0',NULL,'general',1,7,'2026-12-09 07:11:06'),(70,'show_mentors_section','1',NULL,'general',1,7,'2026-12-08 20:02:34'),(71,'show_achievements_section','0',NULL,'general',1,7,'2026-12-09 07:51:07'),(72,'show_achievers_section','0',NULL,'general',1,7,'2026-12-09 07:51:07'),(73,'show_gallery_section','1',NULL,'general',1,7,'2026-12-08 20:02:34'),(74,'show_faqs_section','1',NULL,'general',1,7,'2026-12-08 20:02:34'),(75,'show_footer_section','1',NULL,'general',1,7,'2026-12-08 20:02:34'),(76,'show_header_search','1',NULL,'general',1,7,'2026-12-08 20:02:34'),(77,'show_header_theme','0',NULL,'general',1,7,'2026-12-08 20:13:34'),(164,'show_testimonials_section','1',NULL,'general',1,NULL,'2026-12-16 22:27:55');
+INSERT INTO `cms_settings` VALUES (1,'site_name','PYQLAB',NULL,'general',1,7,'2026-12-07 20:24:09'),(2,'hero_headline','One Destination for UPSC, UPPSC, BPSC & UGC NET Humanities PYQs',NULL,'hero',1,NULL,'2026-12-07 10:14:33'),(3,'hero_subheadline','Practice 25,000+ authentic Previous Year Questions with bilingual solutions, All-India Rank, and real exam interface.',NULL,'hero',1,NULL,'2026-12-07 10:14:33'),(4,'announcement_banner','New: UGC NET June 2025 & UPSC Prelims 2025 Bilingual PYQ Papers Now Live!',NULL,'hero',1,NULL,'2026-12-07 11:02:41'),(5,'contact_email','support@pyqlab.in',NULL,'footer',1,7,'2026-12-08 20:01:39'),(6,'contact_phone','+91 98765 43210',NULL,'footer',1,7,'2026-12-08 20:01:39'),(7,'website_url','https://pyqlab.in',NULL,'footer',1,NULL,'2026-12-07 10:08:54'),(28,'course_prices','{\"UPSC::CSE\":499}',NULL,'pricing',1,7,'2026-12-07 20:51:54'),(36,'razorpay_key_id','rzp_test_UEHqaWDvLVJMDD',NULL,'payment',1,NULL,'2026-12-20 11:37:36'),(37,'razorpay_mode','live',NULL,'payment',1,NULL,'2026-12-16 20:14:42'),(46,'mentors_json','[{\"exam\":\"UPSC\",\"name\":\"Dr. Raghavendra Kulkarni\",\"initials\":\"RK\",\"badge\":\"3x UPSC Interview . History & Polity\",\"ribbon\":\"ribbon-emerald\",\"pillBg\":\"bg-emerald-50 border-emerald-200\",\"bio\":\"Mentored 400+ CSE Prelims qualifiers over 7 years.\",\"hackTitle\":\"2-Step Elimination + Chronology Anchor\",\"hack\":\"Map every History & Polity PYQ onto a 3-era timeline first.\",\"prompt\":\"Book a 15-min Prelims + Optional PYQ audit.\"},{\"exam\":\"UPPSC\",\"name\":\"Anjali Srivastava\",\"initials\":\"AS\",\"badge\":\"UPPSC Top Ranker • GS1 & RO\\/ARO\",\"ribbon\":\"ribbon-orange\",\"pillBg\":\"bg-orange-50 border-orange-200\",\"bio\":\"Cleared UPPSC Upper Subordinate & RO\\/ARO with top scores in Humanities GS.\",\"hackTitle\":\"Statement Fact-Check Grid\",\"hack\":\"Pair UPPSC PYQs from 2012–2026 by recurring themes.\",\"prompt\":\"Get personalized guidance on UPPSC GS 1 or RO\\/ARO.\"},{\"exam\":\"BPSC\",\"name\":\"Vivek Kumar Jha\",\"initials\":\"VJ\",\"badge\":\"BPSC Selected • GS & Bihar Special\",\"ribbon\":\"ribbon-teal\",\"pillBg\":\"bg-teal-50 border-teal-200\",\"bio\":\"Specialist in 65th–70th BPSC Prelims evolution.\",\"hackTitle\":\"Bihar Trend & Static Link\",\"hack\":\"Every Modern History & Geography topic in BPSC has a Bihar anchor.\",\"prompt\":\"Ask how to balance BPSC GS with Bihar Special PYQs.\"},{\"exam\":\"UGC NET\",\"name\":\"Prof. Nandini Chatterjee\",\"initials\":\"NC\",\"badge\":\"UGC NET JRF (99.8%ile) • Humanities\",\"ribbon\":\"ribbon-violet\",\"pillBg\":\"bg-violet-50 border-violet-200\",\"bio\":\"Senior Humanities researcher & JRF mentor.\",\"hackTitle\":\"Thinker–Concept–Work Matrix\",\"hack\":\"Build a 1-page thinker-book-concept matrix per unit.\",\"prompt\":\"Request a Paper 1 + Paper 2 JRF score-boost plan.\"}]',NULL,'landing',1,7,'2026-12-08 08:30:14'),(50,'hero_title_en','',NULL,'general',1,7,'2026-12-08 20:01:39'),(51,'hero_title_hi','',NULL,'general',1,7,'2026-12-08 20:01:39'),(52,'hero_subtitle','',NULL,'general',1,7,'2026-12-08 20:01:39'),(53,'hero_cta_text','',NULL,'general',1,7,'2026-12-08 20:01:39'),(54,'hero_cta_link','',NULL,'general',1,7,'2026-12-08 20:01:39'),(55,'hero_banner_url','',NULL,'general',1,7,'2026-12-08 20:01:39'),(56,'stat_total_pyqs','',NULL,'general',1,7,'2026-12-08 20:01:39'),(57,'stat_active_aspirants','',NULL,'general',1,7,'2026-12-08 20:01:39'),(58,'stat_mock_tests','',NULL,'general',1,7,'2026-12-08 20:01:39'),(59,'stat_success_stories','',NULL,'general',1,7,'2026-12-08 20:01:39'),(60,'featured_exam_codes','',NULL,'general',1,7,'2026-12-08 20:01:39'),(63,'whatsapp_url','',NULL,'general',1,7,'2026-12-08 20:01:39'),(64,'telegram_url','',NULL,'general',1,7,'2026-12-08 20:01:39'),(65,'announcement_bar','',NULL,'general',1,7,'2026-12-08 20:01:39'),(66,'show_hero_section','1',NULL,'general',1,7,'2026-12-08 20:02:34'),(67,'show_about_section','1',NULL,'general',1,7,'2026-12-08 20:03:48'),(68,'show_courses_section','1',NULL,'general',1,7,'2026-12-08 20:03:48'),(69,'show_pass_plans_section','0',NULL,'general',1,7,'2026-12-09 07:11:06'),(70,'show_mentors_section','1',NULL,'general',1,7,'2026-12-08 20:02:34'),(71,'show_achievements_section','0',NULL,'general',1,7,'2026-12-09 07:51:07'),(72,'show_achievers_section','0',NULL,'general',1,7,'2026-12-09 07:51:07'),(73,'show_gallery_section','1',NULL,'general',1,7,'2026-12-08 20:02:34'),(74,'show_faqs_section','1',NULL,'general',1,7,'2026-12-08 20:02:34'),(75,'show_footer_section','1',NULL,'general',1,7,'2026-12-08 20:02:34'),(76,'show_header_search','1',NULL,'general',1,7,'2026-12-08 20:02:34'),(77,'show_header_theme','0',NULL,'general',1,7,'2026-12-08 20:13:34'),(164,'show_testimonials_section','1',NULL,'general',1,NULL,'2026-12-16 22:27:55');
 /*!40000 ALTER TABLE `cms_settings` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -262,7 +262,7 @@ CREATE TABLE `coupon_usages` (
   PRIMARY KEY (`id`),
   KEY `idx_cu_coupon_user` (`coupon_id`,`user_id`),
   KEY `idx_cu_order` (`order_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=6 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -271,7 +271,7 @@ CREATE TABLE `coupon_usages` (
 
 LOCK TABLES `coupon_usages` WRITE;
 /*!40000 ALTER TABLE `coupon_usages` DISABLE KEYS */;
-INSERT INTO `coupon_usages` VALUES (3,23,40,18,99.00,'2026-12-19 22:11:30'),(4,23,40,19,1.00,'2026-12-19 22:22:17');
+INSERT INTO `coupon_usages` VALUES (3,23,40,18,99.00,'2026-12-19 22:11:30'),(4,23,40,19,1.00,'2026-12-19 22:22:17'),(5,23,42,23,1.00,'2026-12-20 11:43:15');
 /*!40000 ALTER TABLE `coupon_usages` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -303,7 +303,7 @@ CREATE TABLE `coupons` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_coupons_code` (`code`)
-) ENGINE=InnoDB AUTO_INCREMENT=142 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=156 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -312,7 +312,7 @@ CREATE TABLE `coupons` (
 
 LOCK TABLES `coupons` WRITE;
 /*!40000 ALTER TABLE `coupons` DISABLE KEYS */;
-INSERT INTO `coupons` VALUES (1,'FLAT20','percentage',20.00,NULL,0.00,500,1,500,1,'all',NULL,NULL,'2027-12-31 23:59:59','active','2027-12-31',1,'2026-12-07 19:53:05'),(2,'UGC50','flat',50.00,NULL,0.00,300,1,300,0,'all',NULL,NULL,'2027-12-31 23:59:59','active','2027-12-31',1,'2026-12-07 19:53:05'),(3,'PYQ20','percentage',20.00,200.00,199.00,1000,1,1000,3,'all',NULL,NULL,'2027-12-31 23:59:59','active',NULL,1,'2026-12-14 22:12:20'),(4,'PYQ10','percentage',10.00,NULL,0.00,1000,1,1000,0,'all',NULL,NULL,NULL,'active',NULL,1,'2026-12-14 22:12:20'),(23,'PYQ3RMAS','percentage',100.00,NULL,0.00,1000,2,1000,3,'sub_exam','[\"33\",\"1\"]',NULL,NULL,'active',NULL,1,'2026-12-16 20:51:39');
+INSERT INTO `coupons` VALUES (1,'FLAT20','percentage',20.00,NULL,0.00,500,1,500,1,'all',NULL,NULL,'2027-12-31 23:59:59','active','2027-12-31',1,'2026-12-07 19:53:05'),(2,'UGC50','flat',50.00,NULL,0.00,300,1,300,0,'all',NULL,NULL,'2027-12-31 23:59:59','active','2027-12-31',1,'2026-12-07 19:53:05'),(3,'PYQ20','percentage',20.00,200.00,199.00,1000,1,1000,3,'all',NULL,NULL,'2027-12-31 23:59:59','active',NULL,1,'2026-12-14 22:12:20'),(4,'PYQ10','percentage',10.00,NULL,0.00,1000,1,1000,0,'all',NULL,NULL,NULL,'active',NULL,1,'2026-12-14 22:12:20'),(23,'PYQ3RMAS','percentage',100.00,NULL,0.00,1000,2,1000,4,'sub_exam','[\"33\",\"1\"]',NULL,NULL,'active',NULL,1,'2026-12-16 20:51:39');
 /*!40000 ALTER TABLE `coupons` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -655,6 +655,30 @@ INSERT INTO `gallery_items` VALUES (1,'UPSC Humanities PYQ Workshop','यूप�
 UNLOCK TABLES;
 
 --
+-- Table structure for table `invoice_sequences`
+--
+
+DROP TABLE IF EXISTS `invoice_sequences`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `invoice_sequences` (
+  `fy` varchar(40) NOT NULL,
+  `last_seq` int(10) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY (`fy`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `invoice_sequences`
+--
+
+LOCK TABLES `invoice_sequences` WRITE;
+/*!40000 ALTER TABLE `invoice_sequences` DISABLE KEYS */;
+INSERT INTO `invoice_sequences` VALUES ('PYQ/26-27/',4);
+/*!40000 ALTER TABLE `invoice_sequences` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
 -- Table structure for table `login_attempts`
 --
 
@@ -811,7 +835,7 @@ CREATE TABLE `order_items` (
   KEY `idx_oi_order` (`order_id`),
   KEY `idx_oi_item` (`item_type`,`item_id`),
   CONSTRAINT `fk_oi_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=20 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=24 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -820,7 +844,7 @@ CREATE TABLE `order_items` (
 
 LOCK TABLES `order_items` WRITE;
 /*!40000 ALTER TABLE `order_items` DISABLE KEYS */;
-INSERT INTO `order_items` VALUES (16,16,'course',1,'UPSC CSE (2011–2026)',1.00,'2026-12-17 00:12:48'),(17,17,'course',1,'UPSC CSE (2011–2026)',1.00,'2026-12-19 13:11:43'),(18,18,'course',33,'BPSC PRELIMS (2011–2026)',99.00,'2026-12-19 22:11:30'),(19,19,'course',1,'UPSC CSE (2011–2026)',1.00,'2026-12-19 22:22:17');
+INSERT INTO `order_items` VALUES (16,16,'course',1,'UPSC CSE (2011–2026)',1.00,'2026-12-17 00:12:48'),(17,17,'course',1,'UPSC CSE (2011–2026)',1.00,'2026-12-19 13:11:43'),(18,18,'course',33,'BPSC PRELIMS (2011–2026)',99.00,'2026-12-19 22:11:30'),(19,19,'course',1,'UPSC CSE (2011–2026)',1.00,'2026-12-19 22:22:17'),(20,20,'course',1,'UPSC CSE (2011–2026)',1.00,'2026-12-20 11:35:25'),(21,21,'course',1,'UPSC CSE (2011–2026)',1.00,'2026-12-20 11:39:25'),(23,23,'course',1,'UPSC CSE (2011–2026)',1.00,'2026-12-20 11:43:15');
 /*!40000 ALTER TABLE `order_items` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -874,7 +898,7 @@ CREATE TABLE `orders` (
   UNIQUE KEY `uk_orders_invoice` (`invoice_number`),
   KEY `idx_orders_user_status` (`user_id`,`status`),
   CONSTRAINT `fk_orders_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=20 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=24 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -883,7 +907,7 @@ CREATE TABLE `orders` (
 
 LOCK TABLES `orders` WRITE;
 /*!40000 ALTER TABLE `orders` DISABLE KEYS */;
-INSERT INTO `orders` VALUES (16,'PYQ-4624D7F8A1','PYQ-4624D7F8A1',41,1.00,1.00,NULL,NULL,0.00,1.00,1.00,'UPI / QR','T2612170542591749218093',NULL,'upi_qr',NULL,'T2612170542591749218093','T2612170542591749218093','upi_admin_verified','paid','paid','2026-12-17 05:44:36',7,'2026-12-17 05:44:36',NULL,'2026-12-17 00:12:48','2026-12-19 23:31:54',0.00,0.00,0.00,0.00,0.00,0.00,NULL,NULL,'PYQ/26-27/0003'),(17,'PYQ-0FEED72262','PYQ-0FEED72262',40,1.00,1.00,NULL,NULL,0.00,1.18,1.18,'Razorpay (Live)',NULL,NULL,'razorpay',NULL,NULL,NULL,NULL,'failed','failed',NULL,NULL,NULL,NULL,'2026-12-19 13:11:43','2026-12-19 13:11:44',1.00,18.00,0.09,0.09,0.00,0.18,'Uttar Pradesh',NULL,NULL),(18,'PYQ-C118B9A6BD','PYQ-C118B9A6BD',40,99.00,99.00,23,'PYQ3RMAS',99.00,0.00,0.00,'100% Coupon Discount (Free)',NULL,NULL,'free_coupon',NULL,'FREE-6D54E6DE','FREE-6D54E6DE','free_coupon_100pct','paid','paid','2026-12-20 03:41:30',NULL,NULL,NULL,'2026-12-19 22:11:30','2026-12-19 22:11:30',0.00,0.00,0.00,0.00,0.00,0.00,'Uttar Pradesh',NULL,'PYQ/26-27/0001'),(19,'PYQ-82FED3FBBE','PYQ-82FED3FBBE',40,1.00,1.00,23,'PYQ3RMAS',1.00,0.00,0.00,'100% Coupon Discount (Free)',NULL,NULL,'free_coupon',NULL,'FREE-4C976C36','FREE-4C976C36','free_coupon_100pct','paid','paid','2026-12-20 03:52:17',NULL,NULL,NULL,'2026-12-19 22:22:17','2026-12-19 22:22:17',0.00,0.00,0.00,0.00,0.00,0.00,'Uttar Pradesh',NULL,'PYQ/26-27/0002');
+INSERT INTO `orders` VALUES (16,'PYQ-4624D7F8A1','PYQ-4624D7F8A1',41,1.00,1.00,NULL,NULL,0.00,1.00,1.00,'UPI / QR','T2612170542591749218093',NULL,'upi_qr',NULL,'T2612170542591749218093','T2612170542591749218093','upi_admin_verified','paid','paid','2026-12-17 05:44:36',7,'2026-12-17 05:44:36',NULL,'2026-12-17 00:12:48','2026-12-19 23:31:54',0.00,0.00,0.00,0.00,0.00,0.00,NULL,NULL,'PYQ/26-27/0003'),(17,'PYQ-0FEED72262','PYQ-0FEED72262',40,1.00,1.00,NULL,NULL,0.00,1.18,1.18,'Razorpay (Live)',NULL,NULL,'razorpay',NULL,NULL,NULL,NULL,'failed','failed',NULL,NULL,NULL,NULL,'2026-12-19 13:11:43','2026-12-19 13:11:44',1.00,18.00,0.09,0.09,0.00,0.18,'Uttar Pradesh',NULL,NULL),(18,'PYQ-C118B9A6BD','PYQ-C118B9A6BD',40,99.00,99.00,23,'PYQ3RMAS',99.00,0.00,0.00,'100% Coupon Discount (Free)',NULL,NULL,'free_coupon',NULL,'FREE-6D54E6DE','FREE-6D54E6DE','free_coupon_100pct','paid','paid','2026-12-20 03:41:30',NULL,NULL,NULL,'2026-12-19 22:11:30','2026-12-19 22:11:30',0.00,0.00,0.00,0.00,0.00,0.00,'Uttar Pradesh',NULL,'PYQ/26-27/0001'),(19,'PYQ-82FED3FBBE','PYQ-82FED3FBBE',40,1.00,1.00,23,'PYQ3RMAS',1.00,0.00,0.00,'100% Coupon Discount (Free)',NULL,NULL,'free_coupon',NULL,'FREE-4C976C36','FREE-4C976C36','free_coupon_100pct','paid','paid','2026-12-20 03:52:17',NULL,NULL,NULL,'2026-12-19 22:22:17','2026-12-19 22:22:17',0.00,0.00,0.00,0.00,0.00,0.00,'Uttar Pradesh',NULL,'PYQ/26-27/0002'),(20,'PYQ-FB621982F3','PYQ-FB621982F3',42,1.00,1.00,NULL,NULL,0.00,1.18,1.18,'Razorpay (Live)',NULL,NULL,'razorpay',NULL,NULL,NULL,NULL,'failed','failed',NULL,NULL,NULL,NULL,'2026-12-20 11:35:25','2026-12-20 11:35:26',1.00,18.00,0.09,0.09,0.00,0.18,'Uttar Pradesh',NULL,NULL),(21,'PYQ-C57F93A545','PYQ-C57F93A545',42,1.00,1.00,NULL,NULL,0.00,1.18,1.18,'Razorpay (Live)',NULL,NULL,'razorpay','order_UEHtHxvDzJBh40',NULL,NULL,NULL,'failed','failed',NULL,NULL,NULL,NULL,'2026-12-20 11:39:25','2026-12-20 11:39:58',1.00,18.00,0.09,0.09,0.00,0.18,'Uttar Pradesh',NULL,NULL),(23,'PYQ-B45C663DA7','PYQ-B45C663DA7',42,1.00,1.00,23,'PYQ3RMAS',1.00,0.00,0.00,'100% Coupon Discount (Free)',NULL,NULL,'free_coupon',NULL,'FREE-79883C7A','FREE-79883C7A','free_coupon_100pct','paid','paid','2026-12-20 17:13:15',NULL,NULL,NULL,'2026-12-20 11:43:15','2026-12-20 11:43:15',0.00,0.00,0.00,0.00,0.00,0.00,'Uttar Pradesh',NULL,'PYQ/26-27/0004');
 /*!40000 ALTER TABLE `orders` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1030,7 +1054,7 @@ CREATE TABLE `payment_orders` (
   KEY `idx_po_status` (`status`,`created_at`),
   KEY `fk_po_user` (`user_id`),
   CONSTRAINT `fk_po_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB AUTO_INCREMENT=23 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=24 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1039,7 +1063,7 @@ CREATE TABLE `payment_orders` (
 
 LOCK TABLES `payment_orders` WRITE;
 /*!40000 ALTER TABLE `payment_orders` DISABLE KEYS */;
-INSERT INTO `payment_orders` VALUES (1,'ORD-PYQ-1001',NULL,NULL,'Priya Mishra','student@pyqlab.in','9876543215','sub_course','UPSC::CSE','UPSC CSE (2011–2026)',NULL,0.00,'FLAT20',158.00,0.00,632.00,'UPI',NULL,'pay_Sim908123','success','2026-12-07 19:53:05'),(2,'ORD-PYQ-1002',NULL,NULL,'Rohan Verma','rohan@example.com','9811223344','pass','2','Yearly PYQLAB Pass Pro',NULL,0.00,NULL,0.00,0.00,999.00,'Card',NULL,'pay_Sim908124','success','2026-12-07 19:53:05'),(3,'ORD-PYQ-EACE75',NULL,NULL,'Test Buyer','buyer@pyqlab.in',NULL,'sub_course','UPSC::CSE','UPSC CSE',NULL,0.00,'FLAT20',158.00,0.00,632.00,'UPI (Test Mode)',NULL,'pay_Sim_1796673186','success','2026-12-07 19:53:06'),(4,'ORD-PYQ-F88456',7,NULL,'Dr. Arvind Sharma (Super Admin)','admin@pyqlab.in',NULL,'sub_course','UPSC::CSE','UPSC CSE (2011–2026)',NULL,0.00,NULL,0.00,0.00,499.00,'UPI (Razorpay Test)',NULL,'pay_Sim_1796675454','success','2026-12-07 20:30:54'),(5,'PYQ-9F02E56B29',12,12,'Priya Mishra (Student)','student@pyqlab.in','9876543215','sub_course','UPSC::CSE','UPSC CSE (2011-2026) +1 more','[{\"item_type\":\"sub_course\",\"item_id\":\"UPSC::CSE\",\"item_name\":\"UPSC CSE (2011-2026)\",\"exam_category\":\"UPSC\",\"validity_label\":\"2011–2026 Access\",\"duration_days\":365,\"price\":499},{\"item_type\":\"pass_plan\",\"item_id\":\"1\",\"item_name\":\"Monthly PYQLAB Pass\",\"exam_category\":\"PASS PLAN\",\"validity_label\":\"30 Days\",\"duration_days\":30,\"price\":299}]',798.00,'PYQ20',159.60,638.40,638.40,'UPI Test',NULL,'TXN-0979126E93','success','2026-12-07 20:37:01'),(6,'PYQ-A6BCA4D89A',12,12,'Priya Mishra (Student)','student@pyqlab.in','9876543215','sub_course','UPSC::CSE','UPSC CSE (2011-2026) +1 more','[{\"item_type\":\"sub_course\",\"item_id\":\"UPSC::CSE\",\"item_name\":\"UPSC CSE (2011-2026)\",\"exam_category\":\"UPSC\",\"validity_label\":\"2011–2026 Access\",\"duration_days\":365,\"price\":499},{\"item_type\":\"pass_plan\",\"item_id\":\"1\",\"item_name\":\"Monthly PYQLAB Pass\",\"exam_category\":\"PASS PLAN\",\"validity_label\":\"30 Days\",\"duration_days\":30,\"price\":299}]',798.00,'PYQ20',159.60,638.40,638.40,'UPI Test',NULL,'TXN-2CAB089B78','success','2026-12-07 20:37:34'),(7,'ORD-PYQ-53C80C',7,NULL,'Dr. Arvind Sharma (Super Admin)','admin@pyqlab.in',NULL,'sub_course','UPSC::CSE','UPSC CSE (2011–2026)',NULL,0.00,NULL,0.00,0.00,499.00,'UPI (Razorpay Test)',NULL,'pay_Sim_1796676018','success','2026-12-07 20:40:18'),(8,'PYQ-1818DFEA8A',7,7,'Dr. Arvind Sharma (Super Admin)','admin@pyqlab.in','9876543210','pass','1','Monthly PYQLAB Pass','[{\"item_type\":\"pass_plan\",\"item_id\":\"1\",\"item_name\":\"Monthly PYQLAB Pass\",\"exam_category\":\"PASS PLAN\",\"validity_label\":\"30 Days\",\"duration_days\":30,\"price\":299}]',299.00,NULL,0.00,299.00,299.00,'UPI / Card (Test Simulator)',NULL,'TXN-213589A9A5','success','2026-12-07 20:44:54'),(9,'PYQ-6E2970A4BB',7,7,'Dr. Arvind Sharma (Super Admin)','admin@pyqlab.in','9876543210','pass','1','Monthly PYQLAB Pass','[{\"item_type\":\"pass_plan\",\"item_id\":\"1\",\"item_name\":\"Monthly PYQLAB Pass\",\"exam_category\":\"PASS PLAN\",\"validity_label\":\"30 Days\",\"duration_days\":30,\"price\":299}]',299.00,NULL,0.00,299.00,299.00,'UPI / Card (Test Simulator)',NULL,'TXN-AB6063F1B4','success','2026-12-07 20:46:12'),(10,'ORD-PYQ-2202D2',7,NULL,'Dr. Arvind Sharma (Super Admin)','admin@pyqlab.in',NULL,'sub_course','UPSC::CSE','UPSC CSE (2011–2026)',NULL,0.00,NULL,0.00,0.00,499.00,'UPI (Razorpay Test)',NULL,'pay_Sim_1796676739','success','2026-12-07 20:52:19'),(20,'PYQ-4624D7F8A1',41,41,'rahul','rahul@pyqlab.in','','sub_course','1','UPSC CSE (2011–2026)','[{\"id\":16,\"order_id\":16,\"item_type\":\"course\",\"item_id\":1,\"item_title\":\"UPSC CSE (2011–2026)\",\"unit_price\":\"1.00\",\"created_at\":\"2026-12-17 05:42:48\"}]',1.00,NULL,0.00,1.00,1.00,'UPI / QR','','T2612170542591749218093','success','2026-12-17 00:14:36'),(21,'PYQ-C118B9A6BD',40,40,'Amit Kumar','amitctu67@gmail.com','7607777883','sub_course','33','BPSC PRELIMS (2011–2026)','[{\"id\":18,\"order_id\":18,\"item_type\":\"course\",\"item_id\":33,\"item_title\":\"BPSC PRELIMS (2011–2026)\",\"unit_price\":\"99.00\",\"created_at\":\"2026-12-20 03:41:30\"}]',99.00,'PYQ3RMAS',99.00,0.00,0.00,'100% Coupon Discount (Free)','','FREE-6D54E6DE','success','2026-12-19 22:11:30'),(22,'PYQ-82FED3FBBE',40,40,'Amit Kumar','amitctu67@gmail.com','7607777883','sub_course','1','UPSC CSE (2011–2026)','[{\"id\":19,\"order_id\":19,\"item_type\":\"course\",\"item_id\":1,\"item_title\":\"UPSC CSE (2011–2026)\",\"unit_price\":\"1.00\",\"created_at\":\"2026-12-20 03:52:17\"}]',1.00,'PYQ3RMAS',1.00,0.00,0.00,'100% Coupon Discount (Free)','','FREE-4C976C36','success','2026-12-19 22:22:17');
+INSERT INTO `payment_orders` VALUES (1,'ORD-PYQ-1001',NULL,NULL,'Priya Mishra','student@pyqlab.in','9876543215','sub_course','UPSC::CSE','UPSC CSE (2011–2026)',NULL,0.00,'FLAT20',158.00,0.00,632.00,'UPI',NULL,'pay_Sim908123','success','2026-12-07 19:53:05'),(2,'ORD-PYQ-1002',NULL,NULL,'Rohan Verma','rohan@example.com','9811223344','pass','2','Yearly PYQLAB Pass Pro',NULL,0.00,NULL,0.00,0.00,999.00,'Card',NULL,'pay_Sim908124','success','2026-12-07 19:53:05'),(3,'ORD-PYQ-EACE75',NULL,NULL,'Test Buyer','buyer@pyqlab.in',NULL,'sub_course','UPSC::CSE','UPSC CSE',NULL,0.00,'FLAT20',158.00,0.00,632.00,'UPI (Test Mode)',NULL,'pay_Sim_1796673186','success','2026-12-07 19:53:06'),(4,'ORD-PYQ-F88456',7,NULL,'Dr. Arvind Sharma (Super Admin)','admin@pyqlab.in',NULL,'sub_course','UPSC::CSE','UPSC CSE (2011–2026)',NULL,0.00,NULL,0.00,0.00,499.00,'UPI (Razorpay Test)',NULL,'pay_Sim_1796675454','success','2026-12-07 20:30:54'),(5,'PYQ-9F02E56B29',12,12,'Priya Mishra (Student)','student@pyqlab.in','9876543215','sub_course','UPSC::CSE','UPSC CSE (2011-2026) +1 more','[{\"item_type\":\"sub_course\",\"item_id\":\"UPSC::CSE\",\"item_name\":\"UPSC CSE (2011-2026)\",\"exam_category\":\"UPSC\",\"validity_label\":\"2011–2026 Access\",\"duration_days\":365,\"price\":499},{\"item_type\":\"pass_plan\",\"item_id\":\"1\",\"item_name\":\"Monthly PYQLAB Pass\",\"exam_category\":\"PASS PLAN\",\"validity_label\":\"30 Days\",\"duration_days\":30,\"price\":299}]',798.00,'PYQ20',159.60,638.40,638.40,'UPI Test',NULL,'TXN-0979126E93','success','2026-12-07 20:37:01'),(6,'PYQ-A6BCA4D89A',12,12,'Priya Mishra (Student)','student@pyqlab.in','9876543215','sub_course','UPSC::CSE','UPSC CSE (2011-2026) +1 more','[{\"item_type\":\"sub_course\",\"item_id\":\"UPSC::CSE\",\"item_name\":\"UPSC CSE (2011-2026)\",\"exam_category\":\"UPSC\",\"validity_label\":\"2011–2026 Access\",\"duration_days\":365,\"price\":499},{\"item_type\":\"pass_plan\",\"item_id\":\"1\",\"item_name\":\"Monthly PYQLAB Pass\",\"exam_category\":\"PASS PLAN\",\"validity_label\":\"30 Days\",\"duration_days\":30,\"price\":299}]',798.00,'PYQ20',159.60,638.40,638.40,'UPI Test',NULL,'TXN-2CAB089B78','success','2026-12-07 20:37:34'),(7,'ORD-PYQ-53C80C',7,NULL,'Dr. Arvind Sharma (Super Admin)','admin@pyqlab.in',NULL,'sub_course','UPSC::CSE','UPSC CSE (2011–2026)',NULL,0.00,NULL,0.00,0.00,499.00,'UPI (Razorpay Test)',NULL,'pay_Sim_1796676018','success','2026-12-07 20:40:18'),(8,'PYQ-1818DFEA8A',7,7,'Dr. Arvind Sharma (Super Admin)','admin@pyqlab.in','9876543210','pass','1','Monthly PYQLAB Pass','[{\"item_type\":\"pass_plan\",\"item_id\":\"1\",\"item_name\":\"Monthly PYQLAB Pass\",\"exam_category\":\"PASS PLAN\",\"validity_label\":\"30 Days\",\"duration_days\":30,\"price\":299}]',299.00,NULL,0.00,299.00,299.00,'UPI / Card (Test Simulator)',NULL,'TXN-213589A9A5','success','2026-12-07 20:44:54'),(9,'PYQ-6E2970A4BB',7,7,'Dr. Arvind Sharma (Super Admin)','admin@pyqlab.in','9876543210','pass','1','Monthly PYQLAB Pass','[{\"item_type\":\"pass_plan\",\"item_id\":\"1\",\"item_name\":\"Monthly PYQLAB Pass\",\"exam_category\":\"PASS PLAN\",\"validity_label\":\"30 Days\",\"duration_days\":30,\"price\":299}]',299.00,NULL,0.00,299.00,299.00,'UPI / Card (Test Simulator)',NULL,'TXN-AB6063F1B4','success','2026-12-07 20:46:12'),(10,'ORD-PYQ-2202D2',7,NULL,'Dr. Arvind Sharma (Super Admin)','admin@pyqlab.in',NULL,'sub_course','UPSC::CSE','UPSC CSE (2011–2026)',NULL,0.00,NULL,0.00,0.00,499.00,'UPI (Razorpay Test)',NULL,'pay_Sim_1796676739','success','2026-12-07 20:52:19'),(20,'PYQ-4624D7F8A1',41,41,'rahul','rahul@pyqlab.in','','sub_course','1','UPSC CSE (2011–2026)','[{\"id\":16,\"order_id\":16,\"item_type\":\"course\",\"item_id\":1,\"item_title\":\"UPSC CSE (2011–2026)\",\"unit_price\":\"1.00\",\"created_at\":\"2026-12-17 05:42:48\"}]',1.00,NULL,0.00,1.00,1.00,'UPI / QR','','T2612170542591749218093','success','2026-12-17 00:14:36'),(21,'PYQ-C118B9A6BD',40,40,'Amit Kumar','amitctu67@gmail.com','7607777883','sub_course','33','BPSC PRELIMS (2011–2026)','[{\"id\":18,\"order_id\":18,\"item_type\":\"course\",\"item_id\":33,\"item_title\":\"BPSC PRELIMS (2011–2026)\",\"unit_price\":\"99.00\",\"created_at\":\"2026-12-20 03:41:30\"}]',99.00,'PYQ3RMAS',99.00,0.00,0.00,'100% Coupon Discount (Free)','','FREE-6D54E6DE','success','2026-12-19 22:11:30'),(22,'PYQ-82FED3FBBE',40,40,'Amit Kumar','amitctu67@gmail.com','7607777883','sub_course','1','UPSC CSE (2011–2026)','[{\"id\":19,\"order_id\":19,\"item_type\":\"course\",\"item_id\":1,\"item_title\":\"UPSC CSE (2011–2026)\",\"unit_price\":\"1.00\",\"created_at\":\"2026-12-20 03:52:17\"}]',1.00,'PYQ3RMAS',1.00,0.00,0.00,'100% Coupon Discount (Free)','','FREE-4C976C36','success','2026-12-19 22:22:17'),(23,'PYQ-B45C663DA7',42,42,'Amit Kumar','upcharr@gmail.com','','sub_course','1','UPSC CSE (2011–2026)','[{\"id\":23,\"order_id\":23,\"item_type\":\"course\",\"item_id\":1,\"item_title\":\"UPSC CSE (2011–2026)\",\"unit_price\":\"1.00\",\"created_at\":\"2026-12-20 17:13:15\"}]',1.00,'PYQ3RMAS',1.00,0.00,0.00,'100% Coupon Discount (Free)','','FREE-79883C7A','success','2026-12-20 11:43:15');
 /*!40000 ALTER TABLE `payment_orders` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1084,7 +1108,7 @@ CREATE TABLE `payment_settings` (
 
 LOCK TABLES `payment_settings` WRITE;
 /*!40000 ALTER TABLE `payment_settings` DISABLE KEYS */;
-INSERT INTO `payment_settings` VALUES (1,'live','razorpay',0,'','PYQLAB','PYQ',NULL,'rzp_live_UDucFHIpKT1BzL','gcm:n+f96EMtCSLF/ocLZ6gki4jnmVclq2ZUp9oTdAYDvIAKgg0ggcVBy98svCtxP7MyFK7rkA==',NULL,'INR','2026-12-19 13:04:17',1,18.00,'exclusive','Bhagirathi Enterprises','09HTEPR4252P1ZT','Uttar Pradesh','09','100 ledhupur Ashapur Sarnath','999293','PYQ/26-27/');
+INSERT INTO `payment_settings` VALUES (1,'live','razorpay',0,'pyqlab@upi','PYQLAB','PYQ',NULL,'rzp_test_UEHqaWDvLVJMDD','gcm:01saiWguylRrCRV4Ulf+mxzu2EJN2W07olhM1ZihQtVcWs+/cQ35R41qJEFs6Kn/h0GP0A==',NULL,'INR','2026-12-20 11:37:36',1,18.00,'exclusive','Bhagirathi Enterprises','09HTEPR4252P1ZT','Uttar Pradesh','09','100 ledhupur Ashapur Sarnath','999293','PYQ/26-27/');
 /*!40000 ALTER TABLE `payment_settings` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1689,7 +1713,7 @@ CREATE TABLE `test_attempts` (
   KEY `idx_ta_user_status` (`user_id`,`status`),
   CONSTRAINT `fk_att_test` FOREIGN KEY (`test_id`) REFERENCES `tests` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_att_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=26 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=27 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1698,7 +1722,7 @@ CREATE TABLE `test_attempts` (
 
 LOCK TABLES `test_attempts` WRITE;
 /*!40000 ALTER TABLE `test_attempts` DISABLE KEYS */;
-INSERT INTO `test_attempts` VALUES (18,9,NULL,37,'in_progress','en','2026-12-10 13:34:34',NULL,60,'running','2026-12-17 01:07:02',NULL,0,0.00,0,0,0,0.00,0.00,NULL),(20,12,NULL,39,'in_progress','en','2026-12-16 20:48:36',NULL,7178,'running','2026-12-17 02:18:57',NULL,0,0.00,0,0,0,0.00,0.00,NULL),(21,9,NULL,40,'in_progress','en','2026-12-16 20:53:26',NULL,977,'running','2026-12-17 04:07:20',NULL,0,0.00,0,0,0,0.00,0.00,NULL),(22,13,NULL,40,'submitted','en','2026-12-16 22:31:25','2026-12-16 22:35:12',6976,'submitted','2026-12-17 04:05:01',NULL,0,-1.96,1,6,93,14.29,100.00,1),(23,10,NULL,40,'submitted','en','2026-12-17 11:40:24','2026-12-17 12:00:38',6003,'submitted','2026-12-17 17:10:24',NULL,0,36.76,23,14,63,62.16,100.00,1),(24,10,NULL,41,'in_progress','en','2026-12-19 07:50:46',NULL,7200,'running','2026-12-19 13:20:46',NULL,0,0.00,0,0,0,0.00,0.00,NULL),(25,14,NULL,40,'in_progress','en','2026-12-19 22:11:48',NULL,7200,'running','2026-12-20 03:41:48',NULL,0,0.00,0,0,0,0.00,0.00,NULL);
+INSERT INTO `test_attempts` VALUES (18,9,NULL,37,'in_progress','en','2026-12-10 13:34:34',NULL,60,'running','2026-12-17 01:07:02',NULL,0,0.00,0,0,0,0.00,0.00,NULL),(20,12,NULL,39,'in_progress','en','2026-12-16 20:48:36',NULL,7178,'running','2026-12-17 02:18:57',NULL,0,0.00,0,0,0,0.00,0.00,NULL),(21,9,NULL,40,'in_progress','en','2026-12-16 20:53:26',NULL,977,'running','2026-12-17 04:07:20',NULL,0,0.00,0,0,0,0.00,0.00,NULL),(22,13,NULL,40,'submitted','en','2026-12-16 22:31:25','2026-12-16 22:35:12',6976,'submitted','2026-12-17 04:05:01',NULL,0,-1.96,1,6,93,14.29,100.00,1),(23,10,NULL,40,'submitted','en','2026-12-17 11:40:24','2026-12-17 12:00:38',6003,'submitted','2026-12-17 17:10:24',NULL,0,36.76,23,14,63,62.16,100.00,1),(24,10,NULL,41,'in_progress','en','2026-12-19 07:50:46',NULL,7200,'running','2026-12-19 13:20:46',NULL,0,0.00,0,0,0,0.00,0.00,NULL),(25,14,NULL,40,'in_progress','en','2026-12-19 22:11:48',NULL,7200,'running','2026-12-20 03:41:48',NULL,0,0.00,0,0,0,0.00,0.00,NULL),(26,10,NULL,42,'in_progress','en','2026-12-20 11:34:51',NULL,7200,'running','2026-12-20 17:04:51',NULL,0,0.00,0,0,0,0.00,0.00,NULL);
 /*!40000 ALTER TABLE `test_attempts` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1909,7 +1933,7 @@ CREATE TABLE `user_courses` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_user_course` (`user_id`,`course_id`),
   KEY `idx_user_courses_status` (`user_id`,`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=13 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=14 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1918,7 +1942,7 @@ CREATE TABLE `user_courses` (
 
 LOCK TABLES `user_courses` WRITE;
 /*!40000 ALTER TABLE `user_courses` DISABLE KEYS */;
-INSERT INTO `user_courses` VALUES (10,41,1,16,'active','2026-12-17 00:14:36'),(11,40,33,18,'active','2026-12-19 22:11:30'),(12,40,1,19,'active','2026-12-19 22:22:17');
+INSERT INTO `user_courses` VALUES (10,41,1,16,'active','2026-12-17 00:14:36'),(11,40,33,18,'active','2026-12-19 22:11:30'),(12,40,1,19,'active','2026-12-19 22:22:17'),(13,42,1,23,'active','2026-12-20 11:43:15');
 /*!40000 ALTER TABLE `user_courses` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1974,7 +1998,7 @@ CREATE TABLE `user_subscriptions` (
   PRIMARY KEY (`id`),
   KEY `idx_us_student` (`student_id`,`status`),
   KEY `idx_us_order` (`order_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=24 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=25 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1983,7 +2007,7 @@ CREATE TABLE `user_subscriptions` (
 
 LOCK TABLES `user_subscriptions` WRITE;
 /*!40000 ALTER TABLE `user_subscriptions` DISABLE KEYS */;
-INSERT INTO `user_subscriptions` VALUES (6,7,9,'pass_plan','1','Monthly PYQLAB Pass','2027-01-06 21:46:34','active','2026-12-07 20:46:34'),(21,41,16,'sub_course','1','UPSC CSE (2011–2026)','2027-12-17 01:14:36','active','2026-12-17 00:14:36'),(22,40,18,'sub_course','33','BPSC PRELIMS (2011–2026)','2027-12-19 23:11:30','active','2026-12-19 22:11:30'),(23,40,19,'sub_course','1','UPSC CSE (2011–2026)','2027-12-19 23:22:17','active','2026-12-19 22:22:17');
+INSERT INTO `user_subscriptions` VALUES (6,7,9,'pass_plan','1','Monthly PYQLAB Pass','2027-01-06 21:46:34','active','2026-12-07 20:46:34'),(21,41,16,'sub_course','1','UPSC CSE (2011–2026)','2027-12-17 01:14:36','active','2026-12-17 00:14:36'),(22,40,18,'sub_course','33','BPSC PRELIMS (2011–2026)','2027-12-19 23:11:30','active','2026-12-19 22:11:30'),(23,40,19,'sub_course','1','UPSC CSE (2011–2026)','2027-12-19 23:22:17','active','2026-12-19 22:22:17'),(24,42,23,'sub_course','1','UPSC CSE (2011–2026)','2027-12-20 12:43:15','active','2026-12-20 11:43:15');
 /*!40000 ALTER TABLE `user_subscriptions` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -2043,7 +2067,7 @@ CREATE TABLE `users` (
   KEY `idx_users_phone` (`phone`),
   KEY `idx_users_role_status` (`role_id`,`status`),
   CONSTRAINT `fk_users_role` FOREIGN KEY (`role_id`) REFERENCES `roles` (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=42 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=43 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2052,7 +2076,7 @@ CREATE TABLE `users` (
 
 LOCK TABLES `users` WRITE;
 /*!40000 ALTER TABLE `users` DISABLE KEYS */;
-INSERT INTO `users` VALUES (1,1,'Dr. Arvind Sharma (Super Admin)','admin@sankalppyq.in','9876543210','$2y$10$lC1rhCH.Uaqm8fk9slTLy.vD9tfmI6Gsot5kESGuM5HUesPe92fF.','UPSC','en','active','2026-12-07 09:46:24','2026-12-07 09:46:15','2026-12-07 09:46:24'),(2,2,'Meera Nair (Sub-Admin)','subadmin@sankalppyq.in','9876543211','$2y$10$lC1rhCH.Uaqm8fk9slTLy.vD9tfmI6Gsot5kESGuM5HUesPe92fF.','UPSC','en','active',NULL,'2026-12-07 09:46:15','2026-12-07 09:46:15'),(3,3,'Prof. Rajesh Verma (SME)','sme@sankalppyq.in','9876543212','$2y$10$lC1rhCH.Uaqm8fk9slTLy.vD9tfmI6Gsot5kESGuM5HUesPe92fF.','UGC_NET','hi','active',NULL,'2026-12-07 09:46:15','2026-12-07 09:46:15'),(4,4,'Ananya Gupta (Moderator)','moderator@sankalppyq.in','9876543213','$2y$10$lC1rhCH.Uaqm8fk9slTLy.vD9tfmI6Gsot5kESGuM5HUesPe92fF.','UPPSC','en','active',NULL,'2026-12-07 09:46:15','2026-12-07 09:46:15'),(5,5,'Karan Singh (Support)','support@sankalppyq.in','9876543214','$2y$10$2UyQNR2t25sBrvBGGwltneTWjhDLomE4KIoWMYpkK0vDuojFImloG','BPSC','hi','active','2026-12-16 23:50:19','2026-12-07 09:46:15','2026-12-16 23:50:19'),(6,6,'Priya Mishra (Student)','student@sankalppyq.in','9876543215','$2y$10$lC1rhCH.Uaqm8fk9slTLy.vD9tfmI6Gsot5kESGuM5HUesPe92fF.','UPSC','en','active','2026-12-07 18:40:15','2026-12-07 09:46:15','2026-12-07 18:40:15'),(7,1,'Super Admin','admin@pyqlab.in','7607777883','$2y$10$e97Fq8JNzHDvXLFH3ki4gOGx8NsVu1IjNr2pidw.ITBSPkuWsvv4y','UPSC','en','active','2026-12-19 23:22:52','2026-12-07 10:08:54','2026-12-19 23:22:52'),(8,2,'Meera Nair (Sub-Admin)','subadmin@pyqlab.in','9876543211','$2y$10$e97Fq8JNzHDvXLFH3ki4gOGx8NsVu1IjNr2pidw.ITBSPkuWsvv4y','UPSC','en','active','2026-12-07 18:40:16','2026-12-07 10:08:54','2026-12-07 19:53:05'),(9,3,'Prof. Rajesh Verma (SME)','sme@pyqlab.in','9876543212','$2y$10$e97Fq8JNzHDvXLFH3ki4gOGx8NsVu1IjNr2pidw.ITBSPkuWsvv4y','UGC_NET','hi','active','2026-12-07 18:40:16','2026-12-07 10:08:54','2026-12-07 19:53:05'),(10,4,'Ananya Gupta (Moderator)','moderator@pyqlab.in','9876543213','$2y$10$e97Fq8JNzHDvXLFH3ki4gOGx8NsVu1IjNr2pidw.ITBSPkuWsvv4y','UPPSC','en','active','2026-12-07 18:40:16','2026-12-07 10:08:54','2026-12-07 19:53:05'),(11,5,'Karan Singh (Support)','support@pyqlab.in','9876543214','$2y$10$GVGprB64p0UaDMXq01Z0e.cRdLGeKC/7zfYueHhB6SplWR6JCIbQC','UPSC','hi','active','2026-12-16 23:47:15','2026-12-07 10:08:54','2026-12-16 23:47:15'),(12,6,'Priya Mishra (Student)','student@pyqlab.in','9876543215','$2y$10$e97Fq8JNzHDvXLFH3ki4gOGx8NsVu1IjNr2pidw.ITBSPkuWsvv4y','UPSC','en','active','2026-12-08 21:35:06','2026-12-07 10:08:54','2026-12-08 21:35:06'),(37,6,'reeta sonkar','reetavns4@gmail.com',NULL,'$2y$10$lM0EsBiJoW4chiDdFdOXceQwFnKkRDYhe22KN80mBqI7SQaDMC59m','UPSC','en','active','2026-12-08 13:27:41','2026-12-08 12:58:33','2026-12-08 13:27:41'),(38,6,'anoop','anjjjo@gmail.com',NULL,'$2y$10$/gFVbo2rUHi91hPgWfsSaO1JpV7HI4wcO8hwkUXet29hHAX0F94xi','UPSC','en','active','2026-12-09 08:44:14','2026-12-08 17:17:50','2026-12-09 08:44:14'),(39,6,'anoop','anoop@gmail.com','8960689099','$2y$10$2DOfIRN75A7jhRtEJNuJ8u0dvJm0zKZ5bUXRtmYp4NOM4mciWnhUy','UPSC','en','active',NULL,'2026-12-11 07:33:46','2026-12-11 07:33:46'),(40,6,'Amit Kumar','amitctu67@gmail.com','7607777883','$2y$10$nxxAN6ROv9R2nX7Zs72F7Owyf5RSwgXoRT98rWsPjVSXi5rzAl9wC','UPSC','en','active','2026-12-19 21:43:07','2026-12-16 20:52:01','2026-12-19 21:43:07'),(41,6,'rahul','rahul@pyqlab.in',NULL,'$2y$10$C8NceTCnOBJj.kxYr0.1Yu7TZ670Dd/kQU2C3Tt0gk4xasL6PAkM6','UPSC','en','active',NULL,'2026-12-17 00:07:52','2026-12-17 00:07:52');
+INSERT INTO `users` VALUES (1,1,'Dr. Arvind Sharma (Super Admin)','admin@sankalppyq.in','9876543210','$2y$10$lC1rhCH.Uaqm8fk9slTLy.vD9tfmI6Gsot5kESGuM5HUesPe92fF.','UPSC','en','active','2026-12-07 09:46:24','2026-12-07 09:46:15','2026-12-07 09:46:24'),(2,2,'Meera Nair (Sub-Admin)','subadmin@sankalppyq.in','9876543211','$2y$10$lC1rhCH.Uaqm8fk9slTLy.vD9tfmI6Gsot5kESGuM5HUesPe92fF.','UPSC','en','active',NULL,'2026-12-07 09:46:15','2026-12-07 09:46:15'),(3,3,'Prof. Rajesh Verma (SME)','sme@sankalppyq.in','9876543212','$2y$10$lC1rhCH.Uaqm8fk9slTLy.vD9tfmI6Gsot5kESGuM5HUesPe92fF.','UGC_NET','hi','active',NULL,'2026-12-07 09:46:15','2026-12-07 09:46:15'),(4,4,'Ananya Gupta (Moderator)','moderator@sankalppyq.in','9876543213','$2y$10$lC1rhCH.Uaqm8fk9slTLy.vD9tfmI6Gsot5kESGuM5HUesPe92fF.','UPPSC','en','active',NULL,'2026-12-07 09:46:15','2026-12-07 09:46:15'),(5,5,'Karan Singh (Support)','support@sankalppyq.in','9876543214','$2y$10$2UyQNR2t25sBrvBGGwltneTWjhDLomE4KIoWMYpkK0vDuojFImloG','BPSC','hi','active','2026-12-16 23:50:19','2026-12-07 09:46:15','2026-12-16 23:50:19'),(6,6,'Priya Mishra (Student)','student@sankalppyq.in','9876543215','$2y$10$lC1rhCH.Uaqm8fk9slTLy.vD9tfmI6Gsot5kESGuM5HUesPe92fF.','UPSC','en','active','2026-12-07 18:40:15','2026-12-07 09:46:15','2026-12-07 18:40:15'),(7,1,'Super Admin','admin@pyqlab.in','7607777883','$2y$10$e97Fq8JNzHDvXLFH3ki4gOGx8NsVu1IjNr2pidw.ITBSPkuWsvv4y','UPSC','en','active','2026-12-19 23:22:52','2026-12-07 10:08:54','2026-12-19 23:22:52'),(8,2,'Meera Nair (Sub-Admin)','subadmin@pyqlab.in','9876543211','$2y$10$e97Fq8JNzHDvXLFH3ki4gOGx8NsVu1IjNr2pidw.ITBSPkuWsvv4y','UPSC','en','active','2026-12-07 18:40:16','2026-12-07 10:08:54','2026-12-07 19:53:05'),(9,3,'Prof. Rajesh Verma (SME)','sme@pyqlab.in','9876543212','$2y$10$e97Fq8JNzHDvXLFH3ki4gOGx8NsVu1IjNr2pidw.ITBSPkuWsvv4y','UGC_NET','hi','active','2026-12-07 18:40:16','2026-12-07 10:08:54','2026-12-07 19:53:05'),(10,4,'Ananya Gupta (Moderator)','moderator@pyqlab.in','9876543213','$2y$10$e97Fq8JNzHDvXLFH3ki4gOGx8NsVu1IjNr2pidw.ITBSPkuWsvv4y','UPPSC','en','active','2026-12-07 18:40:16','2026-12-07 10:08:54','2026-12-07 19:53:05'),(11,5,'Karan Singh (Support)','support@pyqlab.in','9876543214','$2y$10$GVGprB64p0UaDMXq01Z0e.cRdLGeKC/7zfYueHhB6SplWR6JCIbQC','UPSC','hi','active','2026-12-16 23:47:15','2026-12-07 10:08:54','2026-12-16 23:47:15'),(12,6,'Priya Mishra (Student)','student@pyqlab.in','9876543215','$2y$10$e97Fq8JNzHDvXLFH3ki4gOGx8NsVu1IjNr2pidw.ITBSPkuWsvv4y','UPSC','en','active','2026-12-08 21:35:06','2026-12-07 10:08:54','2026-12-08 21:35:06'),(37,6,'reeta sonkar','reetavns4@gmail.com',NULL,'$2y$10$lM0EsBiJoW4chiDdFdOXceQwFnKkRDYhe22KN80mBqI7SQaDMC59m','UPSC','en','active','2026-12-08 13:27:41','2026-12-08 12:58:33','2026-12-08 13:27:41'),(38,6,'anoop','anjjjo@gmail.com',NULL,'$2y$10$/gFVbo2rUHi91hPgWfsSaO1JpV7HI4wcO8hwkUXet29hHAX0F94xi','UPSC','en','active','2026-12-09 08:44:14','2026-12-08 17:17:50','2026-12-09 08:44:14'),(39,6,'anoop','anoop@gmail.com','8960689099','$2y$10$2DOfIRN75A7jhRtEJNuJ8u0dvJm0zKZ5bUXRtmYp4NOM4mciWnhUy','UPSC','en','active',NULL,'2026-12-11 07:33:46','2026-12-11 07:33:46'),(40,6,'Amit Kumar','amitctu67@gmail.com','7607777883','$2y$10$nxxAN6ROv9R2nX7Zs72F7Owyf5RSwgXoRT98rWsPjVSXi5rzAl9wC','UPSC','en','active','2026-12-19 21:43:07','2026-12-16 20:52:01','2026-12-19 21:43:07'),(41,6,'rahul','rahul@pyqlab.in',NULL,'$2y$10$C8NceTCnOBJj.kxYr0.1Yu7TZ670Dd/kQU2C3Tt0gk4xasL6PAkM6','UPSC','en','active',NULL,'2026-12-17 00:07:52','2026-12-17 00:07:52'),(42,6,'Amit Kumar','upcharr@gmail.com',NULL,'$2y$10$IBzokk6vOXorL3nI8DygmerW7xeek8BK59RQD05x9PRe9PINLwVoq','UPSC','en','active',NULL,'2026-12-20 11:33:49','2026-12-20 11:33:49');
 /*!40000 ALTER TABLE `users` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -2109,4 +2133,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-12-20  5:09:10
+-- Dump completed on 2026-12-20 17:13:46

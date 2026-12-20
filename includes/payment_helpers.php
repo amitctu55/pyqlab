@@ -146,6 +146,14 @@ function ensurePaymentAndCouponSchema(PDO $pdo): void
             $pdo->exec($sql);
         }
     }
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS `invoice_sequences` (
+            `fy` VARCHAR(40) NOT NULL,
+            `last_seq` INT UNSIGNED NOT NULL DEFAULT 0,
+            PRIMARY KEY (`fy`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+
     $pdo->exec("UPDATE `orders` SET `order_number` = `order_uid` WHERE `order_number` IS NULL");
     $pdo->exec("UPDATE `orders` SET `subtotal_amount` = `subtotal` WHERE `subtotal_amount` = 0 AND `subtotal` > 0");
     $pdo->exec("UPDATE `orders` SET `final_amount` = `total_amount` WHERE `final_amount` = 0 AND `total_amount` > 0");
@@ -400,21 +408,25 @@ function calculateOrderGst(float $netAfterDiscount, array $settings, string $buy
 function generateSequentialInvoiceNumber(PDO $pdo, array $settings): string
 {
     $prefix = trim((string) ($settings['invoice_prefix'] ?? 'PYQ/26-27/')) ?: 'PYQ/26-27/';
-    $stmt = $pdo->prepare(
-        'SELECT invoice_number FROM orders WHERE invoice_number LIKE ? ORDER BY id DESC LIMIT 1 FOR UPDATE'
+    $maxStmt = $pdo->prepare(
+        "SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(invoice_number, '/', -1) AS UNSIGNED)), 0)
+         FROM orders
+         WHERE invoice_number LIKE ? FOR UPDATE"
     );
-    $stmt->execute([$prefix . '%']);
-    $last = (string) ($stmt->fetchColumn() ?: '');
-    $nextNum = 1;
-    if ($last !== '' && str_starts_with($last, $prefix)) {
-        $suffix = substr($last, strlen($prefix));
-        if (preg_match('/^(\d+)/', $suffix, $m)) {
-            $nextNum = ((int) $m[1]) + 1;
-        }
-    } else {
-        $maxSeq = (int) $pdo->query("SELECT COUNT(*) FROM orders WHERE invoice_number IS NOT NULL AND invoice_number != ''")->fetchColumn();
-        $nextNum = $maxSeq + 1;
+    $maxStmt->execute([$prefix . '%']);
+    $maxOrdersSeq = (int) $maxStmt->fetchColumn();
+
+    $seqStmt = $pdo->prepare(
+        'INSERT INTO invoice_sequences (fy, last_seq)
+         VALUES (?, LAST_INSERT_ID(? + 1))
+         ON DUPLICATE KEY UPDATE last_seq = LAST_INSERT_ID(GREATEST(last_seq, ?) + 1)'
+    );
+    $seqStmt->execute([$prefix, $maxOrdersSeq, $maxOrdersSeq]);
+    $nextNum = (int) $pdo->lastInsertId();
+    if ($nextNum <= $maxOrdersSeq) {
+        $nextNum = $maxOrdersSeq + 1;
     }
+
     return $prefix . str_pad((string) $nextNum, 4, '0', STR_PAD_LEFT);
 }
 

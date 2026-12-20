@@ -844,8 +844,11 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
       if (banner) banner.classList.add('hidden');
     }
 
+    let isCheckoutSubmitting = false;
     document.getElementById('paymentForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (isCheckoutSubmitting) return;
+      isCheckoutSubmitting = true;
       hidePaymentError();
       const payBtn = document.getElementById('payCtaBtn');
       const origHtml = payBtn.innerHTML;
@@ -907,19 +910,23 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
             await verifyGatewayPayment({ order_id: d.order_id, status: 'failed' });
           });
           rzp.open();
+          isCheckoutSubmitting = false;
           payBtn.disabled = false;
           payBtn.innerHTML = origHtml;
         } else if (d.mode === 'upi_qr') {
           openUpiQrModal(d);
+          isCheckoutSubmitting = false;
           payBtn.disabled = false;
           payBtn.innerHTML = origHtml;
         } else {
           showPaymentError('Unsupported payment mode.');
+          isCheckoutSubmitting = false;
           payBtn.disabled = false;
           payBtn.innerHTML = origHtml;
         }
       } catch (ex) {
         showPaymentError(ex.message);
+        isCheckoutSubmitting = false;
         payBtn.disabled = false;
         payBtn.innerHTML = origHtml;
       }
