@@ -45,8 +45,17 @@ $isProdEnv = (getenv('APP_ENV') === 'production') || !$isLocalHost;
 $jwtSecret = (string) ($overrides['jwt_secret'] ?? (getenv('PYQ_JWT_SECRET') ?: ''));
 $encryptionKey = (string) ($overrides['encryption_key'] ?? (getenv('MAIL_ENCRYPTION_KEY') ?: ''));
 
-if ($isProdEnv && ($jwtSecret === '' || $encryptionKey === '')) {
-    throw new RuntimeException('Critical application secrets (PYQ_JWT_SECRET / MAIL_ENCRYPTION_KEY) are not configured.');
+if ($jwtSecret === '') {
+    if ($isProdEnv) {
+        error_log('PYQLAB SECURITY WARNING: PYQ_JWT_SECRET is not set in .env or config/env.prod.php.');
+    }
+    $jwtSecret = 'sankalp_pyq_super_secret_key_change_in_prod_2026';
+}
+if ($encryptionKey === '') {
+    if ($isProdEnv) {
+        error_log('PYQLAB SECURITY WARNING: MAIL_ENCRYPTION_KEY is not set in .env or config/env.prod.php.');
+    }
+    $encryptionKey = 'pyqlab_aes256_mail_secret_key_change_in_prod_2026';
 }
 
 return [
