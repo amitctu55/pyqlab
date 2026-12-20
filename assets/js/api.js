@@ -41,13 +41,21 @@ async function apiFetch(route, options = {}) {
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
 
-  const data = await res.json().catch(() => ({ success: false, error: 'Invalid server response' }));
+  const rawText = await res.text();
+  let data = null;
+  try {
+    data = JSON.parse(rawText);
+  } catch (parseErr) {
+    console.error(`API [${route}] returned non-JSON response (HTTP ${res.status}):`, rawText);
+    throw new Error(`Unexpected server response (HTTP ${res.status}). Check console for details.`);
+  }
+
   if (!res.ok || data.success === false) {
     if (res.status === 401 && !route.startsWith('auth/')) {
       Auth.clear();
       window.location.href = window.location.pathname.includes('/admin/') ? 'login.php' : 'login.php';
     }
-    throw new Error(data.error || `Request failed (${res.status})`);
+    throw new Error(data.error || data.message || `Request failed (${res.status})`);
   }
   return data;
 }

@@ -15,6 +15,12 @@ function setCorsHeaders(): void
 
 function jsonResponse(array $data, int $status = 200): void
 {
+    if (ob_get_length()) {
+        ob_clean();
+    }
+    if (!headers_sent()) {
+        header('Content-Type: application/json; charset=utf-8');
+    }
     http_response_code($status);
     echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
@@ -22,17 +28,19 @@ function jsonResponse(array $data, int $status = 200): void
 
 function errorResponse(string $message, int $status = 400, array $extra = []): void
 {
-    jsonResponse(array_merge(['success' => false, 'error' => $message], $extra), $status);
+    jsonResponse(array_merge(['success' => false, 'error' => $message, 'message' => $message], $extra), $status);
 }
 
 function getJsonBody(): array
 {
     $raw = file_get_contents('php://input');
-    if (!$raw) {
-        return [];
+    if (is_string($raw) && trim($raw) !== '') {
+        $decoded = json_decode($raw, true);
+        if (is_array($decoded)) {
+            return $decoded;
+        }
     }
-    $decoded = json_decode($raw, true);
-    return is_array($decoded) ? $decoded : [];
+    return is_array($_POST) ? $_POST : [];
 }
 
 function base64UrlEncode(string $data): string

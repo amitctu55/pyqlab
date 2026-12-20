@@ -253,14 +253,26 @@ require_once __DIR__ . '/includes/public_header.php';
     btn.disabled = true;
     btn.textContent = 'Creating Account...';
     try {
-      const res = await apiFetch('auth/register', {
+      const response = await fetch(`${API_BASE}${encodeURIComponent('auth/register')}`, {
         method: 'POST',
-        body: {
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({
           full_name: document.getElementById('regName').value.trim(),
           email: document.getElementById('regEmail').value.trim(),
           password: document.getElementById('regPassword').value,
-        }
+        })
       });
+      const rawText = await response.text();
+      let res;
+      try {
+        res = JSON.parse(rawText);
+      } catch (parseErr) {
+        console.error('Registration non-JSON response:', rawText);
+        throw new Error('Unable to complete registration right now. Please try again.');
+      }
+      if (!response.ok || res.success === false) {
+        throw new Error(res.error || res.message || `Registration failed (${response.status})`);
+      }
       Auth.setSession(res.token, res.user);
       showAuthAlert('Account created successfully! Redirecting...', false);
       if (typeof showToast === 'function') showToast('Account created!');

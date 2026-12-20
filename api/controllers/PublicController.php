@@ -237,75 +237,93 @@ class PublicController
     public static function register(PDO $pdo, array $config): void
     {
         $body = getJsonBody();
-        $fullName = trim((string) ($body['full_name'] ?? ''));
+        $fullName = trim((string) ($body['full_name'] ?? $body['name'] ?? ''));
         $email = strtolower(trim((string) ($body['email'] ?? '')));
         $phone = trim((string) ($body['phone'] ?? ''));
         $password = (string) ($body['password'] ?? '');
-        $preferredExam = (string) ($body['preferred_exam'] ?? 'UPSC');
+        $preferredExam = trim((string) ($body['preferred_exam'] ?? 'UPSC')) ?: 'UPSC';
         $preferredLang = in_array(($body['preferred_lang'] ?? 'en'), ['en', 'hi'], true) ? $body['preferred_lang'] : 'en';
 
         if ($fullName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($password) < 6) {
             errorResponse('Valid full name, email, and password (min 6 chars) are required.', 422);
         }
 
-        $exists = $pdo->prepare('SELECT id FROM users WHERE email = ?');
-        $exists->execute([$email]);
-        if ($exists->fetch()) {
-            errorResponse('An account with this email already exists.', 409);
+        try {
+            $exists = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1');
+            $exists->execute([$email]);
+            if ($exists->fetch()) {
+                errorResponse('An account with this email already exists.', 409);
+            }
+
+            $studentRoleId = (int) $pdo->query('SELECT id FROM roles WHERE slug = "student" LIMIT 1')->fetchColumn();
+            if (!$studentRoleId) {
+                $studentRoleId = 6;
+            }
+
+            $stmt = $pdo->prepare(
+                'INSERT INTO users (role_id, full_name, email, phone, password_hash, preferred_exam, preferred_lang, status)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, "active")'
+            );
+            $stmt->execute([
+                $studentRoleId,
+                $fullName,
+                $email,
+                $phone !== '' ? $phone : null,
+                password_hash($password, PASSWORD_DEFAULT),
+                $preferredExam,
+                $preferredLang,
+            ]);
+
+            $userId = (int) $pdo->lastInsertId();
+            $token = generateJwt(['sub' => $userId, 'role' => 'student'], $config['jwt_secret'], $config['jwt_ttl_seconds']);
+
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_regenerate_id(true);
+                $_SESSION['user_id'] = $userId;
+                $_SESSION['role_slug'] = 'student';
+                $_SESSION['student_id'] = $userId;
+                $_SESSION['student'] = [
+                    'id' => $userId,
+                    'full_name' => $fullName,
+                    'email' => $email,
+                    'phone' => $phone,
+                    'role_slug' => 'student',
+                    'role_name' => 'Student',
+                ];
+            }
+
+            try {
+                logAudit($pdo, $userId, 'user.register', 'user', (string) $userId);
+            } catch (Throwable) {}
+
+            require_once __DIR__ . '/../../includes/auth_guard.php';
+            $redirect = getDashboardUrlByRole('student');
+
+            jsonResponse([
+                'success' => true,
+                'message' => 'Account created successfully!',
+                'token' => $token,
+                'redirect' => $redirect,
+                'user' => [
+                    'id' => $userId,
+                    'full_name' => $fullName,
+                    'email' => $email,
+                    'role_name' => 'Student',
+                    'role_slug' => 'student',
+                    'preferred_exam' => $preferredExam,
+                    'preferred_lang' => $preferredLang,
+                    'permissions' => ['student_portal.view'],
+                ],
+            ], 201);
+        } catch (PDOException $e) {
+            if ((string) $e->getCode() === '23000') {
+                errorResponse('An account with this email already exists.', 409);
+            }
+            error_log('Register PDO error: ' . $e->getMessage());
+            errorResponse('Could not create account. Please try again.', 500);
+        } catch (Throwable $e) {
+            error_log('Register error: ' . $e->getMessage());
+            errorResponse('Registration failed: ' . $e->getMessage(), 500);
         }
-
-        $studentRoleId = (int) $pdo->query('SELECT id FROM roles WHERE slug = "student" LIMIT 1')->fetchColumn();
-        if (!$studentRoleId) {
-            $studentRoleId = 6;
-        }
-
-        $stmt = $pdo->prepare(
-            'INSERT INTO users (role_id, full_name, email, phone, password_hash, preferred_exam, preferred_lang, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, "active")'
-        );
-        $stmt->execute([
-            $studentRoleId,
-            $fullName,
-            $email,
-            $phone ?: null,
-            password_hash($password, PASSWORD_BCRYPT),
-            $preferredExam,
-            $preferredLang,
-        ]);
-
-        $userId = (int) $pdo->lastInsertId();
-        $token = generateJwt(['sub' => $userId, 'role' => 'student'], $config['jwt_secret'], $config['jwt_ttl_seconds']);
-
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            $_SESSION['user_id'] = $userId;
-            $_SESSION['role_slug'] = 'student';
-            $_SESSION['student_id'] = $userId;
-            $_SESSION['student'] = [
-                'id' => $userId,
-                'full_name' => $fullName,
-                'email' => $email,
-                'phone' => $phone,
-                'role_slug' => 'student',
-                'role_name' => 'Student',
-            ];
-        }
-
-        logAudit($pdo, $userId, 'user.register', 'user', (string) $userId);
-
-        jsonResponse([
-            'success' => true,
-            'token' => $token,
-            'redirect' => 'student.php',
-            'user' => [
-                'id' => $userId,
-                'full_name' => $fullName,
-                'email' => $email,
-                'role_name' => 'Student',
-                'role_slug' => 'student',
-                'preferred_exam' => $preferredExam,
-                'preferred_lang' => $preferredLang,
-                'permissions' => ['student_portal.view'],
-            ],
-        ], 201);
     }
 }
