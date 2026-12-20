@@ -128,7 +128,7 @@ $publicNavTabs = [
 ];
 ?>
 <!DOCTYPE html>
-<html lang="en" class="scroll-smooth" data-theme="sky">
+<html lang="en" class="scroll-smooth" data-theme="teal">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -138,6 +138,7 @@ $publicNavTabs = [
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/theme.css">
   <script>
     tailwind.config = {
       theme: {
@@ -162,6 +163,12 @@ $publicNavTabs = [
   </script>
   <style>
     :root,
+    [data-theme="teal"] {
+      --accent-primary: #0F766E;
+      --accent-hover: #0D9488;
+      --accent-soft: #F0FDFA;
+      --accent-shadow: rgba(15, 118, 110, 0.24);
+    }
     [data-theme="sky"] {
       --accent-primary: #0095E8;
       --accent-hover: #0284C7;
@@ -188,10 +195,10 @@ $publicNavTabs = [
     }
     body {
       font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
-      background-color: #F4F7FA;
-      color: #475569;
+      background-color: var(--surface-bg, #F8FAFC);
+      color: var(--text-muted, #475569);
     }
-    .hero-wash { background: linear-gradient(135deg, #F0F9FF 0%, #F7FEFF 55%, #EFFCF9 100%); }
+    .hero-wash { background: linear-gradient(135deg, #F0FDFA 0%, #F8FAFC 55%, #EFF6FF 100%); }
     .card-elevation { box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04); }
     .accent-text { color: var(--accent-primary); transition: color 200ms ease; }
     .accent-bg { background-color: var(--accent-primary); transition: background-color 200ms ease, box-shadow 200ms ease, transform 200ms ease; }
@@ -213,9 +220,9 @@ $publicNavTabs = [
 <body class="bg-[#F4F7FA] text-[#475569] antialiased min-h-screen flex flex-col">
 
   <!-- 1. Top Announcement Bar -->
-  <div id="announcementBar" class="bg-[#081833] text-white min-h-[40px] px-4 py-2 relative flex items-center justify-center">
+  <div id="announcementBar" class="bg-[#0F172A] text-white min-h-[40px] px-4 py-2 relative flex items-center justify-center">
     <div class="max-w-7xl w-full mx-auto flex flex-wrap items-center justify-center gap-2.5 text-xs pr-7">
-      <span class="px-2.5 py-0.5 rounded-full bg-[#1EC8F5] text-[#081833] font-extrabold text-[10px] tracking-wider uppercase shrink-0">
+      <span class="px-2.5 py-0.5 rounded-full bg-[#14B8A6] text-[#0F172A] font-extrabold text-[10px] tracking-wider uppercase shrink-0">
         PYQ TRIAL
       </span>
       <p class="text-slate-200 text-center">
@@ -223,7 +230,7 @@ $publicNavTabs = [
             ? htmlspecialchars($cms['announcement_bar'], ENT_QUOTES, 'UTF-8')
             : 'Unlock your first timed test for just ₹1 across <strong class="text-white font-bold">UPSC, UPPSC, BPSC &amp; UGC NET</strong>' ?>
       </p>
-      <a href="courses.php" class="text-[#1EC8F5] underline underline-offset-2 font-bold hover:text-white smooth-200 shrink-0">
+      <a href="courses.php" class="text-[#5EEAD4] underline underline-offset-2 font-bold hover:text-white smooth-200 shrink-0">
         Explore Courses
       </a>
     </div>
@@ -240,7 +247,7 @@ $publicNavTabs = [
       <!-- Left: Brand + 6 Nav Tabs -->
       <div class="flex items-center gap-5 xl:gap-7">
         <a href="index.php" class="flex items-center gap-2.5 shrink-0 focus:outline-none" aria-label="PYQLAB Home">
-          <span class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#081833] via-[#0284C7] to-[#1EC8F5] text-white font-extrabold text-sm flex items-center justify-center shadow-sm tracking-tight">
+          <span class="w-9 h-9 rounded-xl bg-[#0F766E] text-white font-extrabold text-sm flex items-center justify-center shadow-xs tracking-tight ring-1 ring-teal-500/20">
             PQ
           </span>
           <span class="font-wordmark text-xl font-extrabold tracking-wider uppercase">
@@ -284,10 +291,10 @@ $publicNavTabs = [
 
         <?php if ($cmsEnabled('show_header_theme')): ?>
         <div class="inline-flex items-center gap-1.5 bg-white border border-[#E2E8F0] rounded-full px-2 py-1" role="group" aria-label="Accent Theme Switcher">
-          <button type="button" data-set-theme="sky" title="Sky Blue" class="theme-swatch is-active w-3.5 h-3.5 rounded-full bg-[#0095E8] cursor-pointer"></button>
+          <button type="button" data-set-theme="teal" title="Deep Teal" class="theme-swatch is-active w-3.5 h-3.5 rounded-full bg-[#0F766E] cursor-pointer"></button>
+          <button type="button" data-set-theme="sky" title="Sky Blue" class="theme-swatch w-3.5 h-3.5 rounded-full bg-[#0095E8] cursor-pointer"></button>
           <button type="button" data-set-theme="indigo" title="Indigo Purple" class="theme-swatch w-3.5 h-3.5 rounded-full bg-[#6366F1] cursor-pointer"></button>
           <button type="button" data-set-theme="rose" title="Rose Pink" class="theme-swatch w-3.5 h-3.5 rounded-full bg-[#EC4899] cursor-pointer"></button>
-          <button type="button" data-set-theme="emerald" title="Emerald Green" class="theme-swatch w-3.5 h-3.5 rounded-full bg-[#10B981] cursor-pointer"></button>
         </div>
         <?php endif; ?>
 
@@ -347,10 +354,7 @@ $publicNavTabs = [
               </div>
             </div>
           <?php else: ?>
-            <a href="<?= htmlspecialchars(ADMIN_URL . '/login.php', ENT_QUOTES, 'UTF-8') ?>" class="px-3 py-2 rounded-lg bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#0F172A] text-xs font-bold smooth-200">
-              Admin
-            </a>
-            <button type="button" onclick="openAuthModal('student')" class="px-3.5 py-2 rounded-lg accent-bg text-white text-xs font-bold">
+            <button type="button" onclick="openAuthModal('student')" class="px-4 py-2 rounded-lg accent-bg text-white text-xs font-bold">
               Login / Sign Up
             </button>
           <?php endif; ?>
@@ -404,9 +408,8 @@ $publicNavTabs = [
             </form>
           </div>
         <?php else: ?>
-          <div class="grid grid-cols-2 gap-2">
-            <a href="<?= htmlspecialchars(ADMIN_URL . '/login.php', ENT_QUOTES, 'UTF-8') ?>" class="mobile-nav-link py-2.5 rounded-lg bg-[#F1F5F9] text-center text-xs font-bold text-[#0F172A]">Admin Login</a>
-            <button type="button" onclick="openAuthModal('student')" class="mobile-nav-link py-2.5 rounded-lg accent-bg text-white text-center text-xs font-bold">Login / Sign Up</button>
+          <div>
+            <button type="button" onclick="openAuthModal('student')" class="mobile-nav-link w-full py-2.5 rounded-lg accent-bg text-white text-center text-xs font-bold">Login / Sign Up</button>
           </div>
         <?php endif; ?>
       </div>

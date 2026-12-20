@@ -58,6 +58,10 @@ try {
   <section class="hero-wash border-b border-[#E2E8F0]">
     <div class="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-20">
       <div class="max-w-3xl space-y-6">
+          <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#F0FDFA] border border-teal-200 text-[#0F766E] text-[11px] font-extrabold uppercase tracking-wider">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#0F766E]"></span>
+            16 Years of Verified PYQs (2011–2026)
+          </span>
           <h1 class="text-[34px] sm:text-[46px] lg:text-[52px] font-extrabold text-[#0F172A] leading-[1.12] tracking-[-0.02em]">
             <?= !empty($cms['hero_title_en'])
                 ? htmlspecialchars($cms['hero_title_en'], ENT_QUOTES, 'UTF-8')
@@ -75,8 +79,11 @@ try {
               class="inline-flex items-center justify-center px-6 py-3.5 rounded-xl accent-bg accent-cta-shadow text-white text-sm font-bold">
               <?= htmlspecialchars($cms['hero_cta_text'] ?? 'Start ₹1 Trial Test', ENT_QUOTES, 'UTF-8') ?>
             </a>
+            <a href="test-series.php"
+              class="inline-flex items-center justify-center px-5 py-3.5 rounded-xl bg-white border border-[#CBD5E1] hover:border-[#0F766E] text-[#0F172A] text-sm font-bold smooth-200">
+              Explore Test Series &rarr;
+            </a>
           </div>
-        </div>
       </div>
     </div>
   </section>
@@ -330,11 +337,11 @@ try {
           $tRating = max(1, min(5, (int) ($tm['rating'] ?? 5)));
         ?>
         <article data-testimonial-card data-tcategory="<?= $isOfficer ? 'officer' : 'student' ?>"
-                 class="rounded-2xl border p-5 flex flex-col justify-between space-y-4 accent-border-hover <?= $isOfficer ? 'bg-gradient-to-br from-[#F0F9FF] to-[#F8FAFC] border-[#BAE6FD]' : 'bg-[#F8FAFC] border-[#E2E8F0]' ?>">
+                 class="rounded-2xl border p-5 flex flex-col justify-between space-y-4 accent-border-hover <?= $isOfficer ? 'bg-gradient-to-br from-[#F0FDFA] to-[#F8FAFC] border-teal-200' : 'bg-[#F8FAFC] border-[#E2E8F0]' ?>">
           <div class="space-y-3">
             <div class="flex items-center justify-between gap-2">
               <?php if ($isOfficer): ?>
-                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#081833] text-white text-[10px] font-extrabold uppercase tracking-wider">
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#0F172A] text-white text-[10px] font-extrabold uppercase tracking-wider">
                   ★ Selected Officer
                 </span>
               <?php else: ?>
@@ -359,7 +366,7 @@ try {
                    alt="<?= htmlspecialchars($tName, ENT_QUOTES, 'UTF-8') ?>"
                    class="w-10 h-10 rounded-full object-cover border border-[#CBD5E1] shrink-0">
             <?php else: ?>
-              <div class="w-10 h-10 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0 <?= $isOfficer ? 'bg-[#081833] text-white' : 'accent-soft-bg accent-text' ?>">
+              <div class="w-10 h-10 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0 <?= $isOfficer ? 'bg-[#0F172A] text-white' : 'accent-soft-bg accent-text' ?>">
                 <?= htmlspecialchars($tInitials, ENT_QUOTES, 'UTF-8') ?>
               </div>
             <?php endif; ?>

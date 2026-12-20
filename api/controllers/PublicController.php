@@ -213,6 +213,19 @@ class PublicController
 
         logAudit($pdo, (int) $user['id'], 'user.login', 'user', (string) $user['id'], ['login_type' => $loginType]);
 
+        try {
+            require_once __DIR__ . '/../../includes/notification_helper.php';
+            logActivity(
+                $pdo,
+                (int) $user['id'],
+                (string) $user['role_slug'],
+                'user.login',
+                'Signed in (' . $loginType . ') — ' . ($user['email'] ?? ''),
+                false,
+                ADMIN_URL . '/notifications-logs.php'
+            );
+        } catch (Throwable) {}
+
         require_once __DIR__ . '/../../includes/auth_guard.php';
         $redirect = getDashboardUrlByRole((string) $user['role_slug']);
 
@@ -326,6 +339,28 @@ class PublicController
 
             require_once __DIR__ . '/../../includes/auth_guard.php';
             $redirect = getDashboardUrlByRole('student');
+
+            try {
+                require_once __DIR__ . '/../../includes/notification_helper.php';
+                createNotification($pdo, [
+                    'recipient_user_id' => $userId,
+                    'recipient_role' => 'student',
+                    'type' => 'system',
+                    'title' => 'Welcome to PYQLAB!',
+                    'message' => 'Your student account is ready. Explore previous year papers and start practicing.',
+                    'action_url' => BASE_URL . '/subscribed-papers.php',
+                    'actor_user_id' => $userId,
+                ]);
+                logActivity(
+                    $pdo,
+                    $userId,
+                    'student',
+                    'user.register',
+                    'New student registered: ' . $fullName . ' (' . $email . ')',
+                    true,
+                    ADMIN_URL . '/users-students.php'
+                );
+            } catch (Throwable) {}
 
             jsonResponse([
                 'success' => true,

@@ -137,6 +137,29 @@ try {
     unset($_SESSION['checkout_coupon']);
 
     $orderNum = (string) ($order['order_number'] ?: $order['order_uid']);
+
+    try {
+        require_once __DIR__ . '/../includes/notification_helper.php';
+        createNotification($pdo, [
+            'recipient_user_id' => $userId,
+            'recipient_role' => 'student',
+            'type' => 'payment',
+            'title' => 'UPI Payment Submitted',
+            'message' => "UTR {$utrNumber} for order {$orderNum} has been received and is pending verification.",
+            'action_url' => BASE_URL . '/subscribed-papers.php',
+            'actor_user_id' => $userId,
+        ]);
+        logActivity(
+            $pdo,
+            $userId,
+            'student',
+            'upi.utr_submitted',
+            "Order {$orderNum} UTR {$utrNumber} submitted for manual verification",
+            true,
+            ADMIN_URL . '/payments-transactions.php'
+        );
+    } catch (Throwable) {}
+
     echo json_encode([
         'success' => true,
         'order_number' => $orderNum,

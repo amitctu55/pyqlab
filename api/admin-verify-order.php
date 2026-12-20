@@ -226,6 +226,20 @@ try {
             ->execute([(int) $sessionUser['id'], $orderId]);
         $pdo->commit();
 
+        try {
+            require_once __DIR__ . '/../includes/notification_helper.php';
+            $orderNo = (string) ($order['order_number'] ?: $order['order_uid'] ?: ('#' . $orderId));
+            logActivity(
+                $pdo,
+                (int) $sessionUser['id'],
+                (string) ($sessionUser['role_slug'] ?? 'admin'),
+                'upi.approved',
+                "Approved UPI order {$orderNo} for user #" . (int) ($order['user_id'] ?? 0),
+                false,
+                ADMIN_URL . '/payments-transactions.php'
+            );
+        } catch (Throwable) {}
+
         echo json_encode(['success' => true, 'message' => 'Payment approved & courses unlocked for student!']);
         exit;
     }
@@ -241,6 +255,32 @@ try {
          WHERE id = ?"
     )->execute([(int) $sessionUser['id'], $reason, $orderId]);
     $pdo->commit();
+
+    try {
+        require_once __DIR__ . '/../includes/notification_helper.php';
+        $orderNo = (string) ($order['order_number'] ?: $order['order_uid'] ?: ('#' . $orderId));
+        $studentUid = (int) ($order['user_id'] ?? 0);
+        if ($studentUid > 0) {
+            createNotification($pdo, [
+                'recipient_user_id' => $studentUid,
+                'recipient_role' => 'student',
+                'type' => 'payment',
+                'title' => 'UPI Verification Rejected',
+                'message' => "Order {$orderNo} could not be verified: {$reason}",
+                'action_url' => BASE_URL . '/subscribed-papers.php',
+                'actor_user_id' => (int) $sessionUser['id'],
+            ]);
+        }
+        logActivity(
+            $pdo,
+            (int) $sessionUser['id'],
+            (string) ($sessionUser['role_slug'] ?? 'admin'),
+            'upi.rejected',
+            "Rejected UPI order {$orderNo}: {$reason}",
+            false,
+            ADMIN_URL . '/payments-transactions.php'
+        );
+    } catch (Throwable) {}
 
     echo json_encode(['success' => true, 'message' => 'Order rejected. No courses were unlocked.']);
 } catch (Throwable $e) {

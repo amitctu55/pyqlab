@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /admin/
+Disallow: /pyq_ai/admin/
+Disallow: /api/
+Disallow: /pyq_ai/api/

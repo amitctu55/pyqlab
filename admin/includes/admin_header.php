@@ -24,6 +24,7 @@ $navItems = [
     ['file' => 'payment-settings.php', 'label' => 'Payment Settings', 'perms' => ['rbac.view']],
     ['file' => 'email-settings.php', 'label' => 'Email Gateway', 'perms' => ['rbac.view']],
     ['file' => 'email-logs.php', 'label' => 'Email & OTP Logs', 'perms' => ['rbac.view']],
+    ['file' => 'notifications-logs.php', 'label' => 'Notifications & IPs', 'perms' => ['rbac.view']],
     ['file' => 'payments-transactions.php', 'label' => 'Payments & Transactions', 'perms' => ['rbac.view', 'analytics.view']],
     ['file' => 'gst-management.php', 'label' => 'GST Management', 'perms' => ['gst_management']],
     ['file' => 'gallery-achievers.php', 'label' => 'Gallery & Achievers', 'perms' => ['cms.view', 'questions.publish']],
@@ -46,6 +47,7 @@ $hasAnyAdminPerm = static function (?array $user, array $perms): bool {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
   <meta name="csrf-token" content="<?= htmlspecialchars($csrfToken ?? '', ENT_QUOTES, 'UTF-8') ?>">
   <title><?= htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8') ?></title>
   <link rel="icon" type="image/png" href="../assets/images/favicon.png">
@@ -115,4 +117,10 @@ $hasAnyAdminPerm = static function (?array $user, array $perms): bool {
 
   <!-- Main Content -->
   <main class="admin-main p-5 sm:p-8 overflow-y-auto overflow-x-hidden bg-[#EEF2F6]/70">
+    <div class="w-full min-w-0 max-w-7xl mx-auto mb-4 flex items-center justify-end gap-3">
+      <?php
+        $notifBarTheme = 'light';
+        include __DIR__ . '/../../includes/notification_bar.php';
+      ?>
+    </div>
     <div id="tabContent" class="w-full min-w-0 max-w-7xl mx-auto">

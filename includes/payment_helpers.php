@@ -846,6 +846,31 @@ function fulfillPaidOrder(PDO $pdo, int $orderId, string $gatewayPaymentId, stri
         throw $e;
     }
 
+    try {
+        require_once __DIR__ . '/notification_helper.php';
+        $orderCode = (string) ($order['order_number'] ?: $order['order_uid']);
+        createNotification($pdo, [
+            'recipient_user_id' => $userId,
+            'recipient_role' => 'student',
+            'type' => 'payment',
+            'title' => 'Payment Confirmed & Unlocked',
+            'message' => "Order {$orderCode} (₹" . number_format($finalAmount, 2) . ") is confirmed. Your courses are now active.",
+            'action_url' => BASE_URL . '/subscribed-papers.php',
+            'channel_status' => ['in_app' => 'sent'],
+            'actor_user_id' => $userId,
+        ]);
+        createNotification($pdo, [
+            'recipient_user_id' => null,
+            'recipient_role' => 'admin',
+            'type' => 'payment',
+            'title' => "Order Paid: {$orderCode}",
+            'message' => ($student['full_name'] ?? 'Student') . " paid ₹" . number_format($finalAmount, 2) . " via " . ($order['payment_method'] ?? 'Online'),
+            'action_url' => ADMIN_URL . '/payments-transactions.php',
+            'actor_user_id' => $userId,
+        ]);
+        logActivity($pdo, $userId, 'student', 'order.paid', "Order {$orderCode} paid (₹" . number_format($finalAmount, 2) . ')', false, ADMIN_URL . '/payments-transactions.php');
+    } catch (Throwable) {}
+
     $oStmt->execute([$orderId]);
     return $oStmt->fetch() ?: $order;
 }

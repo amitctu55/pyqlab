@@ -643,6 +643,20 @@ class MailerService
                 $safeText !== null ? substr($safeText, 0, 65000) : null,
                 $otpId,
             ]);
+
+            if (!function_exists('createNotification')) {
+                require_once __DIR__ . '/../includes/notification_helper.php';
+            }
+            $isFailed = strtolower($status) !== 'sent';
+            createNotification($this->pdo, [
+                'recipient_user_id' => null,
+                'recipient_role' => 'admin',
+                'type' => 'email',
+                'title' => $isFailed ? ('Email Delivery Failed: ' . $type) : ('Email Sent: ' . $type),
+                'message' => "To: {$recipient} | Subject: {$subject}" . ($isFailed && $errorMessage ? ' | Error: ' . substr($errorMessage, 0, 140) : ''),
+                'action_url' => (defined('ADMIN_URL') ? ADMIN_URL : '/pyq_ai/admin') . '/email-logs.php',
+                'channel_status' => ['email' => $status],
+            ]);
         } catch (Throwable $e) {
             error_log('Failed to write email_logs: ' . $e->getMessage());
         }

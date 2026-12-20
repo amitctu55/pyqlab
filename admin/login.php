@@ -27,6 +27,7 @@ if ($authErrParam === 'session_expired') {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
   <title>PYQLAB Admin — Staff &amp; Super Admin Sign In</title>
   <link rel="icon" type="image/png" href="../assets/images/favicon.png">
   <script src="https://cdn.tailwindcss.com"></script>

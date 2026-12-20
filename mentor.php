@@ -30,6 +30,10 @@ $mentorCsrf = pyqlab_csrf_token();
       </div>
     </div>
     <div class="flex items-center gap-2 text-xs font-bold">
+      <?php
+        $notifBarTheme = 'dark';
+        include __DIR__ . '/includes/notification_bar.php';
+      ?>
       <a href="admin/mentors.php" class="px-3.5 py-2 rounded-xl bg-[#14533D] hover:bg-white/15 transition">Admin Mentor Console</a>
       <a href="admin/logout.php" class="px-3.5 py-2 rounded-xl bg-red-600/85 hover:bg-red-600 transition">Sign Out</a>
     </div>

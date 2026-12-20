@@ -92,7 +92,7 @@ try {
                 }
             }
 
-            $mChk = $pdo->prepare('SELECT id, full_name FROM mentors WHERE id = ? AND is_active = 1 LIMIT 1');
+            $mChk = $pdo->prepare('SELECT id, user_id, full_name FROM mentors WHERE id = ? AND is_active = 1 LIMIT 1');
             $mChk->execute([$mentorId]);
             $mentor = $mChk->fetch();
             if (!$mentor) {
@@ -109,6 +109,29 @@ try {
 
             $pdo->prepare('INSERT INTO mentorship_messages (request_id, sender_user_id, sender_role, message_text) VALUES (?, ?, "STUDENT", ?)')
                 ->execute([$reqId, $userId, $topicSummary]);
+
+            try {
+                require_once __DIR__ . '/../includes/notification_helper.php';
+                $mentorUserId = !empty($mentor['user_id']) ? (int) $mentor['user_id'] : null;
+                createNotification($pdo, [
+                    'recipient_user_id' => $mentorUserId,
+                    'recipient_role' => 'mentor',
+                    'type' => 'booking',
+                    'title' => 'New Mentorship Booking Request',
+                    'message' => "Student requested {$sessionType} ({$targetExam}) for {$preferredSlot}.",
+                    'action_url' => BASE_URL . '/mentor.php',
+                    'actor_user_id' => $userId,
+                ]);
+                logActivity(
+                    $pdo,
+                    $userId,
+                    'student',
+                    'mentor.booking_created',
+                    "Booked mentor {$mentor['full_name']} for {$preferredSlot}",
+                    true,
+                    ADMIN_URL . '/mentors.php'
+                );
+            } catch (Throwable) {}
 
             $sendJson(['success' => true, 'request_id' => $reqId, 'message' => 'Mentorship request sent to ' . $mentor['full_name'] . '!']);
 
@@ -181,6 +204,32 @@ try {
             $senderRole = $isStaff ? ($roleSlug === 'super_admin' || $roleSlug === 'admin' ? 'ADMIN' : 'MENTOR') : 'STUDENT';
             $pdo->prepare('INSERT INTO mentorship_messages (request_id, sender_user_id, sender_role, message_type, message_text) VALUES (?, ?, ?, "text", ?)')
                 ->execute([$reqId, $userId, $senderRole, $msgText]);
+
+            try {
+                require_once __DIR__ . '/../includes/notification_helper.php';
+                if ($senderRole === 'STUDENT') {
+                    createNotification($pdo, [
+                        'recipient_user_id' => null,
+                        'recipient_role' => 'mentor',
+                        'type' => 'booking',
+                        'title' => 'New Student Message',
+                        'message' => mb_substr($msgText, 0, 140),
+                        'action_url' => BASE_URL . '/mentor.php',
+                        'actor_user_id' => $userId,
+                    ]);
+                } else {
+                    createNotification($pdo, [
+                        'recipient_user_id' => (int) $reqRow['student_id'],
+                        'recipient_role' => 'student',
+                        'type' => 'booking',
+                        'title' => 'Mentor Replied to Your Request',
+                        'message' => mb_substr($msgText, 0, 140),
+                        'action_url' => BASE_URL . '/student.php',
+                        'actor_user_id' => $userId,
+                    ]);
+                }
+            } catch (Throwable) {}
+
             $sendJson(['success' => true, 'message' => 'Message posted.']);
 
         // Mentor Portal endpoints (MENTOR / ADMIN roles)
@@ -223,7 +272,7 @@ try {
                 $sendJson(['success' => false, 'error' => 'Invalid status.'], 422);
             }
 
-            $oldStmt = $pdo->prepare('SELECT status, mentor_id FROM mentorship_requests WHERE id = ? LIMIT 1');
+            $oldStmt = $pdo->prepare('SELECT student_id, status, mentor_id FROM mentorship_requests WHERE id = ? LIMIT 1');
             $oldStmt->execute([$reqId]);
             $oldRow = $oldStmt->fetch();
             if (!$oldRow) {
@@ -244,6 +293,21 @@ try {
                 $pdo->prepare('UPDATE mentorship_requests SET chat_connection_status = "idle" WHERE id = ?')->execute([$reqId]);
                 $pdo->prepare('UPDATE mentors SET sessions_completed = sessions_completed + 1 WHERE id = ?')->execute([(int) $oldRow['mentor_id']]);
             }
+
+            try {
+                require_once __DIR__ . '/../includes/notification_helper.php';
+                createNotification($pdo, [
+                    'recipient_user_id' => (int) $oldRow['student_id'],
+                    'recipient_role' => 'student',
+                    'type' => 'booking',
+                    'title' => 'Mentorship Session ' . $status,
+                    'message' => 'Your mentorship session status was updated to ' . $status . ($preferredSlot !== '' ? " (Slot: {$preferredSlot})" : '') . '.',
+                    'action_url' => BASE_URL . '/student.php',
+                    'actor_user_id' => $userId,
+                ]);
+                logActivity($pdo, $userId, (string) $roleSlug, 'mentor.request_updated', "Request #{$reqId} updated to {$status}", false, ADMIN_URL . '/mentors.php');
+            } catch (Throwable) {}
+
             $sendJson(['success' => true, 'message' => 'Session updated to ' . $status]);
 
         default:

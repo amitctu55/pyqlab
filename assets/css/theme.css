@@ -1,12 +1,38 @@
-/* PYQLAB Unique Theme Layer: Light Green + Orange + Multi-Colour Academic Lab */
+/* PYQLAB Unified EdTech Design System Tokens */
 
 :root {
-  --pyq-mint: #F0FDF4;
+  --brand-primary: #0F766E;
+  --brand-primary-hover: #0D9488;
+  --brand-primary-soft: #F0FDFA;
+  --brand-accent: #F97316;
+  --surface-bg: #F8FAFC;
+  --card-bg: #FFFFFF;
+  --sidebar-bg: #0F172A;
+  --sidebar-surface: #1E293B;
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-text: #CBD5E1;
+  --sidebar-active-bg: rgba(20, 184, 166, 0.14);
+  --sidebar-active-text: #FFFFFF;
+  --text-primary: #0F172A;
+  --text-muted: #475569;
+  --border-subtle: #E2E8F0;
+
+  --pyq-mint: #F0FDFA;
   --pyq-emerald: #10B981;
   --pyq-orange: #F97316;
   --pyq-teal: #14B8A6;
   --pyq-violet: #8B5CF6;
 }
+
+/* Subtle thin scrollbar for sidebars */
+.sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+}
+.sidebar-scroll::-webkit-scrollbar { width: 4px; }
+.sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
+.sidebar-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 9999px; }
+.sidebar-scroll:hover::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.45); }
 
 /* Subtle Academic Dot-Grid Background */
 .bg-lab-grid {

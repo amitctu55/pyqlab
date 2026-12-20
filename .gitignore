@@ -4,12 +4,37 @@ uploads/*
 !uploads/gallery/.gitkeep
 !uploads/achievers/.gitkeep
 !uploads/mentors/.gitkeep
+!uploads/.htaccess
 
 # OS & Logs
 .DS_Store
 Thumbs.db
 *.log
-.env
+*.tmp
+*.bak
+*.old
+*.orig
+*.swp
 
+# Environment & Secrets
+.env
+.env.*
+!.env.example
 config/env.prod.php
+config/secrets.php
+
+# Database dumps & archives (keep schema/migration .sql files)
+*_dump.sql
+*_dump.zip
+*.sqlite
+*.sqlite3
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+database/pyq_ai_live_dump.sql
 database/upchar5510_pyqlab_dump.*
+
+# Debug / Diagnostic scripts
+phpinfo.php
+info.php
