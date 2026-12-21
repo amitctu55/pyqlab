@@ -74,6 +74,10 @@ try {
             $account = findStudentAccount($pdo, $identifier);
             if (!$account || !password_verify($password, (string) $account['password_hash'])) {
                 pyqlab_record_login_failure($pdo, $identifier, $clientIp);
+                try {
+                    require_once __DIR__ . '/../includes/AuditService.php';
+                    AuditService::logActivity($pdo, $account ? (int) $account['id'] : null, 'student', 'auth.login_failed', "Failed student login attempt for {$identifier}", true);
+                } catch (Throwable) {}
                 errorResponse('Invalid email/mobile or password.', 401);
             }
             if (($account['status'] ?? 'active') !== 'active') {
@@ -101,6 +105,11 @@ try {
             }
 
             $token = generateJwt(['sub' => (int) $account['id'], 'role' => (string) ($account['role_slug'] ?? 'student')], $config['jwt_secret'], (int) ($config['jwt_ttl'] ?? 604800));
+
+            try {
+                require_once __DIR__ . '/../includes/AuditService.php';
+                AuditService::logActivity($pdo, (int) $account['id'], 'student', 'auth.login', 'Student signed in: ' . ($account['email'] ?? ''));
+            } catch (Throwable) {}
 
             jsonResponse([
                 'success' => true,
@@ -158,6 +167,11 @@ try {
                 }
                 throw $txErr;
             }
+
+            try {
+                require_once __DIR__ . '/../includes/ReferralService.php';
+                ReferralService::applySignupReferral($pdo, $newUserId, $email, $phone !== '' ? $phone : null, trim((string) ($b['referral_code'] ?? '')));
+            } catch (Throwable) {}
 
             $_SESSION['user_id'] = $newUserId;
             $_SESSION['student_id'] = $newUserId;

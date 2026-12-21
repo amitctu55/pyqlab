@@ -650,10 +650,15 @@ class MailerService
             $isFailed = strtolower($status) !== 'sent';
             createNotification($this->pdo, [
                 'recipient_user_id' => null,
+                'recipient' => $recipient,
                 'recipient_role' => 'admin',
                 'type' => 'email',
-                'title' => $isFailed ? ('Email Delivery Failed: ' . $type) : ('Email Sent: ' . $type),
-                'message' => "To: {$recipient} | Subject: {$subject}" . ($isFailed && $errorMessage ? ' | Error: ' . substr($errorMessage, 0, 140) : ''),
+                'channel' => 'email',
+                'title' => $isFailed ? ('Email Delivery Failed: ' . $subject) : $subject,
+                'message' => $safeText !== null && trim($safeText) !== '' ? $safeText : ("To: {$recipient} | Subject: {$subject}"),
+                'html_body' => $safeHtml,
+                'status' => $isFailed ? 'failed' : 'sent',
+                'error_log' => $errorMessage,
                 'action_url' => (defined('ADMIN_URL') ? ADMIN_URL : '/pyq_ai/admin') . '/email-logs.php',
                 'channel_status' => ['email' => $status],
             ]);

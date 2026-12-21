@@ -99,6 +99,24 @@ function logAudit(PDO $pdo, ?int $userId, string $action, string $entityType, ?s
         $details ? json_encode($details, JSON_UNESCAPED_UNICODE) : null,
         $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1',
     ]);
+
+    if ($action !== 'user.login') {
+        try {
+            require_once __DIR__ . '/../includes/AuditService.php';
+            $role = 'SYSTEM';
+            if ($userId !== null && $userId > 0) {
+                $rStmt = $pdo->prepare('SELECT r.slug FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1');
+                $rStmt->execute([$userId]);
+                $role = (string) ($rStmt->fetchColumn() ?: ($_SESSION['staff_role'] ?? 'staff'));
+            }
+            $summary = $entityType . ($entityId !== null ? " #{$entityId}" : '');
+            if ($details) {
+                $summary .= ' — ' . json_encode($details, JSON_UNESCAPED_UNICODE);
+            }
+            $notifyAdmins = str_starts_with($action, 'rbac.') || str_starts_with($action, 'staff.') || str_starts_with($action, 'report.');
+            AuditService::logActivity($pdo, $userId, $role, $action, mb_substr($summary, 0, 500), $notifyAdmins);
+        } catch (Throwable) {}
+    }
 }
 
 function slugify(string $text): string

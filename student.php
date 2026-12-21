@@ -393,8 +393,14 @@ $remainingQuestionsCount = max(0, $totalSubscribedQuestions - $attemptedQuestion
   </div>
 </section>
 
-<!-- 2. Upgraded KPI Stats Strip (4 Cards) -->
-<section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+<!-- 2. Upgraded KPI Stats Strip (5 Cards) -->
+<?php
+  require_once __DIR__ . '/includes/ReferralService.php';
+  $stuRefBal = ReferralService::getUserBalance($pdo, $userId);
+  $stuRefCfg = ReferralService::getSettings($pdo);
+  $stuRefVal = round($stuRefBal * max(0.01, (float) ($stuRefCfg['point_value_inr'] ?? 1.00)), 2);
+?>
+<section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
   <!-- Active Subscriptions -->
   <div class="stu-card p-5 flex flex-col justify-between space-y-2">
     <div class="flex items-center justify-between">
@@ -449,6 +455,16 @@ $remainingQuestionsCount = max(0, $totalSubscribedQuestions - $attemptedQuestion
       <?= $latestPercentile !== null ? 'Latest test percentile' : 'Start today to build your streak' ?>
     </div>
   </div>
+
+  <!-- Referral Points -->
+  <a href="student_referrals.php" class="stu-card p-5 flex flex-col justify-between space-y-2 hover:border-[#0F766E]/40 transition">
+    <div class="flex items-center justify-between">
+      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Referral Points</span>
+      <span class="w-8 h-8 rounded-lg bg-teal-50 text-[#0F766E] flex items-center justify-center text-sm">🎁</span>
+    </div>
+    <div class="text-2xl font-black text-[#0F766E]"><?= number_format($stuRefBal) ?> <span class="text-xs font-bold text-slate-400">pts</span></div>
+    <div class="text-[11px] font-semibold text-slate-500">Worth ₹<?= number_format($stuRefVal, 2) ?> &bull; Refer &amp; Earn &rarr;</div>
+  </a>
 </section>
 
 <!-- 3. Visual Progress Report Section (Chart.js Diagrams) -->

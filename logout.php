@@ -12,6 +12,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+$logoutUserId = !empty($_SESSION['student_id']) ? (int) $_SESSION['student_id'] : (!empty($_SESSION['staff_id']) ? (int) $_SESSION['staff_id'] : null);
+$logoutRole = (string) ($_SESSION['role_slug'] ?? (!empty($_SESSION['staff_role']) ? $_SESSION['staff_role'] : 'student'));
+if ($logoutUserId !== null) {
+    try {
+        require_once __DIR__ . '/includes/AuditService.php';
+        AuditService::logActivity($pdo, $logoutUserId, $logoutRole, 'auth.logout', 'User signed out');
+    } catch (Throwable) {}
+}
+
 $_SESSION = [];
 if (ini_get('session.use_cookies')) {
     $params = session_get_cookie_params();

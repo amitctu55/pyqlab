@@ -87,6 +87,10 @@ function logResetAudit(PDO $pdo, ?int $userId, string $action, string $ipAddress
     } catch (Throwable $e) {
         error_log('Modal reset audit log skipped: ' . $e->getMessage());
     }
+    try {
+        require_once __DIR__ . '/../includes/AuditService.php';
+        AuditService::logActivity($pdo, $userId, 'student', $action, "Password reset flow: {$action}", str_contains($action, 'completed'));
+    } catch (Throwable) {}
 }
 
 $mailer = new MailerService($pdo);

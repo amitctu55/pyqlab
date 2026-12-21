@@ -85,6 +85,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $editId,
                     ]);
                     $flashOk = "Coupon '{$code}' updated successfully.";
+                    require_once __DIR__ . '/../includes/AuditService.php';
+                    AuditService::logActivity($pdo, (int) ($sessionUser['id'] ?? 0) ?: null, (string) ($sessionUser['role_slug'] ?? 'admin'), 'coupon.updated', "Updated coupon {$code} (#{$editId})");
                 } else {
                     $chk = $pdo->prepare('SELECT id FROM coupons WHERE code = ? LIMIT 1');
                     $chk->execute([$code]);
@@ -102,6 +104,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $usageLimit, $perUserLimit, $scope, $applicableIdsJson, $validFrom, $validUntil, $status,
                     ]);
                     $flashOk = "Coupon '{$code}' created successfully.";
+                    require_once __DIR__ . '/../includes/AuditService.php';
+                    AuditService::logActivity($pdo, (int) ($sessionUser['id'] ?? 0) ?: null, (string) ($sessionUser['role_slug'] ?? 'admin'), 'coupon.created', "Created coupon {$code} ({$discType} {$discVal})");
                 }
             } elseif ($action === 'toggle_status') {
                 $cid = (int) ($_POST['coupon_id'] ?? 0);
@@ -109,6 +113,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->prepare("UPDATE coupons SET status = IF(status = 'active', 'inactive', 'active') WHERE id = ?")
                         ->execute([$cid]);
                     $flashOk = 'Coupon status updated.';
+                    require_once __DIR__ . '/../includes/AuditService.php';
+                    AuditService::logActivity($pdo, (int) ($sessionUser['id'] ?? 0) ?: null, (string) ($sessionUser['role_slug'] ?? 'admin'), 'coupon.toggled', "Toggled status for coupon #{$cid}");
                 }
             } elseif ($action === 'delete_coupon') {
                 $cid = (int) ($_POST['coupon_id'] ?? 0);
@@ -116,6 +122,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->prepare('DELETE FROM coupon_usages WHERE coupon_id = ?')->execute([$cid]);
                     $pdo->prepare('DELETE FROM coupons WHERE id = ?')->execute([$cid]);
                     $flashOk = 'Coupon deleted permanently.';
+                    require_once __DIR__ . '/../includes/AuditService.php';
+                    AuditService::logActivity($pdo, (int) ($sessionUser['id'] ?? 0) ?: null, (string) ($sessionUser['role_slug'] ?? 'admin'), 'coupon.deleted', "Deleted coupon #{$cid}", true);
                 }
             }
         } catch (Throwable $e) {

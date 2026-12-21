@@ -404,6 +404,24 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
           <div id="couponErr" class="hidden text-xs font-semibold text-red-600"></div>
         </div>
 
+        <?php
+          require_once __DIR__ . '/includes/ReferralService.php';
+          $coRefCfg = ReferralService::getSettings($pdo);
+          $coPtVal = max(0.01, (float) ($coRefCfg['point_value_inr'] ?? 1.00));
+          $coRedeemablePts = ReferralService::getMaxRedeemablePoints($pdo, $userId, $netAfterDiscount ?? $subtotal);
+        ?>
+        <?php if ($coRedeemablePts > 0): ?>
+          <div class="border-t border-slate-200 pt-3">
+            <label class="flex items-center justify-between gap-2 p-3 rounded-xl bg-teal-50/60 border border-teal-200 cursor-pointer text-xs">
+              <span class="flex items-center gap-2 font-bold text-[#0A3D2E]">
+                <input type="checkbox" id="useReferralPointsChk" class="w-4 h-4 accent-[#0F766E]">
+                Redeem Referral Points (<?= number_format($coRedeemablePts) ?> pts available)
+              </span>
+              <span class="font-extrabold text-[#0F766E]">-₹<?= number_format($coRedeemablePts * $coPtVal, 2) ?></span>
+            </label>
+          </div>
+        <?php endif; ?>
+
         <!-- Price Breakdown -->
         <div class="border-t border-slate-200 pt-4 space-y-2 text-xs">
           <div class="flex justify-between text-slate-600">
@@ -868,6 +886,7 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
             direct_type: directType,
             direct_id: directId,
             coupon_code: couponCode,
+            use_referral_points: document.getElementById('useReferralPointsChk')?.checked ? 1 : 0,
             payment_mode: selectedMode,
             buyer_state: document.getElementById('buyerStateSelect')?.value || gstCfg.seller_state,
             buyer_gstin: (document.getElementById('buyerGstinInput')?.value || '').trim().toUpperCase()

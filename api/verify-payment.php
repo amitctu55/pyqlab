@@ -59,6 +59,17 @@ $statusReq = strtolower(trim((string) ($input['status'] ?? 'paid')));
 if (in_array($statusReq, ['failed', 'cancelled'], true)) {
     $pdo->prepare("UPDATE orders SET status = 'failed', payment_status = 'failed' WHERE id = ? AND payment_status != 'paid'")
         ->execute([$orderId]);
+    try {
+        require_once __DIR__ . '/../includes/AuditService.php';
+        AuditService::logActivity(
+            $pdo,
+            !empty($order['user_id']) ? (int) $order['user_id'] : null,
+            'student',
+            'payment.failed',
+            "Payment {$statusReq} for Order #{$orderId}",
+            true
+        );
+    } catch (Throwable) {}
     http_response_code(200);
     echo json_encode([
         'success' => false,
@@ -103,6 +114,17 @@ $expectedSignature = hash_hmac('sha256', $gatewayOrderId . '|' . $gatewayPayment
 if (!hash_equals($expectedSignature, $signature)) {
     $pdo->prepare("UPDATE orders SET status = 'failed', payment_status = 'failed' WHERE id = ? AND payment_status != 'paid'")
         ->execute([$orderId]);
+    try {
+        require_once __DIR__ . '/../includes/AuditService.php';
+        AuditService::logActivity(
+            $pdo,
+            !empty($order['user_id']) ? (int) $order['user_id'] : null,
+            'student',
+            'payment.signature_failed',
+            "Payment signature verification failed for Order #{$orderId}",
+            true
+        );
+    } catch (Throwable) {}
     http_response_code(400);
     echo json_encode(['success' => false, 'error' => 'Payment signature verification failed.']);
     exit;
@@ -110,6 +132,17 @@ if (!hash_equals($expectedSignature, $signature)) {
 
 try {
     $paidOrder = fulfillPaidOrder($pdo, $orderId, $gatewayPaymentId, $signature, session_id());
+    try {
+        require_once __DIR__ . '/../includes/AuditService.php';
+        $invNo = (string) ($paidOrder['invoice_number'] ?? $paidOrder['order_number'] ?? $orderId);
+        AuditService::logActivity(
+            $pdo,
+            !empty($order['user_id']) ? (int) $order['user_id'] : null,
+            'student',
+            'invoice.generated',
+            "Payment verified & GST invoice generated ({$invNo}) for Order #{$orderId}"
+        );
+    } catch (Throwable) {}
 } catch (Throwable $e) {
     http_response_code(500);
     echo json_encode(['success' => false, 'error' => 'Order fulfillment failed: ' . $e->getMessage()]);

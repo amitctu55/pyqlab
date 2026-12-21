@@ -122,6 +122,8 @@ try {
 
                 $mStmt = $pdo->prepare('SELECT * FROM mentors WHERE id = ? LIMIT 1');
                 $mStmt->execute([$id]);
+                require_once __DIR__ . '/../includes/AuditService.php';
+                AuditService::logActivity($pdo, (int) ($user['id'] ?? 0) ?: null, (string) ($user['role_slug'] ?? 'admin'), 'mentor.updated', "Updated mentor #{$id} ({$fullName})");
                 $sendJson(['success' => true, 'mentor' => $mStmt->fetch(), 'message' => 'Mentor updated.']);
             } else {
                 $stmt = $pdo->prepare(
@@ -133,6 +135,8 @@ try {
 
                 $mStmt = $pdo->prepare('SELECT * FROM mentors WHERE id = ? LIMIT 1');
                 $mStmt->execute([$newId]);
+                require_once __DIR__ . '/../includes/AuditService.php';
+                AuditService::logActivity($pdo, (int) ($user['id'] ?? 0) ?: null, (string) ($user['role_slug'] ?? 'admin'), 'mentor.created', "Created mentor #{$newId} ({$fullName})");
                 $sendJson(['success' => true, 'id' => $newId, 'mentor' => $mStmt->fetch(), 'message' => 'Mentor created.']);
             }
 
@@ -149,6 +153,8 @@ try {
             }
             $nextActive = ((int) $current === 1) ? 0 : 1;
             $pdo->prepare('UPDATE mentors SET is_active = ? WHERE id = ?')->execute([$nextActive, $id]);
+            require_once __DIR__ . '/../includes/AuditService.php';
+            AuditService::logActivity($pdo, (int) ($user['id'] ?? 0) ?: null, (string) ($user['role_slug'] ?? 'admin'), 'mentor.toggled', "Mentor #{$id} set active={$nextActive}");
             $sendJson([
                 'success' => true,
                 'is_active' => $nextActive,
@@ -169,6 +175,8 @@ try {
             }
             $upd = $pdo->prepare('UPDATE mentorship_requests SET mentor_id = ? WHERE id = ?');
             $upd->execute([$mentorId, $reqId]);
+            require_once __DIR__ . '/../includes/AuditService.php';
+            AuditService::logActivity($pdo, (int) ($user['id'] ?? 0) ?: null, (string) ($user['role_slug'] ?? 'admin'), 'mentor.assigned', "Assigned mentor #{$mentorId} to request #{$reqId}");
             $sendJson(['success' => true, 'message' => 'Mentor assigned to request.']);
 
         case 'update_request_status':
@@ -190,6 +198,8 @@ try {
                 $pdo->prepare('UPDATE mentors SET sessions_completed = sessions_completed + 1 WHERE id = ?')
                     ->execute([(int) $oldRow['mentor_id']]);
             }
+            require_once __DIR__ . '/../includes/AuditService.php';
+            AuditService::logActivity($pdo, (int) ($user['id'] ?? 0) ?: null, (string) ($user['role_slug'] ?? 'admin'), 'mentor.request_status', "Mentorship request #{$reqId} updated to {$status}");
             $sendJson(['success' => true, 'message' => 'Request status updated to ' . $status]);
 
         case 'export_csv':

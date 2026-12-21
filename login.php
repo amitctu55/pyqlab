@@ -2,6 +2,9 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/auth_guard.php';
+require_once __DIR__ . '/includes/ReferralService.php';
+ReferralService::captureReferralFromRequest();
+$capturedRefCode = ReferralService::getCapturedReferralCode();
 
 if ($sessionUser && ($sessionUser['status'] ?? '') === 'active' && ($sessionUser['role_slug'] ?? '') !== 'student') {
     header('Location: ' . getDashboardUrlByRole((string) $sessionUser['role_slug']));
@@ -15,7 +18,7 @@ if (!empty($_SESSION['student']) || !empty($_SESSION['student_id'])) {
 
 $authError = '';
 $authSuccess = '';
-$activeTab = ($_GET['tab'] ?? '') === 'register' ? 'register' : 'login';
+$activeTab = (($_GET['tab'] ?? '') === 'register' || (!empty($_GET['ref']) && ($_GET['tab'] ?? '') !== 'login')) ? 'register' : 'login';
 
 // Native PHP POST fallback handler (works even if JS/fetch is interrupted)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -53,6 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $userId = (int) $pdo->lastInsertId();
                     }
                     $pdo->commit();
+                    ReferralService::applySignupReferral($pdo, $userId, $email, null, trim((string) ($_POST['referral_code'] ?? '')));
 
                     session_regenerate_id(true);
                     $_SESSION['user_id'] = $userId;
@@ -194,6 +198,13 @@ require_once __DIR__ . '/includes/public_header.php';
           <input type="password" id="regPassword" name="register_password" required minlength="6" placeholder="Min 6 characters"
             class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E2E8F0] outline-none text-sm text-[#0F172A]">
         </div>
+        <div>
+          <label class="block text-[11px] font-bold text-[#475569] uppercase tracking-[0.06em] mb-1">Referral Code <span class="text-slate-400 font-semibold">(Optional)</span></label>
+          <input type="text" id="regReferralCode" name="referral_code" maxlength="24"
+            value="<?= htmlspecialchars($capturedRefCode, ENT_QUOTES, 'UTF-8') ?>"
+            placeholder="Enter friend's referral code"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E2E8F0] outline-none text-sm font-mono uppercase text-[#0F172A]">
+        </div>
         <p class="text-[11px] text-[#64748B] leading-relaxed">
           By proceeding, you agree to our
           <a href="terms-and-conditions.php" class="font-bold text-[#0F172A] underline">Terms &amp; Conditions</a>
@@ -277,6 +288,7 @@ require_once __DIR__ . '/includes/public_header.php';
           full_name: document.getElementById('regName').value.trim(),
           email: document.getElementById('regEmail').value.trim(),
           password: document.getElementById('regPassword').value,
+          referral_code: document.getElementById('regReferralCode').value.trim(),
         })
       });
       const rawText = await response.text();

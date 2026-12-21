@@ -67,6 +67,9 @@ try {
     $insStmt->execute([$studentRoleId, $fullName, $email, $passwordHash]);
     $userId = (int) $pdo->lastInsertId();
 
+    require_once __DIR__ . '/../includes/ReferralService.php';
+    ReferralService::applySignupReferral($pdo, $userId, $email, null, trim((string) ($body['referral_code'] ?? '')));
+
     $token = generateJwt(
         ['sub' => $userId, 'role' => 'student'],
         $config['jwt_secret'],

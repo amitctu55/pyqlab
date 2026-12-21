@@ -37,7 +37,7 @@ try {
     if ($candidateIds) {
         // Prefer staff session if explicitly on an admin/mentor page or staff_id is set
         $stmt = $pdo->prepare(
-            'SELECT u.id, u.full_name, u.email, u.status, r.slug AS role_slug
+            'SELECT u.id, u.role_id, u.full_name, u.email, u.status, r.slug AS role_slug
              FROM users u
              JOIN roles r ON r.id = u.role_id
              WHERE u.id = ? AND u.status = "active"
@@ -58,8 +58,14 @@ try {
     }
 
     $userId = (int) $userRow['id'];
-    $role = pyqlabNormalizeNotifRole((string) ($userRow['role_slug'] ?? 'student'));
-    $isAdmin = in_array($role, ['admin', 'super_admin'], true);
+    $rawRoleSlug = strtolower((string) ($userRow['role_slug'] ?? 'student'));
+    $role = pyqlabNormalizeNotifRole($rawRoleSlug);
+    $pStmt = $pdo->prepare(
+        'SELECT p.slug FROM permissions p JOIN role_permissions rp ON rp.permission_id = p.id WHERE rp.role_id = ?'
+    );
+    $pStmt->execute([(int) $userRow['role_id']]);
+    $userPerms = $pStmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
+    $isAdmin = in_array($rawRoleSlug, ['super_admin', 'admin'], true) || in_array('view_notifications_logs', $userPerms, true);
 
     ensureNotificationsSchema($pdo);
 
@@ -73,7 +79,7 @@ try {
             $filter = 'all';
         }
         if ($filter === 'logs' && !$isAdmin) {
-            $filter = 'all';
+            $sendJson(['success' => false, 'error' => 'Forbidden: view_notifications_logs permission required.'], 403);
         }
 
         $limit = max(1, min(50, (int) ($_GET['limit'] ?? 15)));
@@ -149,6 +155,36 @@ try {
             $sendJson([
                 'success' => true,
                 'marked_count' => $affected,
+                'unread_count' => 0,
+            ]);
+        }
+
+        if ($action === 'mark_read_global') {
+            if (!$isAdmin) {
+                $sendJson(['success' => false, 'error' => 'Forbidden: view_notifications_logs permission required.'], 403);
+            }
+            $notifId = (int) ($body['id'] ?? 0);
+            if ($notifId <= 0) {
+                $sendJson(['success' => false, 'error' => 'Invalid notification ID.'], 422);
+            }
+            $uStmt = $pdo->prepare('UPDATE notifications SET is_read = 1, read_at = COALESCE(read_at, NOW()) WHERE id = ?');
+            $uStmt->execute([$notifId]);
+            $unreadCount = (int) $pdo->query('SELECT COUNT(*) FROM notifications WHERE is_read = 0')->fetchColumn();
+            $sendJson([
+                'success' => true,
+                'updated' => $uStmt->rowCount() > 0,
+                'unread_count' => $unreadCount,
+            ]);
+        }
+
+        if ($action === 'mark_all_read_global') {
+            if (!$isAdmin) {
+                $sendJson(['success' => false, 'error' => 'Forbidden: view_notifications_logs permission required.'], 403);
+            }
+            $uStmt = $pdo->exec('UPDATE notifications SET is_read = 1, read_at = NOW() WHERE is_read = 0');
+            $sendJson([
+                'success' => true,
+                'marked_count' => (int) $uStmt,
                 'unread_count' => 0,
             ]);
         }

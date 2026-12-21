@@ -129,12 +129,32 @@ $orderUid = 'PYQ-' . strtoupper(substr(bin2hex(random_bytes(5)), 0, 10));
 
 $pdo->beginTransaction();
 try {
+    $refPtsUsed = 0;
+    $refDiscount = 0.0;
+    if (!empty($input['use_referral_points']) && $netAfterDiscount > 0.0) {
+        require_once __DIR__ . '/../includes/ReferralService.php';
+        $refCfg = ReferralService::getSettings($pdo);
+        $ptVal = max(0.01, (float) ($refCfg['point_value_inr'] ?? 1.00));
+        $refPtsUsed = ReferralService::getMaxRedeemablePoints($pdo, $userId, $netAfterDiscount, true);
+        if ($refPtsUsed > 0) {
+            $refDiscount = round($refPtsUsed * $ptVal, 2);
+            $netAfterDiscount = max(0.0, round($netAfterDiscount - $refDiscount, 2));
+            $gst = calculateOrderGst($netAfterDiscount, $settings, $buyerState);
+            $finalAmount = (float) $gst['final_amount'];
+            if ($finalAmount <= 0.0) {
+                $gatewayName = 'free_coupon';
+                $paymentMethodLabel = 'Referral Points / Discount (Free)';
+                $initialStatus = 'pending';
+            }
+        }
+    }
+
     $oIns = $pdo->prepare(
         "INSERT INTO orders
             (order_uid, order_number, user_id, subtotal, subtotal_amount, coupon_id, coupon_code,
-             discount_amount, taxable_amount, gst_rate, cgst_amount, sgst_amount, igst_amount, gst_total,
+             discount_amount, referral_points_used, referral_discount_amount, taxable_amount, gst_rate, cgst_amount, sgst_amount, igst_amount, gst_total,
              buyer_state, buyer_gstin, total_amount, final_amount, payment_method, gateway_name, status, payment_status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
     $oIns->execute([
         $orderUid,
@@ -145,6 +165,8 @@ try {
         $couponId,
         $couponCode,
         $discount,
+        $refPtsUsed,
+        $refDiscount,
         $gst['taxable_amount'],
         $gst['gst_rate'],
         $gst['cgst_amount'],
@@ -161,6 +183,30 @@ try {
         $initialStatus,
     ]);
     $orderId = (int) $pdo->lastInsertId();
+
+    if ($refPtsUsed > 0) {
+        ReferralService::adjustPoints(
+            $pdo,
+            $userId,
+            'debit',
+            $refPtsUsed,
+            'checkout_redeem',
+            'order:' . $orderId,
+            "Redeemed {$refPtsUsed} pts (₹{$refDiscount}) on Order {$orderUid}",
+            $userId
+        );
+    }
+
+    try {
+        require_once __DIR__ . '/../includes/AuditService.php';
+        AuditService::logActivity(
+            $pdo,
+            $userId,
+            'student',
+            'payment.initiated',
+            "Order {$orderUid} initiated (₹" . number_format($finalAmount, 2) . ", {$gatewayName})"
+        );
+    } catch (Throwable) {}
 
     $oiIns = $pdo->prepare('INSERT INTO order_items (order_id, item_type, item_id, item_title, unit_price) VALUES (?, ?, ?, ?, ?)');
     foreach ($items as $it) {

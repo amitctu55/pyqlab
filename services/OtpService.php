@@ -138,6 +138,15 @@ class OtpService
             $otpId
         );
 
+        require_once __DIR__ . '/../includes/AuditService.php';
+        \AuditService::logActivity(
+            $this->pdo,
+            (int) $user['id'],
+            (string) ($user['role_slug'] ?? 'student'),
+            'auth.otp_dispatched',
+            "Email OTP ({$purpose}) to {$email}: " . (!empty($mailResult['success']) ? 'sent' : 'failed')
+        );
+
         if (!$mailResult['success']) {
             return [
                 'success' => false,

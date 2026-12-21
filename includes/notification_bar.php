@@ -11,6 +11,8 @@ if (!function_exists('pyqlabNormalizeNotifRole')) {
 $notifBarTheme = isset($notifBarTheme) && $notifBarTheme === 'dark' ? 'dark' : 'light';
 $notifCsrf = function_exists('pyqlab_csrf_token') ? pyqlab_csrf_token() : '';
 $notifApiUrl = (defined('BASE_URL') ? BASE_URL : '/pyq_ai') . '/api/notifications.php';
+$notifFetchUrl = (defined('BASE_URL') ? BASE_URL : '/pyq_ai') . '/api/fetch-notifications.php';
+$notifDismissUrl = (defined('BASE_URL') ? BASE_URL : '/pyq_ai') . '/api/dismiss-notification.php';
 $notifLogsPageUrl = (defined('ADMIN_URL') ? ADMIN_URL : '/pyq_ai/admin') . '/notifications-logs.php';
 
 $notifRawRole = '';
@@ -99,6 +101,8 @@ $notifBtnClasses = $notifBarTheme === 'dark'
   window.__pyqNotifInitialized = true;
 
   var API_URL = <?= json_encode($notifApiUrl, JSON_UNESCAPED_SLASHES) ?>;
+  var FETCH_POPUP_URL = <?= json_encode($notifFetchUrl, JSON_UNESCAPED_SLASHES) ?>;
+  var DISMISS_POPUP_URL = <?= json_encode($notifDismissUrl, JSON_UNESCAPED_SLASHES) ?>;
   var CSRF_TOKEN = <?= json_encode($notifCsrf) ?>;
   var IS_ADMIN = <?= $notifIsAdmin ? 'true' : 'false' ?>;
   var currentFilter = 'all';
@@ -313,7 +317,117 @@ $notifBtnClasses = $notifBarTheme === 'dark'
   setInterval(function () {
     if (document.visibilityState === 'visible') {
       window.pyqFetchNotifications();
+      pyqFetchWebPopups();
     }
   }, 30000);
+
+  // Web Popups & Announcements (Modal for warning/urgent, Toast for info/success)
+  var shownPopupIds = {};
+
+  function pyqDismissPopup(id, el) {
+    if (el && el.parentNode) {
+      el.parentNode.removeChild(el);
+    }
+    fetch(DISMISS_POPUP_URL, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notification_id: id, csrf_token: CSRF_TOKEN })
+    }).catch(function () {});
+  }
+
+  function renderWebPopups(popups) {
+    if (!Array.isArray(popups) || !popups.length) return;
+    var toastContainer = document.getElementById('pyqPopupToastContainer');
+    if (!toastContainer) {
+      toastContainer = document.createElement('div');
+      toastContainer.id = 'pyqPopupToastContainer';
+      toastContainer.className = 'fixed bottom-4 right-4 z-[135] flex flex-col gap-3 max-w-sm w-[calc(100vw-2rem)]';
+      document.body.appendChild(toastContainer);
+    }
+
+    popups.forEach(function (p) {
+      var pid = String(p.id);
+      if (shownPopupIds[pid]) return;
+      shownPopupIds[pid] = true;
+
+      var pType = (p.popup_type || 'info').toLowerCase();
+      var isModal = (pType === 'warning' || pType === 'urgent');
+
+      if (p.popup_mode === 'show_once') {
+        fetch(DISMISS_POPUP_URL, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ notification_id: p.id, csrf_token: CSRF_TOKEN })
+        }).catch(function () {});
+      }
+
+      if (isModal) {
+        var overlay = document.createElement('div');
+        overlay.className = 'fixed inset-0 z-[140] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4';
+        var badgeCls = pType === 'urgent'
+          ? 'bg-rose-100 text-rose-800 border-rose-200'
+          : 'bg-amber-100 text-amber-800 border-amber-200';
+        var ctaHtml = (p.cta_text && p.cta_url)
+          ? '<a href="' + escHtml(p.cta_url) + '" class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-extrabold transition">' + escHtml(p.cta_text) + '</a>'
+          : '';
+        overlay.innerHTML =
+          '<div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">' +
+            '<div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">' +
+              '<span class="px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold uppercase ' + badgeCls + '">' + escHtml(pType) + ' Alert</span>' +
+              '<button type="button" data-dismiss="1" class="text-slate-400 hover:text-slate-700 font-bold text-lg leading-none">&times;</button>' +
+            '</div>' +
+            '<div class="p-5 space-y-2">' +
+              '<h3 class="text-base font-extrabold text-slate-900">' + escHtml(p.title) + '</h3>' +
+              '<p class="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">' + escHtml(p.message) + '</p>' +
+            '</div>' +
+            '<div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">' +
+              ctaHtml +
+              '<button type="button" data-dismiss="1" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-extrabold transition">Dismiss</button>' +
+            '</div>' +
+          '</div>';
+        overlay.querySelectorAll('[data-dismiss]').forEach(function (btn) {
+          btn.addEventListener('click', function () { pyqDismissPopup(p.id, overlay); });
+        });
+        document.body.appendChild(overlay);
+      } else {
+        var toast = document.createElement('div');
+        var borderCls = pType === 'success' ? 'border-emerald-300 bg-emerald-50/95' : 'border-sky-300 bg-white';
+        var pillCls = pType === 'success' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800';
+        var ctaLink = (p.cta_text && p.cta_url)
+          ? '<a href="' + escHtml(p.cta_url) + '" class="inline-block mt-2 text-xs font-extrabold text-[#0F766E] hover:underline">' + escHtml(p.cta_text) + ' &rarr;</a>'
+          : '';
+        toast.className = 'rounded-2xl border shadow-xl p-4 ' + borderCls;
+        toast.innerHTML =
+          '<div class="flex items-start justify-between gap-2">' +
+            '<div class="min-w-0 flex-1">' +
+              '<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ' + pillCls + '">' + escHtml(pType) + '</span>' +
+              '<div class="text-xs font-extrabold text-slate-900 mt-1">' + escHtml(p.title) + '</div>' +
+              '<div class="text-xs text-slate-600 mt-0.5 whitespace-pre-line">' + escHtml(p.message) + '</div>' +
+              ctaLink +
+            '</div>' +
+            '<button type="button" data-dismiss="1" class="text-slate-400 hover:text-slate-700 font-bold text-base leading-none shrink-0">&times;</button>' +
+          '</div>';
+        toast.querySelector('[data-dismiss]').addEventListener('click', function () {
+          pyqDismissPopup(p.id, toast);
+        });
+        toastContainer.appendChild(toast);
+      }
+    });
+  }
+
+  function pyqFetchWebPopups() {
+    fetch(FETCH_POPUP_URL, { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (data && data.success && Array.isArray(data.popups)) {
+          renderWebPopups(data.popups);
+        }
+      })
+      .catch(function () {});
+  }
+
+  pyqFetchWebPopups();
 })();
 </script>

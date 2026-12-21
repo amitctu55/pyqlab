@@ -7,7 +7,9 @@ if (!headers_sent()) {
 
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/auth_guard.php';
+require_once __DIR__ . '/ReferralService.php';
 pyqlab_start_session();
+ReferralService::captureReferralFromRequest();
 $publicCsrfToken = pyqlab_csrf_token();
 
 // Hydrate cart count from session or DB cart table

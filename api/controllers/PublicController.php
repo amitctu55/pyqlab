@@ -158,6 +158,17 @@ class PublicController
             if (function_exists('pyqlab_record_login_failure')) {
                 pyqlab_record_login_failure($pdo, $identifier, $clientIp);
             }
+            try {
+                require_once __DIR__ . '/../../includes/AuditService.php';
+                AuditService::logActivity(
+                    $pdo,
+                    $user ? (int) $user['id'] : null,
+                    $user ? (string) $user['role_slug'] : $loginType,
+                    'auth.login_failed',
+                    "Failed {$loginType} login attempt for {$identifier}",
+                    true
+                );
+            } catch (Throwable) {}
             errorResponse('Invalid credentials. Please check your email/phone and password.', 401);
         }
 
@@ -321,6 +332,11 @@ class PublicController
             } catch (Throwable) {}
 
             $pdo->commit();
+
+            try {
+                require_once __DIR__ . '/../../includes/ReferralService.php';
+                ReferralService::applySignupReferral($pdo, $userId, $email, $phone !== '' ? $phone : null, trim((string) ($body['referral_code'] ?? '')));
+            } catch (Throwable) {}
 
             if (session_status() === PHP_SESSION_ACTIVE) {
                 session_regenerate_id(true);

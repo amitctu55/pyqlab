@@ -847,6 +847,11 @@ function fulfillPaidOrder(PDO $pdo, int $orderId, string $gatewayPaymentId, stri
     }
 
     try {
+        require_once __DIR__ . '/ReferralService.php';
+        ReferralService::awardPurchaseConversion($pdo, $orderId, $userId);
+    } catch (Throwable) {}
+
+    try {
         require_once __DIR__ . '/notification_helper.php';
         $orderCode = (string) ($order['order_number'] ?: $order['order_uid']);
         createNotification($pdo, [

@@ -5,27 +5,12 @@ declare(strict_types=1);
  * Centralized Notification & Activity Alert Helper for PYQLAB.
  */
 
+require_once __DIR__ . '/AuditService.php';
+
 if (!function_exists('pyqlabGetClientIp')) {
     function pyqlabGetClientIp(): string
     {
-        $candidates = [];
-        if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-            foreach (explode(',', (string) $_SERVER['HTTP_X_FORWARDED_FOR']) as $part) {
-                $candidates[] = trim($part);
-            }
-        }
-        if (!empty($_SERVER['HTTP_X_REAL_IP'])) {
-            $candidates[] = trim((string) $_SERVER['HTTP_X_REAL_IP']);
-        }
-        if (!empty($_SERVER['REMOTE_ADDR'])) {
-            $candidates[] = trim((string) $_SERVER['REMOTE_ADDR']);
-        }
-        foreach ($candidates as $ip) {
-            if (filter_var($ip, FILTER_VALIDATE_IP)) {
-                return substr($ip, 0, 45);
-            }
-        }
-        return '0.0.0.0';
+        return AuditService::getClientIp();
     }
 }
 
@@ -57,22 +42,29 @@ if (!function_exists('ensureNotificationsSchema')) {
                 "CREATE TABLE IF NOT EXISTS `notifications` (
                   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
                   `recipient_user_id` BIGINT UNSIGNED NULL DEFAULT NULL,
-                  `recipient_role` ENUM('student','mentor','staff','admin','super_admin') NOT NULL DEFAULT 'student',
+                  `recipient` VARCHAR(180) NULL DEFAULT NULL,
+                  `recipient_role` ENUM('student','mentor','staff','admin','super_admin','system') NOT NULL DEFAULT 'student',
                   `type` ENUM('system','email','sms','booking','payment','dispute','security','activity') NOT NULL DEFAULT 'system',
+                  `channel` ENUM('in_app','email','sms') NOT NULL DEFAULT 'in_app',
                   `title` VARCHAR(180) NOT NULL,
                   `message` TEXT NOT NULL,
+                  `status` ENUM('sent','failed','queued') NOT NULL DEFAULT 'sent',
                   `action_url` VARCHAR(255) NULL DEFAULT NULL,
                   `channel_status` LONGTEXT NULL DEFAULT NULL,
                   `actor_user_id` BIGINT UNSIGNED NULL DEFAULT NULL,
                   `ip_address` VARCHAR(45) NULL DEFAULT NULL,
                   `user_agent` VARCHAR(255) NULL DEFAULT NULL,
                   `is_read` TINYINT(1) NOT NULL DEFAULT 0,
+                  `error_log` TEXT NULL DEFAULT NULL,
                   `read_at` DATETIME NULL DEFAULT NULL,
                   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                   PRIMARY KEY (`id`),
                   KEY `idx_notif_user_read` (`recipient_user_id`, `is_read`, `created_at`),
                   KEY `idx_notif_role_read` (`recipient_role`, `is_read`, `created_at`),
-                  KEY `idx_notif_type` (`type`, `created_at`)
+                  KEY `idx_notif_type` (`type`, `created_at`),
+                  KEY `idx_notif_channel` (`channel`, `created_at`),
+                  KEY `idx_notif_is_read` (`is_read`, `created_at`),
+                  KEY `idx_notif_created` (`created_at`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
             );
 
@@ -80,6 +72,8 @@ if (!function_exists('ensureNotificationsSchema')) {
                 "CREATE TABLE IF NOT EXISTS `activity_logs` (
                   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
                   `user_id` BIGINT UNSIGNED NULL DEFAULT NULL,
+                  `actor_name` VARCHAR(150) NULL DEFAULT NULL,
+                  `actor_email` VARCHAR(160) NULL DEFAULT NULL,
                   `role` VARCHAR(40) NOT NULL DEFAULT 'student',
                   `action` VARCHAR(100) NOT NULL,
                   `details` TEXT NULL DEFAULT NULL,
@@ -89,7 +83,8 @@ if (!function_exists('ensureNotificationsSchema')) {
                   PRIMARY KEY (`id`),
                   KEY `idx_act_user_created` (`user_id`, `created_at`),
                   KEY `idx_act_role_created` (`role`, `created_at`),
-                  KEY `idx_act_ip` (`ip_address`)
+                  KEY `idx_act_ip` (`ip_address`),
+                  KEY `idx_act_created` (`created_at`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
             );
         } catch (Throwable $e) {
@@ -127,22 +122,40 @@ if (!function_exists('createNotification')) {
             $ip = (string) ($data['ip_address'] ?? pyqlabGetClientIp());
             $ua = isset($_SERVER['HTTP_USER_AGENT']) ? mb_substr((string) $_SERVER['HTTP_USER_AGENT'], 0, 255) : null;
 
+            $channel = (string) ($data['channel'] ?? ($type === 'email' ? 'email' : ($type === 'sms' ? 'sms' : 'in_app')));
+            if (!in_array($channel, ['in_app', 'email', 'sms'], true)) {
+                $channel = 'in_app';
+            }
+            $status = (string) ($data['status'] ?? 'sent');
+            if (!in_array($status, ['sent', 'failed', 'queued'], true)) {
+                $status = 'sent';
+            }
+            $recipient = !empty($data['recipient']) ? mb_substr(trim((string) $data['recipient']), 0, 180) : strtoupper($recipientRole);
+            $errorLog = !empty($data['error_log']) ? (string) $data['error_log'] : null;
+
+            $htmlBody = !empty($data['html_body']) ? (string) $data['html_body'] : null;
+
             $stmt = $pdo->prepare(
                 'INSERT INTO notifications
-                    (recipient_user_id, recipient_role, type, title, message, action_url, channel_status, actor_user_id, ip_address, user_agent)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    (recipient_user_id, recipient, recipient_role, type, channel, title, message, html_body, status, action_url, channel_status, actor_user_id, ip_address, user_agent, error_log)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $stmt->execute([
                 $recipientId,
+                $recipient,
                 $recipientRole,
                 $type,
+                $channel,
                 $title,
                 $message,
+                $htmlBody,
+                $status,
                 $actionUrl,
                 $channelStatus,
                 $actorId,
                 $ip,
                 $ua,
+                $errorLog,
             ]);
             return (int) $pdo->lastInsertId();
         } catch (Throwable $e) {
@@ -165,36 +178,7 @@ if (!function_exists('logActivity')) {
         bool $notifyAdmins = false,
         ?string $actionUrl = null
     ): int {
-        try {
-            ensureNotificationsSchema($pdo);
-            $ip = pyqlabGetClientIp();
-            $ua = isset($_SERVER['HTTP_USER_AGENT']) ? mb_substr((string) $_SERVER['HTTP_USER_AGENT'], 0, 255) : null;
-            $cleanRole = mb_substr(strtolower(trim($role)) ?: 'student', 0, 40);
-            $cleanAction = mb_substr(trim($action), 0, 100);
-
-            $stmt = $pdo->prepare(
-                'INSERT INTO activity_logs (user_id, role, action, details, ip_address, user_agent)
-                 VALUES (?, ?, ?, ?, ?, ?)'
-            );
-            $stmt->execute([$userId, $cleanRole, $cleanAction, $details !== '' ? $details : null, $ip, $ua]);
-            $logId = (int) $pdo->lastInsertId();
-
-            if ($notifyAdmins) {
-                createNotification($pdo, [
-                    'recipient_role' => 'admin',
-                    'type' => str_contains($cleanAction, 'login') || str_contains($cleanAction, 'security') ? 'security' : 'activity',
-                    'title' => ucwords(str_replace(['.', '_'], ' ', $cleanAction)),
-                    'message' => $details !== '' ? $details : "Action '{$cleanAction}' by {$cleanRole} from IP {$ip}",
-                    'action_url' => $actionUrl ?: 'admin/notifications-logs.php',
-                    'actor_user_id' => $userId,
-                    'ip_address' => $ip,
-                ]);
-            }
-            return $logId;
-        } catch (Throwable $e) {
-            error_log('logActivity failed: ' . $e->getMessage());
-            return 0;
-        }
+        return AuditService::logActivity($pdo, $userId, $role, $action, $details, $notifyAdmins, $actionUrl);
     }
 }
 
@@ -206,10 +190,10 @@ if (!function_exists('getUnreadNotifications')) {
         $limit = max(1, min(50, $limit));
 
         if (in_array($normRole, ['super_admin', 'admin'], true)) {
-            $scopeSql = '(n.recipient_user_id = ? OR (n.recipient_user_id IS NULL AND n.recipient_role IN ("super_admin", "admin", "staff")))';
+            $scopeSql = '(n.recipient_user_id = ? OR (n.recipient_user_id IS NULL AND n.recipient_role IN ("super_admin", "admin", "staff"))) AND (n.scheduled_at IS NULL OR n.scheduled_at <= NOW())';
             $scopeParams = [$userId];
         } else {
-            $scopeSql = '(n.recipient_user_id = ? OR (n.recipient_user_id IS NULL AND n.recipient_role = ?))';
+            $scopeSql = '(n.recipient_user_id = ? OR (n.recipient_user_id IS NULL AND n.recipient_role = ?)) AND (n.scheduled_at IS NULL OR n.scheduled_at <= NOW())';
             $scopeParams = [$userId, $normRole];
         }
 
