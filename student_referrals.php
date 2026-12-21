@@ -28,7 +28,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $refCode = ReferralService::ensureUserReferralCode($pdo, $userId, (string) ($student['full_name'] ?? ''));
-$shareUrl = BASE_URL . '/login.php?tab=register&ref=' . urlencode($refCode);
+$isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+$scheme = $isHttps ? 'https' : 'http';
+$host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
+$basePath = str_starts_with(BASE_URL, 'http') ? BASE_URL : ($scheme . '://' . $host . BASE_URL);
+$shareUrl = rtrim($basePath, '/') . '/login.php?tab=register&ref=' . urlencode($refCode);
 $settings = ReferralService::getSettings($pdo);
 $balance = ReferralService::getUserBalance($pdo, $userId);
 $pointVal = max(0.01, (float) ($settings['point_value_inr'] ?? 1.00));
@@ -108,25 +113,26 @@ require_once __DIR__ . '/includes/student_header.php';
   <?php endif; ?>
 
   <!-- Referral Code & Share Card -->
-  <div class="bg-[#0F3D2E] text-white rounded-2xl p-6 shadow-md space-y-4">
+  <div class="bg-[#0F3D2E] text-white rounded-2xl p-6 shadow-md space-y-4 overflow-hidden">
     <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-      <div class="space-y-1.5">
+      <div class="space-y-1.5 min-w-0 flex-1">
         <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-300">Your Unique Referral Code</div>
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-3">
           <span id="refCodeVal" class="text-2xl font-mono font-extrabold tracking-wider"><?= htmlspecialchars($refCode, ENT_QUOTES, 'UTF-8') ?></span>
           <button type="button" onclick="copyTextValue(<?= htmlspecialchars(json_encode($refCode), ENT_QUOTES, 'UTF-8') ?>, this)"
-                  class="px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold transition">Copy Code</button>
+                  class="px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold transition shrink-0 whitespace-nowrap">Copy Code</button>
         </div>
         <div class="text-xs text-emerald-100/85">
           Friends get <strong><?= (int) $settings['signup_bonus_points'] ?> pts</strong> on signup, and you earn <strong><?= (int) $settings['referrer_purchase_points'] ?> pts</strong>
           <?= ($settings['trigger_event'] ?? 'first_purchase') === 'signup' ? 'when they join!' : 'when they complete their first purchase!' ?>
         </div>
       </div>
-      <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0">
+      <div class="flex flex-nowrap items-center gap-2 w-full max-w-full lg:w-[460px] shrink-0">
         <input type="text" id="refShareInput" readonly value="<?= htmlspecialchars($shareUrl, ENT_QUOTES, 'UTF-8') ?>"
-               class="px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/20 text-xs font-mono text-white min-w-[260px]">
+               onclick="this.select()"
+               class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/25 text-xs font-mono text-white placeholder-white/60 focus:outline-none focus:border-emerald-300">
         <button type="button" onclick="copyTextValue(document.getElementById('refShareInput').value, this)"
-                class="px-4 py-2.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-xs font-extrabold transition shrink-0">
+                class="px-4 py-2.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-xs font-extrabold transition shrink-0 whitespace-nowrap">
           Copy Link
         </button>
       </div>
@@ -287,11 +293,28 @@ require_once __DIR__ . '/includes/student_header.php';
 
 <script>
 function copyTextValue(val, btn) {
-  navigator.clipboard.writeText(val).then(function () {
+  function markCopied() {
     var orig = btn.textContent;
     btn.textContent = 'Copied!';
     setTimeout(function () { btn.textContent = orig; }, 1800);
-  });
+  }
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(val).then(markCopied).catch(function () {
+      fallbackCopy(val);
+    });
+  } else {
+    fallbackCopy(val);
+  }
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); markCopied(); } catch (e) {}
+    document.body.removeChild(ta);
+  }
 }
 </script>
 
