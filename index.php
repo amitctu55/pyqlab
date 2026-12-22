@@ -75,9 +75,13 @@ try {
           </p>
 
           <div class="flex flex-wrap items-center gap-3.5 pt-1">
-            <a href="<?= htmlspecialchars($cms['hero_cta_link'] ?? 'courses.php', ENT_QUOTES, 'UTF-8') ?>"
+            <?php
+              $heroCtaLink = trim((string) ($cms['hero_cta_link'] ?? '')) ?: 'courses.php';
+              $heroCtaText = trim((string) ($cms['hero_cta_text'] ?? '')) ?: 'Start ₹1 Trial Test';
+            ?>
+            <a href="<?= htmlspecialchars($heroCtaLink, ENT_QUOTES, 'UTF-8') ?>"
               class="inline-flex items-center justify-center px-6 py-3.5 rounded-xl accent-bg accent-cta-shadow text-white text-sm font-bold">
-              <?= htmlspecialchars($cms['hero_cta_text'] ?? 'Start ₹1 Trial Test', ENT_QUOTES, 'UTF-8') ?>
+              <?= htmlspecialchars($heroCtaText, ENT_QUOTES, 'UTF-8') ?>
             </a>
             <a href="test-series.php"
               class="inline-flex items-center justify-center px-5 py-3.5 rounded-xl bg-white border border-[#CBD5E1] hover:border-[#0F766E] text-[#0F172A] text-sm font-bold smooth-200">
@@ -239,7 +243,7 @@ try {
           <div class="text-[11px] font-bold uppercase tracking-[0.06em] accent-text">1:1 MENTORSHIP</div>
           <h2 class="text-2xl font-extrabold text-[#0F172A] mt-1">Mentor Guidance</h2>
         </div>
-        <a href="techniques.php#mentorsSection" class="text-xs font-bold accent-text hover:underline">Book a Session &rarr;</a>
+        <a href="techniques.php#mentors" class="text-xs font-bold accent-text hover:underline">Book a Session &rarr;</a>
       </div>
       <div class="grid md:grid-cols-3 gap-5">
         <?php foreach ($homeMentors as $hm): ?>
@@ -430,7 +434,7 @@ try {
           <div class="text-[11px] font-bold uppercase tracking-[0.06em] accent-text">HELP &amp; SUPPORT</div>
           <h2 class="text-2xl font-extrabold text-[#0F172A] mt-1">Frequently Asked Questions</h2>
         </div>
-        <a href="techniques.php#faqSection" class="text-xs font-bold accent-text hover:underline">All FAQs &rarr;</a>
+        <a href="techniques.php#faqsSection" class="text-xs font-bold accent-text hover:underline">All FAQs &rarr;</a>
       </div>
       <div class="space-y-3">
         <?php foreach ($homeFaqs as $fq): ?>

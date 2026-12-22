@@ -16,11 +16,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $flashErr = 'Invalid security token. Please refresh and try again.';
     } else {
         try {
-            $pts = (int) ($_POST['points'] ?? 0);
-            $method = trim((string) ($_POST['payout_method'] ?? 'upi'));
-            $details = trim((string) ($_POST['payout_details'] ?? ''));
-            $res = ReferralService::requestPayout($pdo, $userId, $pts, $method, $details);
-            $flashOk = 'Payout request #' . $res['payout_id'] . ' submitted for ₹' . number_format($res['amount_inr'], 2) . '.';
+            $postAction = trim((string) ($_POST['action'] ?? 'request_payout'));
+            if ($postAction === 'generate_coupon') {
+                $pts = (int) ($_POST['coupon_points'] ?? 0);
+                $cRes = ReferralService::generateReferralCoupon($pdo, $userId, $pts);
+                $flashOk = 'One-time coupon ' . $cRes['code'] . ' (₹' . number_format($cRes['discount_value'], 2) . ') generated!';
+            } else {
+                $pts = (int) ($_POST['points'] ?? 0);
+                $method = trim((string) ($_POST['payout_method'] ?? 'upi'));
+                $details = trim((string) ($_POST['payout_details'] ?? ''));
+                $res = ReferralService::requestPayout($pdo, $userId, $pts, $method, $details);
+                $flashOk = 'Payout request #' . $res['payout_id'] . ' submitted for ₹' . number_format($res['amount_inr'], 2) . '.';
+            }
         } catch (Throwable $e) {
             $flashErr = $e->getMessage();
         }
@@ -71,6 +78,18 @@ $ledger = $lStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 $pStmt = $pdo->prepare('SELECT * FROM referral_payouts WHERE user_id = ? ORDER BY id DESC LIMIT 25');
 $pStmt->execute([$userId]);
 $payouts = $pStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+$mcStmt = $pdo->prepare(
+    "SELECT c.*, o.order_number
+     FROM coupons c
+     LEFT JOIN orders o ON o.id = c.used_on_order_id
+     WHERE c.owner_student_id = ? AND c.source = 'referral_points'
+     ORDER BY c.id DESC
+     LIMIT 30"
+);
+$mcStmt->execute([$userId]);
+$myCoupons = $mcStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+$minCouponPts = max(1, (int) ($settings['min_coupon_points'] ?? 10));
 
 $maskName = static function (string $name): string {
     $name = trim($name);
@@ -123,7 +142,16 @@ require_once __DIR__ . '/includes/student_header.php';
                   class="px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold transition shrink-0 whitespace-nowrap">Copy Code</button>
         </div>
         <div class="text-xs text-emerald-100/85">
-          Friends get <strong><?= (int) $settings['signup_bonus_points'] ?> pts</strong> on signup, and you earn <strong><?= (int) $settings['referrer_purchase_points'] ?> pts</strong>
+          <?php
+            $rwType = ($settings['purchase_reward_type'] ?? 'percentage') === 'fixed' ? 'fixed' : 'percentage';
+            $rwPctStr = rtrim(rtrim(number_format((float) ($settings['purchase_reward_percent'] ?? 10), 2, '.', ''), '0'), '.');
+          ?>
+          Friends get <strong><?= (int) $settings['signup_bonus_points'] ?> pts</strong> on signup, and you earn
+          <?php if ($rwType === 'percentage'): ?>
+            <strong><?= htmlspecialchars($rwPctStr, ENT_QUOTES, 'UTF-8') ?>%</strong> of their first purchase in points
+          <?php else: ?>
+            <strong><?= number_format((int) $settings['referrer_purchase_points']) ?> pts</strong>
+          <?php endif; ?>
           <?= ($settings['trigger_event'] ?? 'first_purchase') === 'signup' ? 'when they join!' : 'when they complete their first purchase!' ?>
         </div>
       </div>
@@ -172,9 +200,40 @@ require_once __DIR__ . '/includes/student_header.php';
   </div>
 
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-    <!-- Request Payout Form -->
-    <div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-      <h2 class="text-sm font-extrabold text-slate-900">Request Payout (UPI / Bank)</h2>
+    <!-- Left Column: Convert Points to Coupon + Request Payout -->
+    <div class="space-y-6">
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-extrabold text-slate-900">Convert Points to Coupon</h2>
+          <span class="px-2 py-0.5 rounded-full bg-teal-50 text-[#0F766E] border border-teal-200 text-[10px] font-extrabold">1x Use</span>
+        </div>
+        <?php if ($balance < $minCouponPts): ?>
+          <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800">
+            Minimum <?= number_format($minCouponPts) ?> points required to generate a coupon. You have <?= number_format($balance) ?> pts.
+          </div>
+        <?php else: ?>
+          <form method="POST" action="student_referrals.php" class="space-y-3 text-xs">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+            <input type="hidden" name="action" value="generate_coupon">
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="font-bold text-slate-600">Points to Convert</label>
+                <span class="text-[11px] font-semibold text-slate-400">Max: <?= number_format($balance) ?> pts</span>
+              </div>
+              <input type="number" id="couponPtsInput" name="coupon_points" min="<?= $minCouponPts ?>" max="<?= $balance ?>" value="<?= min($balance, max($minCouponPts, 100)) ?>" required
+                     oninput="updateCouponPreview()"
+                     class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+              <div id="couponValPreview" class="mt-1.5 text-[11px] font-bold text-[#0F766E]"></div>
+            </div>
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white font-extrabold transition">
+              Generate One-Time Coupon
+            </button>
+          </form>
+        <?php endif; ?>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <h2 class="text-sm font-extrabold text-slate-900">Request Payout (UPI / Bank)</h2>
       <?php if ($balanceInr < $minPayout): ?>
         <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800">
           You need at least ₹<?= number_format($minPayout, 2) ?> (<?= (int) ceil($minPayout / $pointVal) ?> pts) to request a payout. Current balance: ₹<?= number_format($balanceInr, 2) ?>.
@@ -217,10 +276,62 @@ require_once __DIR__ . '/includes/student_header.php';
           <?php endforeach; ?>
         </div>
       <?php endif; ?>
+      </div>
     </div>
 
-    <!-- Referral History & Points Ledger -->
+    <!-- Referral History, Coupons & Points Ledger -->
     <div class="lg:col-span-2 space-y-6">
+      <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 text-sm font-extrabold text-slate-900">My Referral Coupons</div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 font-extrabold">
+              <tr>
+                <th class="px-4 py-3">Coupon Code</th>
+                <th class="px-4 py-3">Value</th>
+                <th class="px-4 py-3">Points</th>
+                <th class="px-4 py-3">Status</th>
+                <th class="px-4 py-3">Created</th>
+                <th class="px-4 py-3">Used / Order</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              <?php if (!$myCoupons): ?>
+                <tr><td colspan="6" class="px-4 py-6 text-center text-slate-400 font-semibold">No referral coupons generated yet. Convert your points on the left!</td></tr>
+              <?php else: foreach ($myCoupons as $mc): ?>
+                <?php
+                  $mcExpired = ($mc['status'] === 'active') && !empty($mc['valid_until']) && strtotime((string) $mc['valid_until']) < time();
+                  $mcStatus = $mcExpired ? 'expired' : (string) $mc['status'];
+                  $mcCls = match ($mcStatus) {
+                    'active' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                    'used' => 'bg-sky-50 text-sky-700 border-sky-200',
+                    'cancelled' => 'bg-rose-50 text-rose-700 border-rose-200',
+                    default => 'bg-slate-100 text-slate-600 border-slate-200',
+                  };
+                ?>
+                <tr class="hover:bg-slate-50/70">
+                  <td class="px-4 py-3 whitespace-nowrap">
+                    <div class="flex items-center gap-1.5">
+                      <span class="font-mono font-extrabold text-[#0F766E]"><?= htmlspecialchars((string) $mc['code'], ENT_QUOTES, 'UTF-8') ?></span>
+                      <?php if ($mcStatus === 'active'): ?>
+                        <button type="button" onclick="copyTextValue(<?= htmlspecialchars(json_encode((string) $mc['code']), ENT_QUOTES, 'UTF-8') ?>, this)"
+                                class="px-2 py-0.5 rounded bg-slate-100 hover:bg-teal-50 border border-slate-200 text-[10px] font-bold text-slate-700">Copy</button>
+                      <?php endif; ?>
+                    </div>
+                  </td>
+                  <td class="px-4 py-3 font-extrabold text-slate-900">₹<?= number_format((float) $mc['discount_value'], 2) ?></td>
+                  <td class="px-4 py-3 font-bold text-slate-600"><?= number_format((int) $mc['points_spent']) ?> pts</td>
+                  <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full border text-[10px] font-extrabold uppercase <?= $mcCls ?>"><?= htmlspecialchars($mcStatus, ENT_QUOTES, 'UTF-8') ?></span></td>
+                  <td class="px-4 py-3 whitespace-nowrap font-mono text-[11px] text-slate-500"><?= htmlspecialchars((string) $mc['created_at'], ENT_QUOTES, 'UTF-8') ?></td>
+                  <td class="px-4 py-3 whitespace-nowrap font-mono text-[11px] text-slate-600">
+                    <?= !empty($mc['used_at']) ? (htmlspecialchars((string) $mc['used_at'], ENT_QUOTES, 'UTF-8') . (!empty($mc['order_number']) ? ' • ' . htmlspecialchars((string) $mc['order_number'], ENT_QUOTES, 'UTF-8') : (!empty($mc['used_on_order_id']) ? ' • #' . (int) $mc['used_on_order_id'] : ''))) : '—' ?>
+                  </td>
+                </tr>
+              <?php endforeach; endif; ?>
+            </tbody>
+          </table>
+        </div>
+      </div>
       <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
         <div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 text-sm font-extrabold text-slate-900">Referral History</div>
         <div class="overflow-x-auto">
@@ -292,6 +403,17 @@ require_once __DIR__ . '/includes/student_header.php';
 </div>
 
 <script>
+var POINT_VALUE_INR = <?= json_encode($pointVal) ?>;
+function updateCouponPreview() {
+  var inp = document.getElementById('couponPtsInput');
+  var out = document.getElementById('couponValPreview');
+  if (!inp || !out) return;
+  var pts = Math.max(0, parseInt(inp.value || '0', 10));
+  var inr = (pts * POINT_VALUE_INR).toFixed(2);
+  out.textContent = pts + ' pts = ₹' + inr + ' instant checkout discount';
+}
+updateCouponPreview();
+
 function copyTextValue(val, btn) {
   function markCopied() {
     var orig = btn.textContent;

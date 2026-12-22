@@ -29,7 +29,7 @@ if (empty($mentors)) {
       <h1 class="text-3xl sm:text-4xl font-extrabold text-[#0F172A] mt-1">Mentor Techniques &amp; FAQs</h1>
       <p class="text-sm sm:text-base text-[#475569] mt-1">Actionable PYQ decoding frameworks, option elimination strategies, and personal mentorship.</p>
     </div>
-    <a href="mentor.php" class="px-5 py-2.5 rounded-xl accent-bg text-white text-xs font-bold">
+    <a href="mentor_guidance.php" class="px-5 py-2.5 rounded-xl accent-bg text-white text-xs font-bold">
       Book 1:1 Mentor Session &rarr;
     </a>
   </div>
@@ -61,7 +61,7 @@ if (empty($mentors)) {
               <div class="text-[#475569] mt-1 leading-relaxed"><?= htmlspecialchars((string) ($m['strategy_desc'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
             </div>
           </div>
-          <a href="mentor.php" class="mt-4 w-full py-2.5 rounded-xl bg-white border border-[#CBD5E1] hover:border-[#94A3B8] text-center text-[#0F172A] text-xs font-bold smooth-200">
+          <a href="mentor_guidance.php" class="mt-4 w-full py-2.5 rounded-xl bg-white border border-[#CBD5E1] hover:border-[#94A3B8] text-center text-[#0F172A] text-xs font-bold smooth-200">
             Book 1:1 <?= htmlspecialchars((string) ($m['exam_label'] ?? ''), ENT_QUOTES, 'UTF-8') ?> Mentor Session
           </a>
         </div>

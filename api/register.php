@@ -105,7 +105,22 @@ try {
             'preferred_lang' => 'en',
         ],
     ], 201);
+} catch (PDOException $e) {
+    $mysqlErrNo = (int) ($e->errorInfo[1] ?? 0);
+    error_log("api/register.php PDO error ({$mysqlErrNo}): " . $e->getMessage());
+    if ($mysqlErrNo === 1062) {
+        $msg = $e->getMessage();
+        if (stripos($msg, 'phone') !== false) {
+            $sendJson(['status' => 'error', 'success' => false, 'message' => 'An account with this mobile number already exists.'], 409);
+        }
+        if (stripos($msg, 'email') !== false || stripos($msg, 'uk_users_email') !== false) {
+            $sendJson(['status' => 'error', 'success' => false, 'message' => 'An account with this email already exists. Please sign in instead.'], 409);
+        }
+        $sendJson(['status' => 'error', 'success' => false, 'message' => 'Account data conflicts with an existing record.'], 409);
+    }
+    $sendJson(['status' => 'error', 'success' => false, 'message' => 'Could not create account. Please try again.'], 500);
 } catch (Throwable $e) {
+    error_log('api/register.php error: ' . $e->getMessage());
     $sendJson([
         'status' => 'error',
         'success' => false,

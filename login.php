@@ -28,9 +28,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $fullName = trim((string) ($_POST['register_name'] ?? ''));
         $email = strtolower(trim((string) ($_POST['register_email'] ?? '')));
         $password = (string) ($_POST['register_password'] ?? '');
+        $confirmPassword = (string) ($_POST['confirm_password'] ?? '');
 
         if ($fullName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($password) < 6) {
             $authError = 'Valid full name, email address, and password (min 6 characters) are required.';
+        } elseif ($confirmPassword !== '' && $password !== $confirmPassword) {
+            $authError = 'Passwords do not match.';
         } else {
             try {
                 $pdo->beginTransaction();
@@ -199,6 +202,11 @@ require_once __DIR__ . '/includes/public_header.php';
             class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E2E8F0] outline-none text-sm text-[#0F172A]">
         </div>
         <div>
+          <label class="block text-[11px] font-bold text-[#475569] uppercase tracking-[0.06em] mb-1">Confirm Password</label>
+          <input type="password" id="regConfirmPassword" name="confirm_password" required minlength="6" placeholder="Re-enter password"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E2E8F0] outline-none text-sm text-[#0F172A]">
+        </div>
+        <div>
           <label class="block text-[11px] font-bold text-[#475569] uppercase tracking-[0.06em] mb-1">Referral Code <span class="text-slate-400 font-semibold">(Optional)</span></label>
           <input type="text" id="regReferralCode" name="referral_code" maxlength="24"
             value="<?= htmlspecialchars($capturedRefCode, ENT_QUOTES, 'UTF-8') ?>"
@@ -276,6 +284,12 @@ require_once __DIR__ . '/includes/public_header.php';
   document.getElementById('studentRegisterForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (isRegisterSubmitting) return;
+    const pwd = document.getElementById('regPassword').value;
+    const cpwd = document.getElementById('regConfirmPassword').value;
+    if (pwd !== cpwd) {
+      showAuthAlert('Passwords do not match. Please check and try again.', true);
+      return;
+    }
     isRegisterSubmitting = true;
     const btn = document.getElementById('regSubmitBtn');
     btn.disabled = true;
@@ -287,7 +301,8 @@ require_once __DIR__ . '/includes/public_header.php';
         body: JSON.stringify({
           full_name: document.getElementById('regName').value.trim(),
           email: document.getElementById('regEmail').value.trim(),
-          password: document.getElementById('regPassword').value,
+          password: pwd,
+          confirm_password: cpwd,
           referral_code: document.getElementById('regReferralCode').value.trim(),
         })
       });

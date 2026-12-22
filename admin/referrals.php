@@ -12,7 +12,7 @@ if (!$canManage) {
 }
 
 $tab = trim((string) ($_GET['tab'] ?? 'payouts'));
-if (!in_array($tab, ['settings', 'payouts', 'wallets', 'activity'], true)) {
+if (!in_array($tab, ['settings', 'payouts', 'wallets', 'activity', 'coupons'], true)) {
     $tab = 'payouts';
 }
 
@@ -32,10 +32,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $isEnabled = !empty($_POST['is_enabled']) ? 1 : 0;
                 $signupPts = max(0, (int) ($_POST['signup_bonus_points'] ?? 0));
                 $refPurchasePts = max(0, (int) ($_POST['referrer_purchase_points'] ?? 0));
+                $rewardType = ($_POST['purchase_reward_type'] ?? 'percentage') === 'fixed' ? 'fixed' : 'percentage';
+                $rewardPct = round(max(0.0, min(100.0, (float) ($_POST['purchase_reward_percent'] ?? 10.00))), 2);
+                $rewardBase = ($_POST['purchase_reward_base'] ?? 'net_paid') === 'subtotal' ? 'subtotal' : 'net_paid';
+                $minRewardOrder = max(0.0, (float) ($_POST['min_reward_order_amount'] ?? 0.00));
+                $maxRewardPts = max(0, (int) ($_POST['max_reward_points'] ?? 0));
                 $refereeDisc = max(0.0, min(100.0, (float) ($_POST['referee_discount_percent'] ?? 0)));
                 $refereeBonus = max(0, (int) ($_POST['referee_bonus_points'] ?? 0));
                 $pointVal = max(0.01, (float) ($_POST['point_value_inr'] ?? 1.00));
                 $minRedeemPts = max(0, (int) ($_POST['min_redeem_points'] ?? 10));
+                $minCouponPts = max(1, (int) ($_POST['min_coupon_points'] ?? 10));
+                $couponExpiryDays = max(0, (int) ($_POST['coupon_expiry_days'] ?? 30));
                 $maxDiscPct = max(0.0, min(100.0, (float) ($_POST['max_discount_percent'] ?? 50.00)));
                 $triggerEvent = ($_POST['trigger_event'] ?? 'first_purchase') === 'signup' ? 'signup' : 'first_purchase';
                 $minPayout = max(1.0, (float) ($_POST['min_payout_amount'] ?? 200.00));
@@ -44,19 +51,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $upd = $pdo->prepare(
                     'UPDATE referral_settings
                      SET is_enabled = ?, signup_bonus_points = ?, referrer_purchase_points = ?,
+                         purchase_reward_type = ?, purchase_reward_percent = ?, purchase_reward_base = ?,
+                         min_reward_order_amount = ?, max_reward_points = ?,
                          referee_discount_percent = ?, referee_bonus_points = ?, point_value_inr = ?,
-                         min_redeem_points = ?, max_discount_percent = ?, trigger_event = ?,
+                         min_redeem_points = ?, min_coupon_points = ?, coupon_expiry_days = ?,
+                         max_discount_percent = ?, trigger_event = ?,
                          min_payout_amount = ?, max_points_per_order = ?, updated_by = ?
                      WHERE id = 1'
                 );
                 $upd->execute([
                     $isEnabled, $signupPts, $refPurchasePts,
+                    $rewardType, $rewardPct, $rewardBase,
+                    $minRewardOrder, $maxRewardPts,
                     $refereeDisc, $refereeBonus, $pointVal,
-                    $minRedeemPts, $maxDiscPct, $triggerEvent,
+                    $minRedeemPts, $minCouponPts, $couponExpiryDays,
+                    $maxDiscPct, $triggerEvent,
                     $minPayout, $maxOrderPts, $adminId,
                 ]);
 
-                AuditService::logActivity($pdo, $adminId, $roleSlug, 'referral.settings_updated', "Updated referral settings (enabled={$isEnabled}, signup={$signupPts}, purchase={$refPurchasePts}, point_val=₹{$pointVal})");
+                AuditService::logActivity($pdo, $adminId, $roleSlug, 'referral.settings_updated', "Updated referral settings (enabled={$isEnabled}, type={$rewardType}, pct={$rewardPct}%, fixed={$refPurchasePts}, cap={$maxRewardPts}, point_val=₹{$pointVal})");
                 $flashOk = 'Referral settings updated successfully.';
             } elseif ($action === 'process_payout') {
                 $tab = 'payouts';
@@ -107,6 +120,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $refId = (int) ($_POST['referral_id'] ?? 0);
                 ReferralService::rejectPendingReferral($pdo, $refId, $adminId, 'Rejected by admin');
                 $flashOk = "Referral #{$refId} rejected.";
+            } elseif ($action === 'cancel_refund_coupon') {
+                $tab = 'coupons';
+                $cid = (int) ($_POST['coupon_id'] ?? 0);
+                ReferralService::cancelAndRefundReferralCoupon($pdo, $cid, $adminId, trim((string) ($_POST['reason'] ?? 'Cancelled by admin')));
+                $flashOk = "Referral coupon #{$cid} cancelled and points refunded.";
             }
         } catch (Throwable $e) {
             $flashErr = $e->getMessage();
@@ -202,6 +220,30 @@ if ($tab === 'activity') {
     $rStmt->execute($rParams);
     $referralRows = $rStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 }
+
+$couponStatusFilter = trim((string) ($_GET['cstatus'] ?? 'all'));
+$refCouponRows = [];
+if ($tab === 'coupons') {
+    $cWhere = ["c.source = 'referral_points'"];
+    $cParams = [];
+    if (in_array($couponStatusFilter, ['active', 'used', 'expired', 'cancelled'], true)) {
+        if ($couponStatusFilter === 'expired') {
+            $cWhere[] = "(c.status = 'expired' OR (c.status = 'active' AND c.valid_until IS NOT NULL AND c.valid_until < NOW()))";
+        } else {
+            $cWhere[] = 'c.status = ?';
+            $cParams[] = $couponStatusFilter;
+        }
+    }
+    $cSql = "SELECT c.*, u.full_name AS owner_name, u.email AS owner_email, o.order_number
+             FROM coupons c
+             LEFT JOIN users u ON u.id = c.owner_student_id
+             LEFT JOIN orders o ON o.id = c.used_on_order_id
+             WHERE " . implode(' AND ', $cWhere) . '
+             ORDER BY c.id DESC LIMIT 150';
+    $cStmt = $pdo->prepare($cSql);
+    $cStmt->execute($cParams);
+    $refCouponRows = $cStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+}
 ?>
 
 <div class="space-y-6">
@@ -214,6 +256,7 @@ if ($tab === 'activity') {
     <div class="flex flex-wrap items-center gap-2">
       <?php foreach ([
         'payouts' => 'Payout Requests',
+        'coupons' => 'Referral Coupons',
         'wallets' => 'User Points & Wallets',
         'activity' => 'Referral Activity Logs',
         'settings' => 'Referral Settings',
@@ -279,9 +322,36 @@ if ($tab === 'activity') {
           <input type="number" name="signup_bonus_points" min="0" value="<?= (int) $settings['signup_bonus_points'] ?>" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
         </div>
         <div>
-          <label class="block font-bold text-slate-600 mb-1">Referrer Purchase Reward Points</label>
-          <input type="number" name="referrer_purchase_points" min="0" value="<?= (int) $settings['referrer_purchase_points'] ?>" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+          <label class="block font-bold text-slate-600 mb-1">Purchase Reward Type</label>
+          <select name="purchase_reward_type" id="setRewardType" onchange="updateRewardPreview()" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold bg-white">
+            <option value="percentage" <?= ($settings['purchase_reward_type'] ?? 'percentage') === 'percentage' ? 'selected' : '' ?>>Percentage of Paid Order (%)</option>
+            <option value="fixed" <?= ($settings['purchase_reward_type'] ?? '') === 'fixed' ? 'selected' : '' ?>>Fixed Points Per Order</option>
+          </select>
         </div>
+        <div>
+          <label class="block font-bold text-slate-600 mb-1">Purchase Reward Percentage (%)</label>
+          <input type="number" step="0.01" min="0" max="100" name="purchase_reward_percent" id="setRewardPct" oninput="updateRewardPreview()" value="<?= htmlspecialchars((string) ($settings['purchase_reward_percent'] ?? '10.00'), ENT_QUOTES, 'UTF-8') ?>" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+        </div>
+        <div>
+          <label class="block font-bold text-slate-600 mb-1">Referrer Fixed Points (when Fixed)</label>
+          <input type="number" min="0" name="referrer_purchase_points" id="setFixedPts" oninput="updateRewardPreview()" value="<?= (int) $settings['referrer_purchase_points'] ?>" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+        </div>
+        <div>
+          <label class="block font-bold text-slate-600 mb-1">Reward Calculation Base</label>
+          <select name="purchase_reward_base" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold bg-white">
+            <option value="net_paid" <?= ($settings['purchase_reward_base'] ?? 'net_paid') === 'net_paid' ? 'selected' : '' ?>>Net Paid Amount (After Discounts)</option>
+            <option value="subtotal" <?= ($settings['purchase_reward_base'] ?? '') === 'subtotal' ? 'selected' : '' ?>>Order Subtotal (Before Discounts)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-600 mb-1">Max Reward Points Cap / Order (0 = No Cap)</label>
+          <input type="number" min="0" name="max_reward_points" id="setMaxCap" oninput="updateRewardPreview()" value="<?= (int) ($settings['max_reward_points'] ?? 0) ?>" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+        </div>
+        <div>
+          <label class="block font-bold text-slate-600 mb-1">Min Order Amount for Reward (₹)</label>
+          <input type="number" step="0.01" min="0" name="min_reward_order_amount" value="<?= htmlspecialchars((string) ($settings['min_reward_order_amount'] ?? '0.00'), ENT_QUOTES, 'UTF-8') ?>" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+        </div>
+        <div class="sm:col-span-2 p-3 rounded-xl bg-teal-50/70 border border-teal-200 text-xs font-bold text-[#0F766E]" id="rewardCalcPreview"></div>
         <div>
           <label class="block font-bold text-slate-600 mb-1">Referee Bonus Points on First Purchase</label>
           <input type="number" name="referee_bonus_points" min="0" value="<?= (int) $settings['referee_bonus_points'] ?>" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
@@ -292,7 +362,7 @@ if ($tab === 'activity') {
         </div>
         <div>
           <label class="block font-bold text-slate-600 mb-1">Point Value (1 Point = ₹)</label>
-          <input type="number" step="0.01" min="0.01" name="point_value_inr" value="<?= htmlspecialchars((string) $settings['point_value_inr'], ENT_QUOTES, 'UTF-8') ?>" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+          <input type="number" step="0.01" min="0.01" name="point_value_inr" id="setPointVal" oninput="updateRewardPreview()" value="<?= htmlspecialchars((string) $settings['point_value_inr'], ENT_QUOTES, 'UTF-8') ?>" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
         </div>
         <div>
           <label class="block font-bold text-slate-600 mb-1">Minimum Payout Amount (₹)</label>
@@ -305,6 +375,14 @@ if ($tab === 'activity') {
         <div>
           <label class="block font-bold text-slate-600 mb-1">Min Redeem Points Threshold</label>
           <input type="number" min="0" name="min_redeem_points" value="<?= (int) ($settings['min_redeem_points'] ?? 10) ?>" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+        </div>
+        <div>
+          <label class="block font-bold text-slate-600 mb-1">Min Points to Generate Coupon</label>
+          <input type="number" min="1" name="min_coupon_points" value="<?= (int) ($settings['min_coupon_points'] ?? 10) ?>" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+        </div>
+        <div>
+          <label class="block font-bold text-slate-600 mb-1">Referral Coupon Expiry (Days, 0 = Never)</label>
+          <input type="number" min="0" name="coupon_expiry_days" value="<?= (int) ($settings['coupon_expiry_days'] ?? 30) ?>" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
         </div>
         <div>
           <label class="block font-bold text-slate-600 mb-1">Max Checkout Discount (%)</label>
@@ -410,6 +488,77 @@ if ($tab === 'activity') {
                     </div>
                   <?php else: ?>
                     <span class="text-[11px] text-slate-400">Processed</span>
+                  <?php endif; ?>
+                </td>
+              </tr>
+            <?php endforeach; endif; ?>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  <?php elseif ($tab === 'coupons'): ?>
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+      <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div class="text-xs font-extrabold text-slate-700">Student-Generated Referral Coupons</div>
+        <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+          <?php foreach (['all' => 'All', 'active' => 'Active', 'used' => 'Used', 'expired' => 'Expired', 'cancelled' => 'Cancelled'] as $ck => $cl): ?>
+            <a href="referrals.php?tab=coupons&cstatus=<?= $ck ?>"
+               class="px-3 py-1 rounded-lg <?= $couponStatusFilter === $ck ? 'bg-[#0F766E] text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100' ?>">
+              <?= $cl ?>
+            </a>
+          <?php endforeach; ?>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 font-extrabold">
+            <tr>
+              <th class="px-4 py-3">Student</th>
+              <th class="px-4 py-3">Coupon Code</th>
+              <th class="px-4 py-3">Points Spent</th>
+              <th class="px-4 py-3">Discount Value</th>
+              <th class="px-4 py-3">Status</th>
+              <th class="px-4 py-3">Order / Used At</th>
+              <th class="px-4 py-3">Action</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <?php if (!$refCouponRows): ?>
+              <tr><td colspan="7" class="px-4 py-8 text-center text-slate-400 font-semibold">No referral coupons found.</td></tr>
+            <?php else: foreach ($refCouponRows as $rc): ?>
+              <?php
+                $isExp = ($rc['status'] === 'active') && !empty($rc['valid_until']) && strtotime((string) $rc['valid_until']) < time();
+                $rcSt = $isExp ? 'expired' : (string) $rc['status'];
+                $rcCls = match ($rcSt) {
+                  'active' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                  'used' => 'bg-sky-50 text-sky-700 border-sky-200',
+                  'cancelled' => 'bg-rose-50 text-rose-700 border-rose-200',
+                  default => 'bg-slate-100 text-slate-600 border-slate-200',
+                };
+              ?>
+              <tr class="hover:bg-slate-50/70">
+                <td class="px-4 py-3">
+                  <div class="font-bold text-slate-900"><?= htmlspecialchars((string) ($rc['owner_name'] ?? 'Student'), ENT_QUOTES, 'UTF-8') ?></div>
+                  <div class="text-[11px] text-slate-400"><?= htmlspecialchars((string) ($rc['owner_email'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
+                </td>
+                <td class="px-4 py-3 font-mono font-extrabold text-[#0F766E]"><?= htmlspecialchars((string) $rc['code'], ENT_QUOTES, 'UTF-8') ?></td>
+                <td class="px-4 py-3 font-bold text-slate-700"><?= number_format((int) $rc['points_spent']) ?> pts</td>
+                <td class="px-4 py-3 font-extrabold text-slate-900">₹<?= number_format((float) $rc['discount_value'], 2) ?></td>
+                <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full border font-extrabold text-[10px] uppercase <?= $rcCls ?>"><?= htmlspecialchars($rcSt, ENT_QUOTES, 'UTF-8') ?></span></td>
+                <td class="px-4 py-3 font-mono text-[11px] text-slate-600">
+                  <?= !empty($rc['order_number']) ? htmlspecialchars((string) $rc['order_number'], ENT_QUOTES, 'UTF-8') : (!empty($rc['used_on_order_id']) ? ('#' . (int) $rc['used_on_order_id']) : '—') ?>
+                </td>
+                <td class="px-4 py-3">
+                  <?php if ($rc['status'] === 'active' && (int) $rc['used_count'] === 0): ?>
+                    <form method="POST" action="referrals.php?tab=coupons&cstatus=<?= htmlspecialchars($couponStatusFilter, ENT_QUOTES, 'UTF-8') ?>" class="inline" onsubmit="return confirm('Cancel this coupon and refund <?= (int) $rc['points_spent'] ?> pts to the student?')">
+                      <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+                      <input type="hidden" name="action" value="cancel_refund_coupon">
+                      <input type="hidden" name="coupon_id" value="<?= (int) $rc['id'] ?>">
+                      <button type="submit" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-extrabold">Cancel &amp; Refund</button>
+                    </form>
+                  <?php else: ?>
+                    <span class="text-[11px] text-slate-400">—</span>
                   <?php endif; ?>
                 </td>
               </tr>
@@ -640,6 +789,25 @@ function openWalletModal(uid, name, bal) {
   document.getElementById('wmUserLabel').textContent = name + ' (Current Balance: ' + bal + ' pts)';
   document.getElementById('walletModal').classList.remove('hidden');
 }
+function updateRewardPreview() {
+  var box = document.getElementById('rewardCalcPreview');
+  if (!box) return;
+  var type = document.getElementById('setRewardType')?.value || 'percentage';
+  var pct = Math.max(0, Math.min(100, parseFloat(document.getElementById('setRewardPct')?.value || '0')));
+  var fixed = Math.max(0, parseInt(document.getElementById('setFixedPts')?.value || '0', 10));
+  var cap = Math.max(0, parseInt(document.getElementById('setMaxCap')?.value || '0', 10));
+  var ptVal = Math.max(0.01, parseFloat(document.getElementById('setPointVal')?.value || '1'));
+  if (type === 'fixed') {
+    var fPts = cap > 0 ? Math.min(fixed, cap) : fixed;
+    box.textContent = 'Preview: Fixed reward = ' + fPts + ' pts (worth ₹' + (fPts * ptVal).toFixed(2) + ') per converted order.';
+  } else {
+    var rInr = (1000 * (pct / 100));
+    var pts = Math.floor(rInr / ptVal);
+    if (cap > 0) pts = Math.min(pts, cap);
+    box.textContent = 'Preview: For a ₹1,000 paid order at ' + pct + '% = ₹' + rInr.toFixed(2) + ' value = ' + pts.toLocaleString() + ' pts' + (cap > 0 ? ' (capped at ' + cap + ' pts)' : '') + '.';
+  }
+}
+updateRewardPreview();
 </script>
 
 </div>

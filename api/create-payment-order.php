@@ -197,17 +197,6 @@ try {
         );
     }
 
-    try {
-        require_once __DIR__ . '/../includes/AuditService.php';
-        AuditService::logActivity(
-            $pdo,
-            $userId,
-            'student',
-            'payment.initiated',
-            "Order {$orderUid} initiated (₹" . number_format($finalAmount, 2) . ", {$gatewayName})"
-        );
-    } catch (Throwable) {}
-
     $oiIns = $pdo->prepare('INSERT INTO order_items (order_id, item_type, item_id, item_title, unit_price) VALUES (?, ?, ?, ?, ?)');
     foreach ($items as $it) {
         $oiIns->execute([$orderId, $it['item_type'], $it['item_id'], $it['item_title'], $it['unit_price']]);
@@ -217,7 +206,20 @@ try {
     if ($finalAmount <= 0.0) {
         $freeTxn = 'FREE-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
         fulfillPaidOrder($pdo, $orderId, $freeTxn, 'free_coupon_100pct', session_id());
-        $pdo->commit();
+        if ($pdo->inTransaction()) {
+            $pdo->commit();
+        }
+
+        try {
+            require_once __DIR__ . '/../includes/AuditService.php';
+            AuditService::logActivity(
+                $pdo,
+                $userId,
+                'student',
+                'payment.initiated',
+                "Order {$orderUid} initiated (₹" . number_format($finalAmount, 2) . ", {$gatewayName})"
+            );
+        } catch (Throwable) {}
 
         if ($mode === 'cart') {
             $_SESSION['cart'] = [];
@@ -235,7 +237,9 @@ try {
         exit;
     }
 
-    $pdo->commit();
+    if ($pdo->inTransaction()) {
+        $pdo->commit();
+    }
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
@@ -244,6 +248,17 @@ try {
     echo json_encode(['success' => false, 'error' => 'Could not create order: ' . $e->getMessage()]);
     exit;
 }
+
+try {
+    require_once __DIR__ . '/../includes/AuditService.php';
+    AuditService::logActivity(
+        $pdo,
+        $userId,
+        'student',
+        'payment.initiated',
+        "Order {$orderUid} initiated (₹" . number_format($finalAmount, 2) . ", {$gatewayName})"
+    );
+} catch (Throwable) {}
 
 $amountPaise = (int) round($finalAmount * 100);
 

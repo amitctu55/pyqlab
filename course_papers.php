@@ -117,7 +117,7 @@ unset($_SESSION['portal_error']);
         <img src="assets/images/pyqlab-logo.png" alt="PYQLAB" class="h-10 w-auto">
       </a>
       <div class="flex items-center gap-2.5 text-xs font-bold">
-        <a href="index.php#courses" class="px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-navy">← All Courses</a>
+        <a href="courses.php" class="px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-navy">← All Courses</a>
         <a href="cart.php" class="px-3 py-2 rounded-lg border border-emerald-200 bg-emerald-50 text-navy">Cart (<?= $cartCount ?>)</a>
         <?php if ($userId > 0): ?>
           <a href="student.php" class="px-3.5 py-2 rounded-lg bg-navy text-white">Dashboard</a>

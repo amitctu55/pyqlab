@@ -90,8 +90,8 @@
   <?php endif; ?>
 
   <!-- Shared Auth Gate Modal (Student / Admin Login & Sign Up) -->
-  <div id="authModal" class="hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-md w-full border border-[#E2E8F0] shadow-xl overflow-hidden">
+  <div id="authModal" class="hidden fixed inset-0 z-[120] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-md w-full border border-[#E2E8F0] shadow-xl overflow-hidden my-auto">
       <div class="p-5 border-b border-[#E2E8F0] flex items-center justify-between bg-[#F8FAFC]">
         <div>
           <h3 class="text-base font-extrabold text-[#0F172A]" id="authModalTitle">Sign In to PYQLAB</h3>
@@ -135,26 +135,37 @@
         <form id="registerForm" class="hidden space-y-3">
           <div>
             <label class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1">Full Name</label>
-            <input type="text" id="regName" required placeholder="Aarav Sharma"
+            <input type="text" id="modalRegName" name="full_name" required placeholder="Aarav Sharma"
               class="w-full px-3.5 py-2 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm text-[#0F172A]">
           </div>
           <div>
             <label class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1">Email Address</label>
-            <input type="email" id="regEmail" required placeholder="you@example.com"
+            <input type="email" id="modalRegEmail" name="email" required placeholder="you@example.com"
               class="w-full px-3.5 py-2 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm text-[#0F172A]">
           </div>
           <div>
             <label class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1">Create Password (min 6 chars)</label>
-            <input type="password" id="regPassword" required minlength="6" placeholder="••••••••"
+            <input type="password" id="modalRegPassword" name="password" required minlength="6" placeholder="••••••••"
               class="w-full px-3.5 py-2 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm text-[#0F172A]">
           </div>
           <div>
             <label class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1">Confirm Password</label>
-            <input type="password" id="regConfirmPassword" required minlength="6" placeholder="••••••••"
+            <input type="password" id="modalRegConfirmPassword" name="confirm_password" required minlength="6" placeholder="••••••••"
               class="w-full px-3.5 py-2 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm text-[#0F172A]">
           </div>
-          <div id="regInlineAlert" class="hidden rounded-xl px-3 py-2 text-xs font-semibold"></div>
-          <button type="submit" id="regSubmitBtn" class="w-full py-3 rounded-xl accent-bg text-white font-bold text-sm">
+          <?php
+            require_once __DIR__ . '/ReferralService.php';
+            $modalCapturedRef = ReferralService::getCapturedReferralCode();
+          ?>
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1">Referral Code <span class="text-slate-400 font-semibold">(Optional)</span></label>
+            <input type="text" id="modalRegReferralCode" name="referral_code" maxlength="24"
+              value="<?= htmlspecialchars($modalCapturedRef, ENT_QUOTES, 'UTF-8') ?>"
+              placeholder="Enter friend's referral code"
+              class="w-full px-3.5 py-2 rounded-xl border border-[#E2E8F0] focus:border-[#0284C7] outline-none text-sm font-mono uppercase text-[#0F172A]">
+          </div>
+          <div id="modalRegInlineAlert" class="hidden rounded-xl px-3 py-2 text-xs font-semibold"></div>
+          <button type="submit" id="modalRegSubmitBtn" class="w-full py-3 rounded-xl accent-bg text-white font-bold text-sm">
             Create Free Account
           </button>
         </form>
@@ -547,7 +558,7 @@
     });
 
     function showRegAlert(message, isError = true) {
-      const box = document.getElementById('regInlineAlert');
+      const box = document.getElementById('modalRegInlineAlert');
       if (!box) return;
       box.textContent = message;
       box.className = `rounded-xl px-3 py-2 text-xs font-semibold ${isError
@@ -557,22 +568,30 @@
 
     document.getElementById('registerForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const fullName = document.getElementById('regName').value.trim();
-      const email = document.getElementById('regEmail').value.trim();
-      const password = document.getElementById('regPassword').value;
-      const confirmPassword = document.getElementById('regConfirmPassword').value;
-      const btn = document.getElementById('regSubmitBtn');
-      document.getElementById('regInlineAlert')?.classList.add('hidden');
+      const fullName = document.getElementById('modalRegName').value.trim();
+      const email = document.getElementById('modalRegEmail').value.trim();
+      const password = document.getElementById('modalRegPassword').value;
+      const confirmPassword = document.getElementById('modalRegConfirmPassword').value;
+      const referralCode = (document.getElementById('modalRegReferralCode')?.value || '').trim();
+      const btn = document.getElementById('modalRegSubmitBtn');
+      document.getElementById('modalRegInlineAlert')?.classList.add('hidden');
       if (password.length < 6) return showRegAlert('Password must be at least 6 characters.');
-      if (password !== confirmPassword) return showRegAlert('Passwords do not match');
+      if (password !== confirmPassword) return showRegAlert('Passwords do not match.');
 
       btn.disabled = true;
       btn.textContent = 'Creating Account...';
       try {
         const response = await fetch('api/register.php', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify({ full_name: fullName, email, password, confirm_password: confirmPassword }),
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': MODAL_CSRF_TOKEN },
+          body: JSON.stringify({
+            full_name: fullName,
+            email,
+            password,
+            confirm_password: confirmPassword,
+            referral_code: referralCode,
+            csrf_token: MODAL_CSRF_TOKEN
+          }),
         });
         const data = await response.json();
         if (!response.ok || data.status !== 'success') throw new Error(data.message || data.error || 'Registration failed.');

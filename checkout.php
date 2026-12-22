@@ -414,7 +414,7 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
           <div class="border-t border-slate-200 pt-3">
             <label class="flex items-center justify-between gap-2 p-3 rounded-xl bg-teal-50/60 border border-teal-200 cursor-pointer text-xs">
               <span class="flex items-center gap-2 font-bold text-[#0A3D2E]">
-                <input type="checkbox" id="useReferralPointsChk" class="w-4 h-4 accent-[#0F766E]">
+                <input type="checkbox" id="useReferralPointsChk" onchange="recalcGstPreview()" class="w-4 h-4 accent-[#0F766E]">
                 Redeem Referral Points (<?= number_format($coRedeemablePts) ?> pts available)
               </span>
               <span class="font-extrabold text-[#0F766E]">-₹<?= number_format($coRedeemablePts * $coPtVal, 2) ?></span>
@@ -720,10 +720,14 @@ $backLabel = $isDirectMode ? '← Back to Courses' : '← Back to Cart';
     ], JSON_UNESCAPED_UNICODE) ?>;
     let currentDiscountAmt = <?= json_encode($initialDiscount) ?>;
     let currentCouponCode = <?= json_encode((string) ($appliedCoupon['coupon_code'] ?? '')) ?>;
+    const maxReferralDiscountAmt = <?= json_encode(isset($coRedeemablePts, $coPtVal) ? round($coRedeemablePts * $coPtVal, 2) : 0.0) ?>;
 
     function recalcGstPreview() {
       const buyerState = (document.getElementById('buyerStateSelect')?.value || gstCfg.seller_state).trim();
-      const netAfterDisc = Math.max(0, Number((baseSubtotal - currentDiscountAmt).toFixed(2)));
+      const afterCoupon = Math.max(0, Number((baseSubtotal - currentDiscountAmt).toFixed(2)));
+      const useRef = document.getElementById('useReferralPointsChk')?.checked;
+      const refDisc = useRef ? Math.min(afterCoupon, maxReferralDiscountAmt) : 0;
+      const netAfterDisc = Math.max(0, Number((afterCoupon - refDisc).toFixed(2)));
       let taxable = netAfterDisc;
       let gstTotal = 0;
       let finalAmt = netAfterDisc;

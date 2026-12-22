@@ -23,10 +23,17 @@ class ReferralService
             'is_enabled' => 1,
             'signup_bonus_points' => 25,
             'referrer_purchase_points' => 100,
+            'purchase_reward_type' => 'percentage',
+            'purchase_reward_percent' => 10.00,
+            'purchase_reward_base' => 'net_paid',
+            'min_reward_order_amount' => 0.00,
+            'max_reward_points' => 0,
             'referee_discount_percent' => 0.00,
             'referee_bonus_points' => 25,
             'point_value_inr' => 1.00,
             'min_redeem_points' => 10,
+            'min_coupon_points' => 10,
+            'coupon_expiry_days' => 30,
             'max_discount_percent' => 50.00,
             'trigger_event' => 'first_purchase',
             'min_payout_amount' => 200.00,
@@ -122,7 +129,8 @@ class ReferralService
         string $source,
         ?string $referenceId = null,
         string $note = '',
-        ?int $createdBy = null
+        ?int $createdBy = null,
+        ?string $eventKey = null
     ): array {
         if ($userId <= 0 || $points <= 0) {
             throw new InvalidArgumentException('User ID and positive points are required.');
@@ -144,6 +152,18 @@ class ReferralService
                 throw new RuntimeException('User not found.');
             }
 
+            if ($eventKey !== null && $eventKey !== '') {
+                $dupStmt = $pdo->prepare('SELECT id, balance_after FROM referral_point_ledger WHERE event_key = ? LIMIT 1');
+                $dupStmt->execute([$eventKey]);
+                $dupRow = $dupStmt->fetch(PDO::FETCH_ASSOC);
+                if ($dupRow) {
+                    if ($ownTx) {
+                        $pdo->commit();
+                    }
+                    return ['ledger_id' => (int) $dupRow['id'], 'balance_after' => (int) $dupRow['balance_after'], 'duplicate' => true];
+                }
+            }
+
             $currentBal = self::getUserBalance($pdo, $userId, true);
             if ($type === 'debit' && $currentBal < $points) {
                 throw new RuntimeException("Insufficient referral points balance ({$currentBal} available).");
@@ -152,8 +172,8 @@ class ReferralService
             $balanceAfter = $type === 'credit' ? ($currentBal + $points) : ($currentBal - $points);
 
             $ins = $pdo->prepare(
-                'INSERT INTO referral_point_ledger (user_id, type, points, balance_after, source, reference_id, note, created_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO referral_point_ledger (user_id, type, points, balance_after, source, reference_id, event_key, note, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $ins->execute([
                 $userId,
@@ -162,6 +182,7 @@ class ReferralService
                 $balanceAfter,
                 $source,
                 $referenceId,
+                $eventKey !== '' ? $eventKey : null,
                 $note !== '' ? mb_substr($note, 0, 255) : null,
                 $createdBy,
             ]);
@@ -317,13 +338,90 @@ class ReferralService
     }
 
     /**
-     * Award conversion points when a referred user completes a verified paid order.
+     * Compute purchase reward points dynamically from DB settings & settled order amount.
+     *
+     * @return array{points: int, note: string}
+     */
+    public static function calculatePurchaseRewardPoints(array $settings, array $order): array
+    {
+        $orderId = (int) ($order['id'] ?? 0);
+        $rewardType = ($settings['purchase_reward_type'] ?? 'percentage') === 'fixed' ? 'fixed' : 'percentage';
+        $pct = max(0.0, min(100.0, (float) ($settings['purchase_reward_percent'] ?? 10.00)));
+        $baseMode = ($settings['purchase_reward_base'] ?? 'net_paid') === 'subtotal' ? 'subtotal' : 'net_paid';
+        $minOrderAmt = max(0.0, (float) ($settings['min_reward_order_amount'] ?? 0.00));
+        $maxCap = max(0, (int) ($settings['max_reward_points'] ?? 0));
+        $pointVal = max(0.0001, (float) ($settings['point_value_inr'] ?? 1.00));
+        $pointsPerRupee = 1.0 / $pointVal;
+
+        $netPaid = max(0.0, (float) ($order['final_amount'] ?? $order['total_amount'] ?? 0.0));
+        $subtotal = max(0.0, (float) ($order['subtotal_amount'] ?? $order['subtotal'] ?? $netPaid));
+        $eligibleAmount = $baseMode === 'subtotal' ? $subtotal : $netPaid;
+
+        if ($eligibleAmount < $minOrderAmt) {
+            return ['points' => 0, 'note' => "Order #{$orderId} below minimum reward threshold (₹{$minOrderAmt})"];
+        }
+
+        if ($rewardType === 'percentage') {
+            if ($pct <= 0.0 || $eligibleAmount <= 0.0) {
+                return ['points' => 0, 'note' => "{$pct}% of ₹" . number_format($eligibleAmount, 2) . " for Order #{$orderId}"];
+            }
+            $rewardRupees = round($eligibleAmount * ($pct / 100.0), 2);
+            $pts = (int) floor($rewardRupees * $pointsPerRupee);
+            if ($maxCap > 0) {
+                $pts = min($pts, $maxCap);
+            }
+            $pctStr = rtrim(rtrim(number_format($pct, 2, '.', ''), '0'), '.');
+            return [
+                'points' => max(0, $pts),
+                'note' => "{$pctStr}% of ₹" . number_format($eligibleAmount, 2) . " paid for Order #{$orderId}",
+            ];
+        }
+
+        $pts = max(0, (int) ($settings['referrer_purchase_points'] ?? 0));
+        if ($maxCap > 0) {
+            $pts = min($pts, $maxCap);
+        }
+        return [
+            'points' => $pts,
+            'note' => "Fixed reward ({$pts} pts) for Order #{$orderId}",
+        ];
+    }
+
+    /**
+     * Award conversion points ONLY when the underlying order is terminally PAID & settled.
      */
     public static function awardPurchaseConversion(PDO $pdo, int $orderId, int $buyerId): void
     {
+        $ownTx = !$pdo->inTransaction();
+        if ($ownTx) {
+            $pdo->beginTransaction();
+        }
         try {
             $settings = self::getSettings($pdo);
             if ((int) ($settings['is_enabled'] ?? 1) !== 1) {
+                if ($ownTx) $pdo->commit();
+                return;
+            }
+
+            // Strict terminal-paid gate on the order row
+            $oStmt = $pdo->prepare(
+                'SELECT id, user_id, subtotal, subtotal_amount, final_amount, total_amount, status, payment_status, gateway_payment_id
+                 FROM orders
+                 WHERE id = ? LIMIT 1 FOR UPDATE'
+            );
+            $oStmt->execute([$orderId]);
+            $order = $oStmt->fetch(PDO::FETCH_ASSOC);
+            if (!$order) {
+                if ($ownTx) $pdo->commit();
+                return;
+            }
+
+            $ordStatus = strtolower((string) ($order['status'] ?? ''));
+            $payStatus = strtolower((string) ($order['payment_status'] ?? ''));
+            $gwPayId = trim((string) ($order['gateway_payment_id'] ?? ''));
+            if ($ordStatus !== 'paid' || !in_array($payStatus, ['paid', 'success'], true) || $gwPayId === '' || (int) $order['user_id'] !== $buyerId) {
+                error_log("ReferralService::awardPurchaseConversion skipped Order #{$orderId}: status={$ordStatus}, payment_status={$payStatus}, gw={$gwPayId}");
+                if ($ownTx) $pdo->commit();
                 return;
             }
 
@@ -331,37 +429,49 @@ class ReferralService
             $stmt->execute([$buyerId]);
             $ref = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$ref) {
+                if ($ownTx) $pdo->commit();
                 return;
             }
 
             $refId = (int) $ref['id'];
             $referrerId = (int) $ref['referrer_id'];
-            $referrerPts = (int) ($settings['referrer_purchase_points'] ?? 0);
+            $calc = self::calculatePurchaseRewardPoints($settings, $order);
+            $referrerPts = (int) $calc['points'];
+            $rewardNote = (string) $calc['note'];
             $refereePts = (int) ($settings['referee_bonus_points'] ?? 0);
 
-            $pdo->prepare(
-                'UPDATE referrals SET status = "converted", order_id = ?, points_awarded = ?, converted_at = NOW() WHERE id = ?'
-            )->execute([$orderId, $referrerPts, $refId]);
+            $updRef = $pdo->prepare(
+                'UPDATE referrals SET status = "converted", order_id = ?, points_awarded = ?, converted_at = NOW() WHERE id = ? AND status = "pending"'
+            );
+            $updRef->execute([$orderId, $referrerPts, $refId]);
+            if ($updRef->rowCount() === 0) {
+                if ($ownTx) $pdo->commit();
+                return;
+            }
 
             if ($referrerPts > 0) {
-                self::adjustPoints(
+                $rCred = self::adjustPoints(
                     $pdo,
                     $referrerId,
                     'credit',
                     $referrerPts,
                     'purchase_reward',
                     'order:' . $orderId,
-                    "Referral conversion reward for Order #{$orderId}"
+                    $rewardNote,
+                    null,
+                    "purchase_reward:order:{$orderId}"
                 );
-                AuditService::dispatchNotification($pdo, [
-                    'user_id' => $referrerId,
-                    'role' => 'student',
-                    'channel' => 'in_app',
-                    'title' => 'Referral Reward Credited!',
-                    'message' => "Your friend completed a purchase! {$referrerPts} points have been added to your referral wallet.",
-                    'action_url' => 'student.php#referralSection',
-                    'mirror_activity' => false,
-                ]);
+                if (empty($rCred['duplicate'])) {
+                    AuditService::dispatchNotification($pdo, [
+                        'user_id' => $referrerId,
+                        'role' => 'student',
+                        'channel' => 'in_app',
+                        'title' => 'Referral Reward Credited!',
+                        'message' => "Your friend completed a purchase! {$referrerPts} points have been added ({$rewardNote}).",
+                        'action_url' => 'student_referrals.php',
+                        'mirror_activity' => false,
+                    ]);
+                }
             }
 
             if ($refereePts > 0) {
@@ -372,8 +482,14 @@ class ReferralService
                     $refereePts,
                     'purchase_reward',
                     'order:' . $orderId . ':referee',
-                    "First purchase referral bonus for Order #{$orderId}"
+                    "First purchase referral bonus for Order #{$orderId}",
+                    null,
+                    "purchase_reward:order:{$orderId}:referee"
                 );
+            }
+
+            if ($ownTx) {
+                $pdo->commit();
             }
 
             AuditService::logActivity(
@@ -384,7 +500,74 @@ class ReferralService
                 "Referral #{$refId} converted on Order #{$orderId} — awarded {$referrerPts} pts to User #{$referrerId}"
             );
         } catch (Throwable $e) {
+            if ($ownTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             error_log('ReferralService::awardPurchaseConversion error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Reverse/claw back purchase referral rewards if an order is refunded, failed, or disputed.
+     */
+    public static function reversePurchaseConversion(PDO $pdo, int $orderId, ?int $adminId = null, string $reason = 'Order refunded/disputed'): int
+    {
+        $ownTx = !$pdo->inTransaction();
+        if ($ownTx) {
+            $pdo->beginTransaction();
+        }
+        $reversedCount = 0;
+        try {
+            $pdo->prepare("UPDATE referrals SET status = 'reversed' WHERE order_id = ? AND status = 'converted'")
+                ->execute([$orderId]);
+
+            $lStmt = $pdo->prepare(
+                "SELECT id, user_id, points, reference_id
+                 FROM referral_point_ledger
+                 WHERE source = 'purchase_reward' AND type = 'credit' AND reference_id IN (?, ?)
+                 FOR UPDATE"
+            );
+            $lStmt->execute(['order:' . $orderId, 'order:' . $orderId . ':referee']);
+            $credits = $lStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+            foreach ($credits as $cr) {
+                $uid = (int) $cr['user_id'];
+                $pts = (int) $cr['points'];
+                $refKey = (string) $cr['reference_id'];
+                $revEventKey = 'reward_reversal:' . $refKey;
+
+                $curBal = self::getUserBalance($pdo, $uid, true);
+                $debitPts = min($pts, $curBal);
+                if ($debitPts > 0) {
+                    $res = self::adjustPoints(
+                        $pdo,
+                        $uid,
+                        'debit',
+                        $debitPts,
+                        'reward_reversal',
+                        $refKey,
+                        "Reversal for Order #{$orderId}: {$reason}",
+                        $adminId,
+                        $revEventKey
+                    );
+                    if (empty($res['duplicate'])) {
+                        $reversedCount++;
+                    }
+                }
+            }
+
+            if ($ownTx) {
+                $pdo->commit();
+            }
+            if ($reversedCount > 0) {
+                AuditService::logActivity($pdo, $adminId, 'admin', 'referral.reward_reversed', "Reversed {$reversedCount} purchase reward(s) for Order #{$orderId}: {$reason}", true);
+            }
+            return $reversedCount;
+        } catch (Throwable $e) {
+            if ($ownTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
         }
     }
 
@@ -680,5 +863,178 @@ class ReferralService
             throw new RuntimeException('Only pending referrals can be rejected.');
         }
         AuditService::logActivity($pdo, $adminId, 'admin', 'referral.rejected', "Rejected referral #{$referralId}" . ($reason !== '' ? ": {$reason}" : ''));
+    }
+
+    /**
+     * Convert referral points into a one-time-use checkout coupon (PYQR-XXXXXX).
+     *
+     * @return array{coupon_id: int, code: string, discount_value: float, points_spent: int, balance_after: int, expires_at: ?string}
+     */
+    public static function generateReferralCoupon(PDO $pdo, int $userId, int $pointsToSpend): array
+    {
+        $settings = self::getSettings($pdo);
+        if ((int) ($settings['is_enabled'] ?? 1) !== 1) {
+            throw new RuntimeException('Referral program is currently disabled.');
+        }
+
+        $minCouponPts = max(1, (int) ($settings['min_coupon_points'] ?? 10));
+        if ($pointsToSpend < $minCouponPts) {
+            throw new InvalidArgumentException("Minimum {$minCouponPts} points required to generate a coupon.");
+        }
+
+        $pointVal = max(0.01, (float) ($settings['point_value_inr'] ?? 1.00));
+        $discountVal = round($pointsToSpend * $pointVal, 2);
+        $expiryDays = max(0, (int) ($settings['coupon_expiry_days'] ?? 30));
+        $validUntil = $expiryDays > 0 ? date('Y-m-d 23:59:59', strtotime("+{$expiryDays} days")) : null;
+        $expiresDate = $expiryDays > 0 ? date('Y-m-d', strtotime("+{$expiryDays} days")) : null;
+
+        $pdo->beginTransaction();
+        try {
+            $ledger = self::adjustPoints(
+                $pdo,
+                $userId,
+                'debit',
+                $pointsToSpend,
+                'coupon_generated',
+                null,
+                "Converting {$pointsToSpend} pts into checkout coupon (₹{$discountVal})",
+                $userId
+            );
+
+            $code = '';
+            $couponId = 0;
+            $ins = $pdo->prepare(
+                "INSERT INTO coupons
+                    (code, discount_type, discount_value, source, owner_student_id, points_spent,
+                     min_order_amount, usage_limit, per_user_limit, max_uses, used_count,
+                     applicable_scope, valid_until, expires_at, status, is_active)
+                 VALUES (?, 'flat', ?, 'referral_points', ?, ?, 0.00, 1, 1, 1, 0, 'all', ?, ?, 'active', 1)"
+            );
+            for ($i = 0; $i < 8; $i++) {
+                $candidate = 'PYQR-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 6));
+                try {
+                    $ins->execute([$candidate, $discountVal, $userId, $pointsToSpend, $validUntil, $expiresDate]);
+                    $code = $candidate;
+                    $couponId = (int) $pdo->lastInsertId();
+                    break;
+                } catch (Throwable) {
+                    // Retry on rare code collision
+                }
+            }
+            if ($couponId <= 0 || $code === '') {
+                throw new RuntimeException('Unable to generate a unique coupon code. Please try again.');
+            }
+
+            $pdo->prepare('UPDATE referral_point_ledger SET reference_id = ?, note = ? WHERE id = ?')
+                ->execute([
+                    'coupon:' . $couponId,
+                    "Generated one-time coupon {$code} (₹" . number_format($discountVal, 2) . ')',
+                    $ledger['ledger_id'],
+                ]);
+
+            $pdo->commit();
+
+            AuditService::dispatchNotification($pdo, [
+                'user_id' => $userId,
+                'role' => 'student',
+                'channel' => 'in_app',
+                'title' => 'Referral Coupon Generated!',
+                'message' => "Coupon {$code} worth ₹" . number_format($discountVal, 2) . " is ready for one-time checkout use.",
+                'action_url' => 'student_referrals.php',
+                'actor_user_id' => $userId,
+                'mirror_activity' => false,
+            ]);
+            AuditService::logActivity(
+                $pdo,
+                $userId,
+                'student',
+                'referral.coupon_generated',
+                "Generated one-time coupon {$code} (₹{$discountVal}) using {$pointsToSpend} pts"
+            );
+
+            return [
+                'coupon_id' => $couponId,
+                'code' => $code,
+                'discount_value' => $discountVal,
+                'points_spent' => $pointsToSpend,
+                'balance_after' => $ledger['balance_after'],
+                'expires_at' => $validUntil,
+            ];
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Staff/Admin action: cancel an unused referral coupon and refund points_spent to the owner student.
+     */
+    public static function cancelAndRefundReferralCoupon(PDO $pdo, int $couponId, int $adminId, string $reason = ''): void
+    {
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare('SELECT * FROM coupons WHERE id = ? LIMIT 1 FOR UPDATE');
+            $stmt->execute([$couponId]);
+            $coupon = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$coupon) {
+                throw new RuntimeException('Coupon not found.');
+            }
+            if (($coupon['source'] ?? 'admin') !== 'referral_points') {
+                throw new RuntimeException('Only referral-generated coupons can be cancelled with point refund.');
+            }
+            if (($coupon['status'] ?? '') !== 'active' || (int) ($coupon['used_count'] ?? 0) > 0) {
+                throw new RuntimeException('Only unused, active referral coupons can be cancelled and refunded.');
+            }
+
+            $ownerId = (int) ($coupon['owner_student_id'] ?? 0);
+            $pts = (int) ($coupon['points_spent'] ?? 0);
+            $code = (string) $coupon['code'];
+
+            $upd = $pdo->prepare("UPDATE coupons SET status = 'cancelled', is_active = 0 WHERE id = ? AND status = 'active' AND used_count = 0");
+            $upd->execute([$couponId]);
+            if ($upd->rowCount() === 0) {
+                throw new RuntimeException('Coupon state changed concurrently; cannot cancel.');
+            }
+
+            if ($ownerId > 0 && $pts > 0) {
+                self::adjustPoints(
+                    $pdo,
+                    $ownerId,
+                    'credit',
+                    $pts,
+                    'coupon_refunded',
+                    'coupon:' . $couponId,
+                    "Refund for cancelled coupon {$code}" . ($reason !== '' ? ": {$reason}" : ''),
+                    $adminId
+                );
+                AuditService::dispatchNotification($pdo, [
+                    'user_id' => $ownerId,
+                    'role' => 'student',
+                    'channel' => 'in_app',
+                    'title' => 'Referral Coupon Cancelled & Points Refunded',
+                    'message' => "Coupon {$code} was cancelled. {$pts} points have been refunded to your referral wallet.",
+                    'action_url' => 'student_referrals.php',
+                    'actor_user_id' => $adminId,
+                    'mirror_activity' => false,
+                ]);
+            }
+
+            $pdo->commit();
+            AuditService::logActivity(
+                $pdo,
+                $adminId,
+                'admin',
+                'referral.coupon_refunded',
+                "Cancelled referral coupon {$code} (#{$couponId}) and refunded {$pts} pts to User #{$ownerId}",
+                true
+            );
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 }

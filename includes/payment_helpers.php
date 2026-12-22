@@ -553,8 +553,22 @@ function validateAndCalculateCoupon(PDO $pdo, string $rawCode, int $userId, arra
     if (!$coupon) {
         return ['valid' => false, 'error' => 'Invalid coupon code.'];
     }
-    if (($coupon['status'] ?? 'inactive') !== 'active') {
+    $cStatus = (string) ($coupon['status'] ?? 'inactive');
+    if ($cStatus === 'used') {
+        return ['valid' => false, 'error' => 'This one-time coupon has already been used.'];
+    }
+    if ($cStatus === 'cancelled') {
+        return ['valid' => false, 'error' => 'This coupon has been cancelled.'];
+    }
+    if ($cStatus === 'expired') {
+        return ['valid' => false, 'error' => 'This coupon has expired.'];
+    }
+    if ($cStatus !== 'active') {
         return ['valid' => false, 'error' => 'This coupon is currently inactive.'];
+    }
+
+    if (!empty($coupon['owner_student_id']) && $userId > 0 && (int) $coupon['owner_student_id'] !== $userId) {
+        return ['valid' => false, 'error' => 'This referral coupon is locked to another student account.'];
     }
 
     $now = time();
@@ -562,6 +576,9 @@ function validateAndCalculateCoupon(PDO $pdo, string $rawCode, int $userId, arra
         return ['valid' => false, 'error' => 'This coupon is not active yet.'];
     }
     if (!empty($coupon['valid_until']) && strtotime((string) $coupon['valid_until']) < $now) {
+        return ['valid' => false, 'error' => 'This coupon has expired.'];
+    }
+    if (!empty($coupon['expires_at']) && strtotime((string) $coupon['expires_at'] . ' 23:59:59') < $now) {
         return ['valid' => false, 'error' => 'This coupon has expired.'];
     }
 
@@ -725,9 +742,28 @@ function fulfillPaidOrder(PDO $pdo, int $orderId, string $gatewayPaymentId, stri
                 $chkCu = $pdo->prepare('SELECT id FROM coupon_usages WHERE order_id = ? LIMIT 1');
                 $chkCu->execute([$orderId]);
                 if (!$chkCu->fetchColumn()) {
+                    $cUpd = $pdo->prepare(
+                        "UPDATE coupons
+                         SET used_count = used_count + 1,
+                             used_by_student_id = COALESCE(used_by_student_id, ?),
+                             used_on_order_id = COALESCE(used_on_order_id, ?),
+                             used_at = COALESCE(used_at, NOW()),
+                             status = CASE
+                               WHEN (usage_limit IS NOT NULL AND used_count + 1 >= usage_limit) OR source = 'referral_points' THEN 'used'
+                               ELSE status
+                             END,
+                             is_active = CASE
+                               WHEN (usage_limit IS NOT NULL AND used_count + 1 >= usage_limit) OR source = 'referral_points' THEN 0
+                               ELSE is_active
+                             END
+                         WHERE id = ? AND status = 'active' AND (usage_limit IS NULL OR used_count < usage_limit)"
+                    );
+                    $cUpd->execute([$userId, $orderId, $couponId]);
+                    if ($cUpd->rowCount() === 0) {
+                        throw new RuntimeException('Coupon has already been redeemed or is no longer active.');
+                    }
                     $pdo->prepare('INSERT INTO coupon_usages (coupon_id, user_id, order_id, discount_applied) VALUES (?, ?, ?, ?)')
                         ->execute([$couponId, $userId, $orderId, $discountAmount]);
-                    $pdo->prepare('UPDATE coupons SET used_count = used_count + 1 WHERE id = ?')->execute([$couponId]);
                 }
             }
             if ($couponCode !== '') {
@@ -836,6 +872,9 @@ function fulfillPaidOrder(PDO $pdo, int $orderId, string $gatewayPaymentId, stri
             $pdo->prepare('DELETE FROM cart WHERE user_id = ?')->execute([$userId]);
         }
 
+        require_once __DIR__ . '/ReferralService.php';
+        ReferralService::awardPurchaseConversion($pdo, $orderId, $userId);
+
         if ($startedTx) {
             $pdo->commit();
         }
@@ -845,11 +884,6 @@ function fulfillPaidOrder(PDO $pdo, int $orderId, string $gatewayPaymentId, stri
         }
         throw $e;
     }
-
-    try {
-        require_once __DIR__ . '/ReferralService.php';
-        ReferralService::awardPurchaseConversion($pdo, $orderId, $userId);
-    } catch (Throwable) {}
 
     try {
         require_once __DIR__ . '/notification_helper.php';

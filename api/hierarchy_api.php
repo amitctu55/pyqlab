@@ -362,11 +362,15 @@ try {
             AuthMiddleware::requirePermission($user, 'tests.view');
             $catId = (int) ($_GET['exam_category_id'] ?? 0);
             $subId = (int) ($_GET['sub_exam_id'] ?? 0);
-            $sql = 'SELECT ywp.*, ec.exam_name, ec.exam_code, se.sub_exam_code, se.sub_exam_full_name,
+            $sql = 'SELECT ywp.*,
+                           COALESCE(ec.exam_name, "Unassigned") AS exam_name,
+                           COALESCE(ec.exam_code, "NONE") AS exam_code,
+                           COALESCE(se.sub_exam_code, "GENERAL") AS sub_exam_code,
+                           COALESCE(se.sub_exam_full_name, "General") AS sub_exam_full_name,
                            (SELECT COUNT(*) FROM pyq_questions pq WHERE pq.paper_id = ywp.id) AS question_count
                     FROM year_wise_papers ywp
-                    JOIN exam_categories ec ON ec.id = ywp.exam_category_id
-                    JOIN sub_exams se ON se.id = ywp.sub_exam_id
+                    LEFT JOIN exam_categories ec ON ec.id = ywp.exam_category_id
+                    LEFT JOIN sub_exams se ON se.id = ywp.sub_exam_id
                     WHERE 1=1';
             $params = [];
             if ($catId > 0) {

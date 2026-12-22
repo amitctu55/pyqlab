@@ -125,6 +125,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     require_once __DIR__ . '/../includes/AuditService.php';
                     AuditService::logActivity($pdo, (int) ($sessionUser['id'] ?? 0) ?: null, (string) ($sessionUser['role_slug'] ?? 'admin'), 'coupon.deleted', "Deleted coupon #{$cid}", true);
                 }
+            } elseif ($action === 'cancel_refund_coupon') {
+                $cid = (int) ($_POST['coupon_id'] ?? 0);
+                require_once __DIR__ . '/../includes/ReferralService.php';
+                ReferralService::cancelAndRefundReferralCoupon($pdo, $cid, (int) ($sessionUser['id'] ?? 0), 'Cancelled from Coupon Manager');
+                $flashOk = "Referral coupon #{$cid} cancelled and points refunded.";
             }
         } catch (Throwable $e) {
             $flashErr = $e->getMessage();
@@ -159,8 +164,14 @@ if (!empty($_GET['edit'])) {
     $editCoupon = $eStmt->fetch() ?: null;
 }
 
-// Fetch all coupons
-$coupons = $pdo->query('SELECT * FROM coupons ORDER BY id DESC')->fetchAll();
+// Fetch all coupons with owner student & redeemed order info
+$coupons = $pdo->query(
+    'SELECT c.*, u.full_name AS owner_name, u.email AS owner_email, o.order_number
+     FROM coupons c
+     LEFT JOIN users u ON u.id = c.owner_student_id
+     LEFT JOIN orders o ON o.id = c.used_on_order_id
+     ORDER BY c.id DESC'
+)->fetchAll();
 
 $totalCoupons = count($coupons);
 $activeCoupons = 0;
@@ -245,13 +256,20 @@ require_once __DIR__ . '/includes/admin_header.php';
       <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600"><?= $totalCoupons ?> configured</span>
     </div>
 
-    <!-- Search & Status Filter Pills -->
+    <!-- Search, Source & Status Filter Pills -->
     <div class="flex flex-wrap items-center gap-2.5">
+      <select id="couponSourceFilter" onchange="filterCouponsTable()" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 outline-none">
+        <option value="all">All Sources</option>
+        <option value="admin">Admin</option>
+        <option value="referral_points">Referral Points</option>
+      </select>
       <div class="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1 text-[11px] font-bold" id="couponStatusPills">
         <button type="button" onclick="setCouponFilter('all')" data-cf="all" class="cf-pill rounded-lg bg-[#0A3D2E] px-3 py-1 text-white transition">All</button>
         <button type="button" onclick="setCouponFilter('active')" data-cf="active" class="cf-pill rounded-lg px-3 py-1 text-slate-600 hover:text-slate-900 transition">Active</button>
+        <button type="button" onclick="setCouponFilter('used')" data-cf="used" class="cf-pill rounded-lg px-3 py-1 text-slate-600 hover:text-slate-900 transition">Used</button>
         <button type="button" onclick="setCouponFilter('inactive')" data-cf="inactive" class="cf-pill rounded-lg px-3 py-1 text-slate-600 hover:text-slate-900 transition">Inactive</button>
         <button type="button" onclick="setCouponFilter('expired')" data-cf="expired" class="cf-pill rounded-lg px-3 py-1 text-slate-600 hover:text-slate-900 transition">Expired</button>
+        <button type="button" onclick="setCouponFilter('cancelled')" data-cf="cancelled" class="cf-pill rounded-lg px-3 py-1 text-slate-600 hover:text-slate-900 transition">Cancelled</button>
       </div>
       <input id="couponSearchInput" type="search" oninput="filterCouponsTable()" placeholder="Search coupon code..."
              class="w-48 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-[#0A3D2E] focus:bg-white">
@@ -279,8 +297,18 @@ require_once __DIR__ . '/includes/admin_header.php';
         <tbody id="couponsTbody" class="divide-y divide-slate-100">
           <?php foreach ($coupons as $c):
             $isExpired = !empty($c['valid_until']) && strtotime((string) $c['valid_until']) < $nowTs;
-            $isActive = ($c['status'] ?? 'inactive') === 'active';
-            if ($isExpired) {
+            $rawStatus = (string) ($c['status'] ?? 'inactive');
+            $isActive = $rawStatus === 'active';
+            $cSource = (string) ($c['source'] ?? 'admin');
+            if ($rawStatus === 'used') {
+                $statusKey = 'used';
+                $badgeCls = 'bg-sky-50 text-sky-700 border border-sky-200';
+                $badgeText = 'Used';
+            } elseif ($rawStatus === 'cancelled') {
+                $statusKey = 'cancelled';
+                $badgeCls = 'bg-rose-50 text-rose-700 border border-rose-200';
+                $badgeText = 'Cancelled';
+            } elseif ($isExpired) {
                 $statusKey = 'expired';
                 $badgeCls = 'bg-red-50 text-red-700 border border-red-200';
                 $badgeText = 'Expired';
@@ -314,6 +342,7 @@ require_once __DIR__ . '/includes/admin_header.php';
           ?>
             <tr class="coupon-row hover:bg-slate-50/80 transition"
                 data-code="<?= htmlspecialchars(strtolower((string) $c['code']), ENT_QUOTES, 'UTF-8') ?>"
+                data-source="<?= htmlspecialchars($cSource, ENT_QUOTES, 'UTF-8') ?>"
                 data-status="<?= $statusKey ?>">
               <td class="px-3 py-3.5">
                 <div class="flex items-center gap-1.5">
@@ -342,6 +371,15 @@ require_once __DIR__ . '/includes/admin_header.php';
                 <span class="inline-block rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">
                   <?= htmlspecialchars($scopeText, ENT_QUOTES, 'UTF-8') ?>
                 </span>
+                <?php if ($cSource === 'referral_points'): ?>
+                  <div class="mt-1 text-[10px] font-bold text-indigo-700">
+                    Referral (<?= (int) ($c['points_spent'] ?? 0) ?> pts)
+                    <?php if (!empty($c['owner_name'])): ?>&bull; <?= htmlspecialchars((string) $c['owner_name'], ENT_QUOTES, 'UTF-8') ?><?php endif; ?>
+                  </div>
+                <?php endif; ?>
+                <?php if (!empty($c['order_number'])): ?>
+                  <div class="mt-0.5 text-[10px] font-mono text-slate-500">Order: <?= htmlspecialchars((string) $c['order_number'], ENT_QUOTES, 'UTF-8') ?></div>
+                <?php endif; ?>
               </td>
               <td class="px-3 py-3.5 min-w-[120px]">
                 <div class="font-bold text-slate-800"><?= $used ?> / <?= $limit !== null ? $limit : '∞' ?></div>
@@ -367,6 +405,14 @@ require_once __DIR__ . '/includes/admin_header.php';
                     <?= $isActive ? 'Disable' : 'Enable' ?>
                   </button>
                 </form>
+                <?php if ($cSource === 'referral_points' && $rawStatus === 'active' && $used === 0): ?>
+                  <form method="POST" class="inline" onsubmit="return confirm('Cancel <?= htmlspecialchars((string) $c['code'], ENT_QUOTES, 'UTF-8') ?> and refund <?= (int) ($c['points_spent'] ?? 0) ?> pts?')">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken ?? '', ENT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" name="action" value="cancel_refund_coupon">
+                    <input type="hidden" name="coupon_id" value="<?= (int) $c['id'] ?>">
+                    <button type="submit" class="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 transition">Cancel &amp; Refund</button>
+                  </form>
+                <?php endif; ?>
                 <form method="POST" class="inline" onsubmit="return confirm('Delete coupon <?= htmlspecialchars((string) $c['code'], ENT_QUOTES, 'UTF-8') ?>?')">
                   <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken ?? '', ENT_QUOTES, 'UTF-8') ?>">
                   <input type="hidden" name="action" value="delete_coupon">
@@ -604,11 +650,13 @@ require_once __DIR__ . '/includes/admin_header.php';
 
   function filterCouponsTable() {
     const q = (document.getElementById('couponSearchInput')?.value || '').trim().toLowerCase();
+    const src = document.getElementById('couponSourceFilter')?.value || 'all';
     let vis = 0;
     document.querySelectorAll('#couponsTbody .coupon-row').forEach(row => {
       const codeOk = !q || (row.dataset.code || '').includes(q);
       const stOk = couponStatusFilter === 'all' || row.dataset.status === couponStatusFilter;
-      const show = codeOk && stOk;
+      const srcOk = src === 'all' || (row.dataset.source || 'admin') === src;
+      const show = codeOk && stOk && srcOk;
       row.classList.toggle('hidden', !show);
       if (show) vis++;
     });

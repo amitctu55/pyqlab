@@ -78,7 +78,7 @@ try {
 
   <?php if ($cmsEnabled('show_gallery_section')): ?>
   <!-- Media Gallery -->
-  <section class="bg-white rounded-3xl border border-[#E2E8F0] p-6 sm:p-8 card-elevation">
+  <section id="gallerySection" class="bg-white rounded-3xl border border-[#E2E8F0] p-6 sm:p-8 card-elevation">
     <div class="mb-6">
       <div class="text-[11px] font-bold uppercase tracking-[0.06em] accent-text">SEMINARS &amp; EVENTS</div>
       <h2 class="text-2xl font-extrabold text-[#0F172A] mt-1">Photo Gallery</h2>

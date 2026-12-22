@@ -265,11 +265,16 @@ class PublicController
         $email = strtolower(trim((string) ($body['email'] ?? '')));
         $phone = trim((string) ($body['phone'] ?? ''));
         $password = (string) ($body['password'] ?? '');
+        $confirmPassword = isset($body['confirm_password']) ? (string) $body['confirm_password'] : null;
         $preferredExam = trim((string) ($body['preferred_exam'] ?? 'UPSC')) ?: 'UPSC';
-        $preferredLang = in_array(($body['preferred_lang'] ?? 'en'), ['en', 'hi'], true) ? $body['preferred_lang'] : 'en';
+        $rawLang = (string) ($body['preferred_lang'] ?? 'en');
+        $preferredLang = in_array($rawLang, ['en', 'hi'], true) ? $rawLang : 'en';
 
         if ($fullName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($password) < 6) {
             errorResponse('Valid full name, email, and password (min 6 chars) are required.', 422);
+        }
+        if ($confirmPassword !== null && $password !== $confirmPassword) {
+            errorResponse('Passwords do not match.', 422);
         }
 
         try {
@@ -399,19 +404,17 @@ class PublicController
                 $pdo->rollBack();
             }
             $mysqlErrNo = (int) ($e->errorInfo[1] ?? 0);
-            if ($mysqlErrNo === 1062 || (string) $e->getCode() === '23000') {
-                $msg = $e->getMessage();
-                if ($mysqlErrNo === 1062) {
-                    if (stripos($msg, 'phone') !== false) {
-                        errorResponse('An account with this mobile number already exists.', 409);
-                    }
-                    if (stripos($msg, 'email') !== false || stripos($msg, 'uk_users_email') !== false) {
-                        errorResponse('An account with this email already exists.', 409);
-                    }
+            $msg = $e->getMessage();
+            error_log("Register PDO error ({$mysqlErrNo}): {$msg}");
+            if ($mysqlErrNo === 1062) {
+                if (stripos($msg, 'phone') !== false) {
+                    errorResponse('An account with this mobile number already exists.', 409);
+                }
+                if (stripos($msg, 'email') !== false || stripos($msg, 'uk_users_email') !== false) {
+                    errorResponse('An account with this email already exists. Please sign in instead.', 409);
                 }
                 errorResponse('Account data conflicts with an existing record.', 409);
             }
-            error_log('Register PDO error: ' . $e->getMessage());
             errorResponse('Could not create account. Please try again.', 500);
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
