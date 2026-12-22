@@ -15,6 +15,20 @@
           <p class="text-xs text-[#94A3B8] leading-relaxed max-w-xs">
             High-trust bilingual PYQ practice, real mock tests, and personal mentorship for India's top civil services &amp; NET exams.
           </p>
+          <?php
+            if (function_exists('getSeoSmoSocialLinks') && isset($pdo)):
+              $footerSocials = getSeoSmoSocialLinks($pdo);
+              if (!empty($footerSocials)):
+          ?>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <?php foreach ($footerSocials as $soc): ?>
+                <a href="<?= htmlspecialchars($soc['url'], ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer"
+                   class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white transition">
+                  <?= htmlspecialchars($soc['label'], ENT_QUOTES, 'UTF-8') ?>
+                </a>
+              <?php endforeach; ?>
+            </div>
+          <?php endif; endif; ?>
         </div>
 
         <!-- Col 2: Exam Categories -->

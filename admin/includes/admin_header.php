@@ -30,6 +30,8 @@ $navItems = [
     ['file' => 'gst-management.php', 'label' => 'GST Management', 'perms' => ['gst_management']],
     ['file' => 'gallery-achievers.php', 'label' => 'Gallery & Achievers', 'perms' => ['cms.view', 'questions.publish']],
     ['file' => 'landing-page-cms.php', 'label' => 'Landing Page CMS', 'perms' => ['cms.view']],
+    ['file' => 'seo-manager.php', 'label' => 'SEO Manager', 'perms' => ['manage_seo']],
+    ['file' => 'smo-manager.php', 'label' => 'SMO Manager', 'perms' => ['manage_smo']],
     ['file' => 'testimonials.php', 'label' => 'Testimonials', 'perms' => ['cms.view', 'questions.publish']],
     ['file' => 'mentors.php', 'label' => 'Mentor System', 'perms' => ['cms.view']],
     ['file' => 'my-profile-password.php', 'label' => 'My Profile & Password', 'perms' => ['dashboard.view']],
