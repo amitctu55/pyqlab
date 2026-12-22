@@ -253,9 +253,15 @@ function renderMentors() {
     return;
   }
 
+  const reqCountsByMentor = {};
+  for (const r of mentorState.requests) {
+    const mid = Number(r.mentor_id || 0);
+    reqCountsByMentor[mid] = (reqCountsByMentor[mid] || 0) + 1;
+  }
+
   container.innerHTML = list.map(m => {
     const active = Number(m.is_active) === 1;
-    const reqCount = mentorState.requests.filter(r => Number(r.mentor_id) === Number(m.id)).length;
+    const reqCount = reqCountsByMentor[Number(m.id)] || 0;
     const slotNorm = normalizeSlotValue(m.slot_status);
     const availLabel = !active ? 'Hidden / Inactive' : slotNorm;
     const availCls = !active

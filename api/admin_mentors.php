@@ -63,6 +63,9 @@ try {
 
     switch ($action) {
         case 'overview':
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
             $mentors = $pdo->query('SELECT * FROM mentors ORDER BY is_active DESC, id DESC')->fetchAll();
             $requests = $pdo->query(
                 'SELECT mr.*, u.full_name AS student_name, u.email AS student_email,
@@ -72,7 +75,8 @@ try {
                  JOIN mentors m ON m.id = mr.mentor_id
                  LEFT JOIN test_attempts ta ON ta.id = mr.attempt_id
                  LEFT JOIN tests t ON t.id = ta.test_id
-                 ORDER BY mr.id DESC'
+                 ORDER BY mr.id DESC
+                 LIMIT 300'
             )->fetchAll();
 
             $activeMentors = count(array_filter($mentors, static fn (array $m): bool => (int) ($m['is_active'] ?? 0) === 1));

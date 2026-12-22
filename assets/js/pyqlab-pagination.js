@@ -118,9 +118,23 @@
     const btnsEl = bar.querySelector('[data-pg-buttons]');
     limitSel.value = String(state.pageSize);
 
+    const observerConfig = {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['style', 'class'],
+    };
+
+    const observer = new MutationObserver(() => {
+      if (!state.isUpdating) {
+        refresh(true);
+      }
+    });
+
     function refresh(resetToFirstIfChanged) {
       if (state.isUpdating) return;
       state.isUpdating = true;
+      observer.disconnect();
 
       try {
         const allRows = Array.from(tbody.rows);
@@ -201,6 +215,8 @@
         }
         btnsEl.appendChild(makeBtn('Next &rarr;', state.currentPage + 1, state.currentPage >= totalPages, false));
       } finally {
+        observer.takeRecords();
+        observer.observe(tbody, observerConfig);
         state.isUpdating = false;
       }
     }
@@ -211,18 +227,6 @@
       state.currentPage = 1;
       setUrlParams(pageKey, limitKey, state.currentPage, state.pageSize);
       refresh(false);
-    });
-
-    const observer = new MutationObserver(() => {
-      if (!state.isUpdating) {
-        refresh(true);
-      }
-    });
-    observer.observe(tbody, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['style', 'class'],
     });
 
     refresh(false);
