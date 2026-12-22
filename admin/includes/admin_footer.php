@@ -60,5 +60,6 @@
   const adminFetch = apiRequest;
 </script>
 <script src="../assets/js/edit-lock.js"></script>
+<script src="../assets/js/pyqlab-pagination.js"></script>
 </body>
 </html>

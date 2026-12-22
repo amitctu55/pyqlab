@@ -101,6 +101,23 @@ require_once __DIR__ . '/includes/admin_header.php';
       </tbody>
     </table>
   </div>
+  <!-- Table Pagination Bar -->
+  <div id="users-pagination" class="hidden flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-3 text-xs">
+    <div class="flex flex-wrap items-center gap-3">
+      <span id="users-page-summary" class="font-semibold text-slate-600">Showing 0–0 of 0 entries</span>
+      <label class="inline-flex items-center gap-1.5 text-slate-600 font-semibold">
+        <span>Rows:</span>
+        <select id="u-page-size" onchange="changeUsersPageSize(this.value)"
+                class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-navy outline-none focus:border-navy">
+          <option value="10" selected>10</option>
+          <option value="20">20</option>
+          <option value="50">50</option>
+          <option value="100">100</option>
+        </select>
+      </label>
+    </div>
+    <div id="users-page-buttons" class="flex flex-wrap items-center gap-1"></div>
+  </div>
 </div>
 
 <!-- Modal 1: Create / Edit User -->
@@ -290,7 +307,21 @@ let usersState = {
   inspectedUserId: 0,
   canCreate: false,
   canEdit: false,
+  currentPage: Math.max(1, Number(new URLSearchParams(window.location.search).get('page') || 1)),
+  pageSize: [10, 20, 50, 100].includes(Number(new URLSearchParams(window.location.search).get('limit')))
+    ? Number(new URLSearchParams(window.location.search).get('limit'))
+    : 10,
+  initialized: false,
 };
+
+function syncUsersPageUrl() {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('page', String(usersState.currentPage));
+    url.searchParams.set('limit', String(usersState.pageSize));
+    window.history.replaceState(null, '', url.toString());
+  } catch (_) {}
+}
 let searchTimer = null;
 
 function openModal(id) {
@@ -346,6 +377,14 @@ async function loadUsers() {
   usersState.tests = res.tests || [];
   usersState.plans = res.pass_plans || [];
   usersState.currentAdminId = Number(res.current_admin_id || 0);
+  if (usersState.initialized) {
+    usersState.currentPage = 1;
+    syncUsersPageUrl();
+  } else {
+    usersState.initialized = true;
+    const limSel = document.getElementById('u-page-size');
+    if (limSel) limSel.value = String(usersState.pageSize);
+  }
 
   const k = res.kpis || {};
   document.getElementById('kpi-total-users').textContent = String(k.total_users ?? 0);
@@ -366,14 +405,96 @@ function initials(name) {
   return (name || 'U').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
 }
 
-function renderUsersTable() {
-  const tbody = document.getElementById('users-tbody');
-  if (!usersState.users.length) {
-    tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-12 text-center text-xs text-slate-400">No users or students match your filters.</td></tr>';
+function changeUsersPageSize(val) {
+  const size = Number(val);
+  usersState.pageSize = [10, 20, 50, 100].includes(size) ? size : 10;
+  usersState.currentPage = 1;
+  syncUsersPageUrl();
+  renderUsersTable();
+}
+
+function goToUsersPage(page) {
+  const totalPages = Math.max(1, Math.ceil(usersState.users.length / usersState.pageSize));
+  usersState.currentPage = Math.min(Math.max(1, Number(page)), totalPages);
+  syncUsersPageUrl();
+  renderUsersTable();
+}
+
+function renderUsersPagination(total) {
+  const bar = document.getElementById('users-pagination');
+  const summaryEl = document.getElementById('users-page-summary');
+  const btnsEl = document.getElementById('users-page-buttons');
+  if (!bar || !summaryEl || !btnsEl) return;
+
+  if (total <= 10) {
+    bar.classList.add('hidden');
+    bar.classList.remove('flex');
+    btnsEl.innerHTML = '';
     return;
   }
 
-  tbody.innerHTML = usersState.users.map(u => {
+  bar.classList.remove('hidden');
+  bar.classList.add('flex');
+
+  const pageSize = usersState.pageSize;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const cur = Math.min(Math.max(1, usersState.currentPage), totalPages);
+  usersState.currentPage = cur;
+
+  const startIdx = (cur - 1) * pageSize;
+  const endIdx = Math.min(startIdx + pageSize, total);
+  summaryEl.textContent = `Showing ${startIdx + 1}–${endIdx} of ${total} entries`;
+
+  const pages = [];
+  for (let p = 1; p <= totalPages; p++) {
+    if (p === 1 || p === totalPages || Math.abs(p - cur) <= 1) {
+      pages.push(p);
+    } else if (pages[pages.length - 1] !== '...') {
+      pages.push('...');
+    }
+  }
+
+  let html = `
+    <button type="button" onclick="goToUsersPage(${cur - 1})" ${cur <= 1 ? 'disabled' : ''}
+      class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-navy transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-40">
+      &larr; Previous
+    </button>`;
+
+  for (const p of pages) {
+    if (p === '...') {
+      html += `<span class="px-2 py-1 text-xs font-bold text-slate-400">...</span>`;
+    } else if (p === cur) {
+      html += `<button type="button" aria-current="page" class="rounded-lg bg-saffron px-3 py-1.5 text-xs font-extrabold text-white shadow-2xs">${p}</button>`;
+    } else {
+      html += `<button type="button" onclick="goToUsersPage(${p})" class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-navy transition hover:bg-emerald-50">${p}</button>`;
+    }
+  }
+
+  html += `
+    <button type="button" onclick="goToUsersPage(${cur + 1})" ${cur >= totalPages ? 'disabled' : ''}
+      class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-navy transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-40">
+      Next &rarr;
+    </button>`;
+
+  btnsEl.innerHTML = html;
+}
+
+function renderUsersTable() {
+  const tbody = document.getElementById('users-tbody');
+  const total = usersState.users.length;
+  if (!total) {
+    tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-12 text-center text-xs text-slate-400">No users or students match your filters.</td></tr>';
+    renderUsersPagination(0);
+    return;
+  }
+
+  const pageSize = usersState.pageSize || 10;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  if (usersState.currentPage > totalPages) usersState.currentPage = totalPages;
+  const startIdx = (usersState.currentPage - 1) * pageSize;
+  const pageUsers = usersState.users.slice(startIdx, startIdx + pageSize);
+
+  tbody.innerHTML = pageUsers.map(u => {
     const uid = Number(u.id);
     const isSelf = uid === usersState.currentAdminId;
     const statusCls = u.status === 'active'
@@ -417,6 +538,7 @@ function renderUsersTable() {
         </td>
       </tr>`;
   }).join('');
+  renderUsersPagination(total);
 }
 
 // ---- Create / Edit User Modal ----

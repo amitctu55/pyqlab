@@ -51,5 +51,6 @@
       if (typeof showToast === 'function') showToast(`Your question has been routed to the ${course} Mentor!`);
     });
   </script>
+  <script src="assets/js/pyqlab-pagination.js"></script>
 </body>
 </html>
