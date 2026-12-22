@@ -426,8 +426,11 @@ try {
                 ? (!empty($body['is_live']) ? 1 : 0)
                 : ($status === 'published' ? 1 : 0);
 
-            if ($catId <= 0 || $subId <= 0 || $title === '' || $year < 1990) {
-                errorResponse('Exam Category, Sub-Exam, Year, and Paper Title are required.', 422);
+            if ($catId <= 0 || $subId <= 0 || $title === '') {
+                errorResponse('Exam Category, Sub-Exam, and Paper Title are required.', 422);
+            }
+            if ($year < 1900 || $year > 2100) {
+                errorResponse('Please enter a valid 4-digit Paper Year (1900–2100).', 422);
             }
 
             if ($id > 0) {

@@ -61,7 +61,10 @@ declare(strict_types=1);
           </div>
           <div>
             <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">3. Paper Year *</label>
-            <select id="yp-year" required onchange="autoFillPaperTitle()" class="w-full rounded-xl border border-slate-200 p-2.5 bg-white font-bold text-[#0A3D2E]"></select>
+            <input id="yp-year" type="number" list="paper-years" min="1900" max="2100" step="1" required
+                   placeholder="e.g., 2024" oninput="autoFillPaperTitle()" onchange="autoFillPaperTitle()"
+                   class="w-full rounded-xl border border-slate-200 p-2.5 bg-white font-bold text-[#0A3D2E]">
+            <datalist id="paper-years"></datalist>
           </div>
           <div>
             <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">4. Paper Title *</label>
@@ -319,11 +322,16 @@ declare(strict_types=1);
   }
 
   function populateYearsDropdown() {
-    const sel = document.getElementById('yp-year');
+    const dl = document.getElementById('paper-years');
+    const inp = document.getElementById('yp-year');
     const years = [];
-    for (let y = 2011; y <= 2026; y++) years.push(y);
-    sel.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join('');
-    sel.value = '2011';
+    for (let y = 2026; y >= 2011; y--) years.push(y);
+    if (dl) {
+      dl.innerHTML = years.map(y => `<option value="${y}"></option>`).join('');
+    }
+    if (inp && !inp.value) {
+      inp.value = '2024';
+    }
   }
 
   async function initPaperBuilder() {
@@ -363,10 +371,10 @@ declare(strict_types=1);
     if (document.getElementById('yp-id').value) return;
     const catId = Number(document.getElementById('yp-cat').value);
     const subId = Number(document.getElementById('yp-sub').value);
-    const year = document.getElementById('yp-year').value;
+    const year = String(document.getElementById('yp-year').value || '').trim();
     const cat = pbState.categories.find(c => Number(c.id) === catId);
     const sub = pbState.subExams.find(s => Number(s.id) === subId);
-    if (cat && sub && year) {
+    if (cat && sub && /^\d{4}$/.test(year)) {
       document.getElementById('yp-title').value = `${cat.exam_code} ${sub.sub_exam_code} ${year} Paper`;
     }
   }
@@ -691,11 +699,17 @@ declare(strict_types=1);
 
   async function saveYearPaper(e) {
     e.preventDefault();
+    const rawYear = String(document.getElementById('yp-year').value || '').trim();
+    const yearNum = Number(rawYear);
+    if (!/^\d{4}$/.test(rawYear) || yearNum < 1900 || yearNum > 2100) {
+      showToast('Please enter a valid 4-digit Paper Year (1900–2100).', 'error');
+      return;
+    }
     const body = {
       id: Number(document.getElementById('yp-id').value || 0),
       exam_category_id: Number(document.getElementById('yp-cat').value),
       sub_exam_id: Number(document.getElementById('yp-sub').value),
-      paper_year: Number(document.getElementById('yp-year').value),
+      paper_year: yearNum,
       paper_title: document.getElementById('yp-title').value.trim(),
       duration_mins: Number(document.getElementById('yp-dur').value),
       total_marks: Number(document.getElementById('yp-marks').value),
@@ -721,14 +735,8 @@ declare(strict_types=1);
     document.getElementById('yp-cat').value = String(p.exam_category_id);
     onFormCatChange(p.sub_exam_id);
 
-    const yrSel = document.getElementById('yp-year');
-    if (yrSel && !Array.from(yrSel.options).some(o => Number(o.value) === Number(p.paper_year))) {
-      const opt = document.createElement('option');
-      opt.value = String(p.paper_year);
-      opt.textContent = String(p.paper_year);
-      yrSel.appendChild(opt);
-    }
-    yrSel.value = String(p.paper_year);
+    const yrInput = document.getElementById('yp-year');
+    if (yrInput) yrInput.value = String(p.paper_year);
     document.getElementById('yp-title').value = p.paper_title || '';
     document.getElementById('yp-dur').value = p.duration_mins || 120;
     document.getElementById('yp-marks').value = p.total_marks || 200;
