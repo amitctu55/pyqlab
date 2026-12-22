@@ -217,9 +217,9 @@ require_once __DIR__ . '/includes/admin_header.php';
     <!-- Tab A: Assign Test Papers -->
     <form id="assign-test-form" class="space-y-3 text-xs">
       <input type="hidden" id="at-user-id" value="0" />
-      <input id="at-search" type="text" placeholder="Filter tests..." oninput="renderAssignTestsList()"
+      <input id="at-search" type="text" placeholder="Filter exams / test series..." oninput="renderAssignTestsList()"
         class="w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-navy" />
-      <div id="at-tests-list" class="max-h-56 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50 p-3"></div>
+      <div id="at-tests-list" class="max-h-64 space-y-2 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50 p-3"></div>
       <div>
         <label class="mb-1 block font-bold text-slate-700">Access Expiry Date (optional — leave blank for lifetime)</label>
         <input id="at-expires" type="date" class="w-full rounded-xl border border-slate-200 px-3 py-2" />
@@ -301,6 +301,7 @@ let usersState = {
   roles: [],
   exams: [],
   tests: [],
+  testModules: [],
   plans: [],
   currentAdminId: 0,
   deleteTargetId: 0,
@@ -375,6 +376,7 @@ async function loadUsers() {
   usersState.roles = res.roles || [];
   usersState.exams = res.exams || [];
   usersState.tests = res.tests || [];
+  usersState.testModules = res.test_modules || [];
   usersState.plans = res.pass_plans || [];
   usersState.currentAdminId = Number(res.current_admin_id || 0);
   if (usersState.initialized) {
@@ -614,16 +616,25 @@ function toggleServicePlanField() {
 
 function renderAssignTestsList() {
   const q = (document.getElementById('at-search').value || '').trim().toLowerCase();
-  const list = usersState.tests.filter(t => !q || `${t.exam_code} ${t.title}`.toLowerCase().includes(q));
-  document.getElementById('at-tests-list').innerHTML = list.map(t => `
-    <label class="flex cursor-pointer items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 ring-1 ring-slate-100 hover:ring-emerald-700/30">
-      <div class="flex items-center gap-2">
-        <input type="checkbox" class="assign-test-cb h-4 w-4 rounded border-slate-300 text-navy" value="${t.id}" />
-        <span class="font-semibold text-slate-800">${escapeHtml(t.title)}</span>
+  const series = usersState.testModules || [];
+  const filtered = series.filter(m => {
+    if (!q) return true;
+    return `${m.exam_badge} ${m.sub_exam_code} ${m.module_label}`.toLowerCase().includes(q);
+  });
+
+  document.getElementById('at-tests-list').innerHTML = filtered.map(m => `
+    <label class="flex cursor-pointer items-center justify-between gap-2 rounded-xl bg-white px-3.5 py-2.5 ring-1 ring-slate-200/80 transition hover:ring-emerald-700/40">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <input type="checkbox" class="assign-series-cb h-4 w-4 rounded border-slate-300 text-navy accent-[#064E3B]"
+               value="${Number(m.sub_exam_id)}" />
+        <div class="min-w-0">
+          <div class="font-bold text-slate-900 truncate">${escapeHtml(m.module_label)}</div>
+          <div class="text-[10px] font-semibold text-slate-500">${escapeHtml(m.sub_exam_code)} &bull; Full Exam / Test Series Access</div>
+        </div>
       </div>
-      <span class="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-navy">${escapeHtml(t.exam_code)}</span>
+      <span class="shrink-0 rounded-md bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-navy">${escapeHtml(m.exam_badge)}</span>
     </label>
-  `).join('') || '<div class="py-4 text-center text-slate-400">No tests found.</div>';
+  `).join('') || '<div class="py-4 text-center text-slate-400">No exams or test series found.</div>';
 }
 
 function openAssignModal(uid, defaultTab = 'tests') {
@@ -646,14 +657,14 @@ function openAssignModal(uid, defaultTab = 'tests') {
 document.getElementById('assign-test-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const uid = Number(document.getElementById('at-user-id').value);
-  const testIds = Array.from(document.querySelectorAll('.assign-test-cb:checked')).map(cb => Number(cb.value));
+  const subExamIds = Array.from(document.querySelectorAll('.assign-series-cb:checked')).map(cb => Number(cb.value)).filter(n => n > 0);
   try {
-    await apiUsers('assign_test', {
+    const res = await apiUsers('assign_test', {
       method: 'POST',
-      body: { user_id: uid, test_ids: testIds, expires_at: document.getElementById('at-expires').value },
+      body: { user_id: uid, sub_exam_ids: subExamIds, expires_at: document.getElementById('at-expires').value },
     });
     closeModal('assign-modal');
-    showToast('Test paper(s) assigned');
+    showToast(`Granted access to ${res.assigned_count || subExamIds.length} exam / test series!`);
     await loadUsers();
     if (usersState.inspectedUserId === uid) await openInspector(uid);
   } catch (err) { showToast(err.message, true); }

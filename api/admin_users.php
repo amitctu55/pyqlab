@@ -14,6 +14,43 @@ $config = require __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/middleware/AuthMiddleware.php';
 
+function deriveTestModuleInfo(string $title, string $examCode): array
+{
+    $t = trim($title);
+    $upperT = strtoupper($t);
+    $cleanExam = preg_replace('/\d+$/', '', strtoupper(trim($examCode)));
+    if ($cleanExam === '') {
+        $cleanExam = 'UPSC';
+    }
+
+    $patterns = [
+        ['/\bUPSC\s*CSE\b/i', 'UPSC_CSE', 'UPSC CSE', 'UPSC'],
+        ['/\bUPSC\s*CSAT\b|\bGS[\s_-]*II\b|\bPAPER[\s_-]*II\b/i', 'UPSC_CSAT', 'UPSC CSAT', 'UPSC'],
+        ['/\bCAPF\b/i', 'UPSC_CAPF', 'CAPF (AC)', 'UPSC'],
+        ['/\bNDA\b/i', 'UPSC_NDA', 'NDA', 'UPSC'],
+        ['/\bCDS\b/i', 'UPSC_CDS', 'CDS', 'UPSC'],
+        ['/\bBPSC\b.*\bPRELIM/i', 'BPSC_PRELIMS', 'BPSC Prelims', 'BPSC'],
+        ['/\bBPSC\b/i', 'BPSC_GENERAL', 'BPSC', 'BPSC'],
+        ['/\bUPPSC\b.*\bRO[\s\/_-]*ARO\b/i', 'UPPSC_RO_ARO', 'UPPSC RO/ARO', 'UPPSC'],
+        ['/\bUPPSC\b/i', 'UPPSC_PCS', 'UPPSC PCS', 'UPPSC'],
+        ['/\bMPPSC\b/i', 'MPPSC_PRELIMS', 'MPPSC Prelims', 'MPPSC'],
+        ['/\bUP[\s_-]*POLICE\b.*\bSI\b/i', 'UP_POLICE_SI', 'UP Police SI', 'UP POLICE'],
+        ['/\bUP[\s_-]*POLICE\b/i', 'UP_POLICE_CONSTABLE', 'UP Police Constable', 'UP POLICE'],
+        ['/\bUGC[\s_-]*NET\b/i', 'UGC_NET', 'UGC NET', 'UGC NET'],
+    ];
+    foreach ($patterns as [$rx, $key, $label, $badge]) {
+        if (preg_match($rx, $upperT)) {
+            return ['module_key' => $key, 'module_label' => $label, 'exam_badge' => $badge];
+        }
+    }
+
+    $normTitle = preg_replace('/[\s_-]*(?:19|20)\d{2}[\s_-]*paper.*$/i', '', $t);
+    $normTitle = trim((string) preg_replace('/[\s_-]+/', ' ', (string) $normTitle));
+    $label = $normTitle !== '' ? $normTitle : $cleanExam;
+    $key = strtoupper((string) preg_replace('/[^A-Za-z0-9]+/', '_', $label));
+    return ['module_key' => trim($key, '_') ?: $cleanExam, 'module_label' => $label, 'exam_badge' => $cleanExam];
+}
+
 function ensureAdminUsersTables(PDO $pdo): void
 {
     $pdo->exec(
@@ -170,11 +207,38 @@ try {
 
             $roles = $pdo->query('SELECT id, name, slug FROM roles ORDER BY id ASC')->fetchAll();
             $exams = $pdo->query('SELECT id, code, name FROM exams ORDER BY sort_order, id')->fetchAll();
-            $tests = $pdo->query(
-                'SELECT t.id, t.title, t.access_type, t.duration_minutes, e.code AS exam_code
-                 FROM tests t JOIN exams e ON e.id = t.exam_id
-                 ORDER BY t.id DESC LIMIT 150'
-            )->fetchAll();
+            $testModules = [];
+            try {
+                $seRows = $pdo->query(
+                    'SELECT se.id AS sub_exam_id, se.sub_exam_code, se.sub_exam_full_name,
+                            ec.exam_code, ec.exam_name,
+                            COALESCE(c.id, 0) AS course_id
+                     FROM sub_exams se
+                     JOIN exam_categories ec ON ec.id = se.exam_category_id
+                     LEFT JOIN courses c ON REPLACE(UPPER(c.exam_category), "_", " ") = REPLACE(UPPER(ec.exam_code), "_", " ")
+                       AND REPLACE(UPPER(c.sub_course_name), "_", " ") = REPLACE(UPPER(se.sub_exam_code), "_", " ")
+                     WHERE ec.is_active = 1 AND se.is_active = 1
+                     ORDER BY ec.id ASC, se.id ASC'
+                )->fetchAll();
+                foreach ($seRows as $sr) {
+                    $badge = str_replace('_', ' ', strtoupper(trim((string) $sr['exam_code'])));
+                    $subCode = str_replace('_', ' ', strtoupper(trim((string) $sr['sub_exam_code'])));
+                    $fullName = trim((string) $sr['sub_exam_full_name']);
+                    $label = $fullName !== '' ? $fullName : ($badge . ' ' . $subCode);
+                    if (stripos($label, $badge) === false) {
+                        $label = $badge . ' ' . $label;
+                    }
+                    $testModules[] = [
+                        'sub_exam_id' => (int) $sr['sub_exam_id'],
+                        'course_id' => (int) $sr['course_id'],
+                        'module_key' => strtoupper($badge . '_' . $sr['sub_exam_code']),
+                        'module_label' => $label,
+                        'sub_exam_code' => $subCode,
+                        'exam_badge' => $badge,
+                    ];
+                }
+            } catch (Throwable) {}
+
             $plans = $pdo->query('SELECT id, name, duration_days, price_inr FROM pass_plans WHERE is_active = 1 ORDER BY sort_order, id')->fetchAll();
 
             sendCleanJson([
@@ -184,6 +248,7 @@ try {
                 'roles' => $roles,
                 'exams' => $exams,
                 'tests' => $tests,
+                'test_modules' => $testModules,
                 'pass_plans' => $plans,
                 'current_admin_id' => (int) $admin['id'],
             ]);
@@ -454,23 +519,84 @@ try {
             AuthMiddleware::requirePermission($admin, 'rbac.edit');
             $body = getJsonBody();
             $uid = (int) ($body['user_id'] ?? 0);
-            $testIds = array_values(array_filter(array_map('intval', (array) ($body['test_ids'] ?? []))));
+            $subExamIds = array_values(array_unique(array_filter(array_map('intval', (array) ($body['sub_exam_ids'] ?? [])))));
+            $testIds = array_values(array_unique(array_filter(array_map('intval', (array) ($body['test_ids'] ?? [])))));
             $expiresAt = trim((string) ($body['expires_at'] ?? ''));
-            if ($uid <= 0 || empty($testIds)) {
-                sendCleanJson(['success' => false, 'error' => 'Select a user and at least one test paper.'], 422);
+
+            if ($uid <= 0 || (empty($subExamIds) && empty($testIds))) {
+                sendCleanJson(['success' => false, 'error' => 'Select a user and at least one exam / test series.'], 422);
             }
 
             $expVal = $expiresAt !== '' ? date('Y-m-d 23:59:59', strtotime($expiresAt)) : null;
-            $stmt = $pdo->prepare(
-                'INSERT INTO user_test_assignments (user_id, test_id, assigned_by, expires_at, status)
-                 VALUES (?, ?, ?, ?, "active")
-                 ON DUPLICATE KEY UPDATE status = "active", expires_at = VALUES(expires_at), assigned_by = VALUES(assigned_by)'
-            );
-            foreach ($testIds as $tid) {
-                $stmt->execute([$uid, $tid, (int) $admin['id'], $expVal]);
+            $grantedCount = 0;
+
+            if (!empty($subExamIds)) {
+                $placeholders = implode(',', array_fill(0, count($subExamIds), '?'));
+                $seStmt = $pdo->prepare(
+                    "SELECT se.id AS sub_exam_id, se.sub_exam_code, se.sub_exam_full_name, ec.exam_code, COALESCE(c.id, 0) AS course_id
+                     FROM sub_exams se
+                     JOIN exam_categories ec ON ec.id = se.exam_category_id
+                     LEFT JOIN courses c ON REPLACE(UPPER(c.exam_category), '_', ' ') = REPLACE(UPPER(ec.exam_code), '_', ' ')
+                       AND REPLACE(UPPER(c.sub_course_name), '_', ' ') = REPLACE(UPPER(se.sub_exam_code), '_', ' ')
+                     WHERE se.id IN ({$placeholders})"
+                );
+                $seStmt->execute($subExamIds);
+                $selectedSeries = $seStmt->fetchAll();
+
+                $chkSub = $pdo->prepare(
+                    'SELECT id FROM user_subscriptions WHERE student_id = ? AND item_type IN ("sub_course","sub_exam") AND (item_id = ? OR UPPER(item_name) = UPPER(?)) LIMIT 1'
+                );
+                $updSub = $pdo->prepare('UPDATE user_subscriptions SET status = "active", valid_until = ? WHERE id = ?');
+                $insSub = $pdo->prepare(
+                    'INSERT INTO user_subscriptions (student_id, order_id, item_type, item_id, item_name, valid_until, status)
+                     VALUES (?, 0, "sub_course", ?, ?, ?, "active")'
+                );
+                $allLegacyTests = $pdo->query('SELECT t.id, t.title, e.code AS exam_code FROM tests t JOIN exams e ON e.id = t.exam_id')->fetchAll();
+
+                foreach ($selectedSeries as $sr) {
+                    $itemId = (string) ((int) $sr['course_id'] > 0 ? (int) $sr['course_id'] : (int) $sr['sub_exam_id']);
+                    $itemType = (int) $sr['course_id'] > 0 ? 'sub_course' : 'sub_exam';
+                    $itemName = trim(str_replace('_', ' ', (string) $sr['exam_code']) . ' ' . (string) $sr['sub_exam_code']);
+
+                    $chkSub->execute([$uid, $itemId, $itemName]);
+                    $existingSubId = $chkSub->fetchColumn();
+                    if ($existingSubId) {
+                        $updSub->execute([$expVal, (int) $existingSubId]);
+                    } else {
+                        $insSub = $pdo->prepare(
+                            'INSERT INTO user_subscriptions (student_id, order_id, item_type, item_id, item_name, valid_until, status)
+                             VALUES (?, 0, ?, ?, ?, ?, "active")'
+                        );
+                        $insSub->execute([$uid, $itemType, $itemId, $itemName, $expVal]);
+                    }
+                    $grantedCount++;
+
+                    // Also map any matching legacy `tests` rows without duplicates
+                    $targetKey = strtoupper(str_replace('_', ' ', (string) $sr['exam_code']) . '_' . (string) $sr['sub_exam_code']);
+                    foreach ($allLegacyTests as $lt) {
+                        $mod = deriveTestModuleInfo((string) $lt['title'], (string) $lt['exam_code']);
+                        if (str_contains($mod['module_key'], strtoupper((string) $sr['sub_exam_code']))
+                            && str_contains($mod['exam_badge'], str_replace('_', ' ', strtoupper((string) $sr['exam_code'])))) {
+                            $testIds[] = (int) $lt['id'];
+                        }
+                    }
+                }
+                $testIds = array_values(array_unique(array_filter($testIds)));
             }
-            logAudit($pdo, (int) $admin['id'], 'user.tests_assigned', 'user', (string) $uid, ['test_ids' => $testIds]);
-            sendCleanJson(['success' => true, 'assigned_count' => count($testIds)]);
+
+            if (!empty($testIds)) {
+                $stmt = $pdo->prepare(
+                    'INSERT INTO user_test_assignments (user_id, test_id, assigned_by, expires_at, status)
+                     VALUES (?, ?, ?, ?, "active")
+                     ON DUPLICATE KEY UPDATE status = "active", expires_at = VALUES(expires_at), assigned_by = VALUES(assigned_by)'
+                );
+                foreach ($testIds as $tid) {
+                    $stmt->execute([$uid, $tid, (int) $admin['id'], $expVal]);
+                }
+            }
+
+            logAudit($pdo, (int) $admin['id'], 'user.tests_assigned', 'user', (string) $uid, ['sub_exam_ids' => $subExamIds, 'test_ids' => $testIds]);
+            sendCleanJson(['success' => true, 'assigned_count' => max($grantedCount, count($testIds))]);
             break;
 
         case 'revoke_test':
