@@ -430,6 +430,20 @@ $initialAnswered = count($savedAnswers);
   <style>
     body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
     .question-card { scroll-margin-top: 5.5rem; }
+    .qimg-wrap { border: 1px solid #E2E8F0; border-radius: 12px; background: #F8FAFC; padding: 10px 12px; }
+    .qimg-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .qimg-controls { display: inline-flex; align-items: center; gap: 4px; background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 10px; padding: 3px; }
+    .qimg-btn { min-width: 32px; height: 30px; padding: 0 8px; border-radius: 7px; font-size: 11px; font-weight: 800; color: #0F3D2E; background: #F1F5F9; transition: background 150ms ease, color 150ms ease; cursor: pointer; }
+    .qimg-btn:hover:not(:disabled) { background: #0F3D2E; color: #FFFFFF; }
+    .qimg-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .qimg-pct { min-width: 44px; text-align: center; font-size: 11px; font-weight: 800; color: #334155; font-variant-numeric: tabular-nums; }
+    .qimg-scroll { overflow: auto; max-width: 100%; max-height: 26rem; border-radius: 8px; background: #FFFFFF; border: 1px solid #E2E8F0; padding: 8px; text-align: center; -webkit-overflow-scrolling: touch; }
+    .qimg-img { display: inline-block; max-width: 100%; max-height: 20rem; width: auto; height: auto; border-radius: 6px; cursor: zoom-in; transition: width 120ms ease; }
+    .lb-stage { position: relative; overflow: hidden; width: 100%; height: 74vh; background: #0F172A; border-radius: 12px; display: flex; align-items: center; justify-content: center; touch-action: none; }
+    .lb-stage.is-pannable { cursor: grab; }
+    .lb-stage.is-panning { cursor: grabbing; }
+    .lb-img { max-width: 95%; max-height: 95%; object-fit: contain; transform-origin: center center; user-select: none; -webkit-user-drag: none; transition: transform 80ms ease-out; }
+    .lb-stage.is-panning .lb-img { transition: none; }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-900 antialiased min-h-screen flex flex-col">
@@ -560,17 +574,25 @@ $initialAnswered = count($savedAnswers);
             <?php endif; ?>
 
             <?php if (!empty($q['image_path'])): ?>
-              <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
-                <img src="<?= htmlspecialchars((string) $q['image_path'], ENT_QUOTES, 'UTF-8') ?>"
-                     alt="<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure'), ENT_QUOTES, 'UTF-8') ?>"
-                     onclick="openImageLightbox(this.src, this.alt)"
-                     style="max-width: 100%; height: auto;"
-                     class="max-h-80 mx-auto rounded-lg object-contain cursor-zoom-in transition hover:opacity-95">
-                <div class="mt-1.5 flex items-center justify-center gap-2 text-[11px] text-slate-500">
-                  <?php if (!empty($q['image_alt'])): ?>
-                    <span><?= htmlspecialchars((string) $q['image_alt'], ENT_QUOTES, 'UTF-8') ?></span>
-                  <?php endif; ?>
-                  <span class="text-[#0F3D2E] font-bold">(Tap to zoom)</span>
+              <div class="qimg-wrap" data-qimg-id="<?= $qId ?>" data-zoom="100">
+                <div class="qimg-toolbar">
+                  <div class="text-[11px] font-semibold text-slate-600 truncate max-w-full sm:max-w-[55%]">
+                    <?= !empty($q['image_alt']) ? htmlspecialchars((string) $q['image_alt'], ENT_QUOTES, 'UTF-8') : 'Question Figure / Diagram' ?>
+                  </div>
+                  <div class="qimg-controls">
+                    <button type="button" class="qimg-btn qimg-zout" onclick="stepInlineZoom(<?= $qId ?>, -25)" title="Zoom Out (Z-)">Z-</button>
+                    <span class="qimg-pct" id="qimg-pct-<?= $qId ?>">100%</span>
+                    <button type="button" class="qimg-btn qimg-zin" onclick="stepInlineZoom(<?= $qId ?>, 25)" title="Zoom In (Z+)">Z+</button>
+                    <button type="button" class="qimg-btn" onclick="resetInlineZoom(<?= $qId ?>)" title="Reset to 100%">Reset</button>
+                    <button type="button" class="qimg-btn" onclick="openImageLightbox('<?= htmlspecialchars((string) $q['image_path'], ENT_QUOTES, 'UTF-8') ?>', '<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure'), ENT_QUOTES, 'UTF-8') ?>')" title="Full-Screen Lightbox">&#x2922;</button>
+                  </div>
+                </div>
+                <div class="qimg-scroll">
+                  <img id="qimg-el-<?= $qId ?>"
+                       src="<?= htmlspecialchars((string) $q['image_path'], ENT_QUOTES, 'UTF-8') ?>"
+                       alt="<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure'), ENT_QUOTES, 'UTF-8') ?>"
+                       onclick="openImageLightbox(this.src, this.alt)"
+                       class="qimg-img">
                 </div>
               </div>
             <?php endif; ?>
@@ -642,12 +664,27 @@ $initialAnswered = count($savedAnswers);
     </main>
   </div>
 
-  <!-- Image Zoom Lightbox Modal -->
-  <div id="imgLightbox" onclick="closeImageLightbox()" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4">
-    <div onclick="event.stopPropagation()" class="relative max-w-4xl w-full bg-white rounded-2xl p-3 shadow-2xl">
-      <button type="button" onclick="closeImageLightbox()" class="absolute -top-3 -right-3 w-8 h-8 rounded-full bg-white border border-slate-200 text-slate-800 font-black shadow">&times;</button>
-      <img id="imgLightboxImg" src="" alt="" style="max-width: 100%; height: auto;" class="max-h-[82vh] mx-auto rounded-xl object-contain">
-      <p id="imgLightboxCap" class="mt-2 text-center text-xs text-slate-600"></p>
+  <!-- Full-Screen Image Zoom Lightbox Modal -->
+  <div id="imgLightbox" onclick="closeImageLightbox()" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+    <div onclick="event.stopPropagation()" class="w-full max-w-5xl bg-white rounded-2xl p-3 sm:p-4 shadow-2xl space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+        <p id="imgLightboxCap" class="text-xs font-bold text-slate-700 truncate max-w-full sm:max-w-[55%]"></p>
+        <div class="flex items-center gap-1.5">
+          <div class="qimg-controls">
+            <button type="button" id="lbZoutBtn" class="qimg-btn" onclick="stepLightboxZoom(-25)" title="Zoom Out (-)">Z-</button>
+            <span id="lbZoomPct" class="qimg-pct">100%</span>
+            <button type="button" id="lbZinBtn" class="qimg-btn" onclick="stepLightboxZoom(25)" title="Zoom In (+)">Z+</button>
+            <button type="button" class="qimg-btn" onclick="resetLightboxZoom()" title="Reset (0)">Reset</button>
+          </div>
+          <button type="button" onclick="closeImageLightbox()" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-rose-100 hover:text-rose-700 text-slate-700 font-black text-base" title="Close (Esc)">&times;</button>
+        </div>
+      </div>
+      <div id="lbStage" class="lb-stage">
+        <img id="imgLightboxImg" src="" alt="" class="lb-img">
+      </div>
+      <div class="text-[11px] text-slate-400 text-center">
+        Mouse wheel or <code>+</code>/<code>-</code>/<code>0</code> to zoom &bull; Drag to pan when zoomed &bull; <code>Esc</code> to close
+      </div>
     </div>
   </div>
 
@@ -686,17 +723,147 @@ $initialAnswered = count($savedAnswers);
     let isPaused = false;
     let timerInterval = null;
 
-    // 1. Live Countdown Timer + Pause/Resume + Auto-Submit at 00:00
+    // 1. Per-Image Inline Zoom & Full-Screen Lightbox (Zoom, Wheel, Pan/Drag, Keyboard)
+    const QIMG_MIN = 50;
+    const QIMG_MAX = 300;
+    const QIMG_STEP = 25;
+
+    function applyInlineZoom(qId, pct) {
+      const wrap = document.querySelector(`.qimg-wrap[data-qimg-id="${qId}"]`);
+      const img = document.getElementById(`qimg-el-${qId}`);
+      const pctEl = document.getElementById(`qimg-pct-${qId}`);
+      if (!wrap || !img || !pctEl) return;
+
+      const clamped = Math.min(QIMG_MAX, Math.max(QIMG_MIN, pct));
+      if (!img.dataset.baseW) {
+        const w = img.clientWidth || img.naturalWidth || 480;
+        img.dataset.baseW = String(w);
+      }
+      const baseW = Number(img.dataset.baseW || 480);
+
+      wrap.dataset.zoom = String(clamped);
+      pctEl.textContent = `${clamped}%`;
+
+      if (clamped === 100) {
+        img.style.width = '';
+        img.style.maxWidth = '';
+        img.style.maxHeight = '';
+      } else {
+        img.style.width = `${Math.round(baseW * (clamped / 100))}px`;
+        img.style.maxWidth = 'none';
+        img.style.maxHeight = 'none';
+      }
+
+      const zOutBtn = wrap.querySelector('.qimg-zout');
+      const zInBtn = wrap.querySelector('.qimg-zin');
+      if (zOutBtn) zOutBtn.disabled = clamped <= QIMG_MIN;
+      if (zInBtn) zInBtn.disabled = clamped >= QIMG_MAX;
+    }
+
+    function stepInlineZoom(qId, delta) {
+      const wrap = document.querySelector(`.qimg-wrap[data-qimg-id="${qId}"]`);
+      const cur = Number(wrap?.dataset.zoom || 100);
+      applyInlineZoom(qId, cur + delta);
+    }
+
+    function resetInlineZoom(qId) {
+      applyInlineZoom(qId, 100);
+    }
+
+    const lbState = { zoom: 100, tx: 0, ty: 0, dragging: false, startX: 0, startY: 0 };
+
+    function renderLightboxTransform() {
+      const img = document.getElementById('imgLightboxImg');
+      const stage = document.getElementById('lbStage');
+      const pctEl = document.getElementById('lbZoomPct');
+      const zOut = document.getElementById('lbZoutBtn');
+      const zIn = document.getElementById('lbZinBtn');
+      if (!img || !stage) return;
+
+      if (lbState.zoom <= 100) {
+        lbState.tx = 0;
+        lbState.ty = 0;
+      }
+      const scale = lbState.zoom / 100;
+      img.style.transform = `translate(${lbState.tx}px, ${lbState.ty}px) scale(${scale})`;
+      if (pctEl) pctEl.textContent = `${lbState.zoom}%`;
+      if (zOut) zOut.disabled = lbState.zoom <= QIMG_MIN;
+      if (zIn) zIn.disabled = lbState.zoom >= QIMG_MAX;
+      stage.classList.toggle('is-pannable', lbState.zoom > 100);
+    }
+
+    function stepLightboxZoom(delta) {
+      lbState.zoom = Math.min(QIMG_MAX, Math.max(QIMG_MIN, lbState.zoom + delta));
+      renderLightboxTransform();
+    }
+
+    function resetLightboxZoom() {
+      lbState.zoom = 100;
+      lbState.tx = 0;
+      lbState.ty = 0;
+      renderLightboxTransform();
+    }
+
     function openImageLightbox(src, alt) {
       const lb = document.getElementById('imgLightbox');
       if (!lb) return;
       document.getElementById('imgLightboxImg').src = src;
       document.getElementById('imgLightboxCap').textContent = alt || '';
+      resetLightboxZoom();
       lb.classList.remove('hidden');
     }
+
     function closeImageLightbox() {
       document.getElementById('imgLightbox')?.classList.add('hidden');
     }
+
+    // Lightbox mouse-wheel zoom & pointer drag/pan
+    (function initLightboxInteractions() {
+      const stage = document.getElementById('lbStage');
+      if (!stage) return;
+
+      stage.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        stepLightboxZoom(e.deltaY < 0 ? QIMG_STEP : -QIMG_STEP);
+      }, { passive: false });
+
+      stage.addEventListener('pointerdown', (e) => {
+        if (lbState.zoom <= 100) return;
+        lbState.dragging = true;
+        lbState.startX = e.clientX - lbState.tx;
+        lbState.startY = e.clientY - lbState.ty;
+        stage.classList.add('is-panning');
+        stage.setPointerCapture?.(e.pointerId);
+      });
+
+      stage.addEventListener('pointermove', (e) => {
+        if (!lbState.dragging) return;
+        lbState.tx = e.clientX - lbState.startX;
+        lbState.ty = e.clientY - lbState.startY;
+        renderLightboxTransform();
+      });
+
+      const stopDrag = (e) => {
+        if (!lbState.dragging) return;
+        lbState.dragging = false;
+        stage.classList.remove('is-panning');
+        try { stage.releasePointerCapture?.(e.pointerId); } catch (_) {}
+      };
+      stage.addEventListener('pointerup', stopDrag);
+      stage.addEventListener('pointercancel', stopDrag);
+
+      document.addEventListener('keydown', (e) => {
+        const lb = document.getElementById('imgLightbox');
+        if (!lb || lb.classList.contains('hidden')) return;
+        if (e.key === 'Escape') { closeImageLightbox(); }
+        else if (e.key === '+' || e.key === '=') { e.preventDefault(); stepLightboxZoom(QIMG_STEP); }
+        else if (e.key === '-' || e.key === '_') { e.preventDefault(); stepLightboxZoom(-QIMG_STEP); }
+        else if (e.key === '0') { e.preventDefault(); resetLightboxZoom(); }
+      });
+    })();
+
+    // Initialize inline zoom button states on load
+    document.querySelectorAll('.qimg-wrap').forEach(w => applyInlineZoom(Number(w.dataset.qimgId), 100));
     function formatTimer(sec) {
       const m = Math.floor(sec / 60);
       const s = sec % 60;
