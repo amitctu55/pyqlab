@@ -86,10 +86,27 @@ try {
             $subjectCountsRaw = $pdo->query('SELECT subject_name, COUNT(*) AS cnt FROM pyq_questions GROUP BY subject_name')->fetchAll();
             $subjectCounts = [];
             foreach ($subjectCountsRaw as $sc) {
-                $subjectCounts[(string) $sc['subject_name']] = (int) $sc['cnt'];
+                $sKey = trim((string) $sc['subject_name']);
+                if ($sKey !== '') {
+                    $subjectCounts[$sKey] = (int) $sc['cnt'];
+                }
+            }
+            $baseSubjects = array_merge(CORE_SUBJECTS, [
+                'Decision Making',
+                'English Comprehension',
+                'Logical Reasoning',
+                'Comprehension',
+                'Reading Comprehension',
+                'Quantitative Aptitude',
+                'Data Interpretation',
+            ]);
+            foreach (array_keys($subjectCounts) as $dbSubj) {
+                if (!in_array($dbSubj, $baseSubjects, true)) {
+                    $baseSubjects[] = $dbSubj;
+                }
             }
             $subjects = [];
-            foreach (CORE_SUBJECTS as $idx => $sName) {
+            foreach ($baseSubjects as $idx => $sName) {
                 $subjects[] = [
                     'id' => $idx + 1,
                     'name' => $sName,
@@ -613,10 +630,11 @@ try {
                 $subjectName = $cls['subject'];
             }
 
-            $qType = strtoupper(trim((string) ($body['question_type'] ?? 'MCQ')));
-            if (!in_array($qType, ['MCQ', 'ASSERTION_REASON', 'MATCH_FOLLOWING'], true)) {
+            $qType = trim((string) ($body['question_type'] ?? 'MCQ'));
+            if ($qType === '') {
                 $qType = 'MCQ';
             }
+            $qType = mb_substr($qType, 0, 60);
             $correct = strtoupper(trim((string) ($body['correct_option'] ?? 'A')));
             if (!in_array($correct, ['A', 'B', 'C', 'D'], true)) {
                 $correct = 'A';
@@ -737,10 +755,11 @@ try {
                         $cls = classifyQuestionSubject($qEn, $qHi);
                         $subj = $cls['subject'];
                     }
-                    $qType = strtoupper(trim((string) ($r['question_type'] ?? 'MCQ')));
-                    if (!in_array($qType, ['MCQ', 'ASSERTION_REASON', 'MATCH_FOLLOWING'], true)) {
+                    $qType = trim((string) ($r['question_type'] ?? 'MCQ'));
+                    if ($qType === '') {
                         $qType = 'MCQ';
                     }
+                    $qType = mb_substr($qType, 0, 60);
                     $correct = strtoupper(trim((string) ($r['correct_option'] ?? 'A')));
                     if (!in_array($correct, ['A', 'B', 'C', 'D'], true)) {
                         $correct = 'A';

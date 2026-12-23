@@ -331,7 +331,11 @@ declare(strict_types=1);
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script>
-  const CORE_SUBJECTS = ['History', 'Polity', 'Geography', 'Economy', 'Science and Technology', 'Environment', 'Current Affairs'];
+  const CORE_SUBJECTS = [
+    'History', 'Polity', 'Geography', 'Economy', 'Science and Technology', 'Environment', 'Current Affairs',
+    'Decision Making', 'English Comprehension', 'Logical Reasoning', 'Comprehension', 'Reading Comprehension',
+    'Quantitative Aptitude', 'Data Interpretation'
+  ];
   const SUBJECT_PILL_CLS = {
     'History': 'bg-amber-100 text-amber-800 border-amber-200',
     'Polity': 'bg-blue-100 text-blue-800 border-blue-200',
@@ -340,6 +344,13 @@ declare(strict_types=1);
     'Science and Technology': 'bg-cyan-100 text-cyan-800 border-cyan-200',
     'Environment': 'bg-teal-100 text-teal-800 border-teal-200',
     'Current Affairs': 'bg-rose-100 text-rose-800 border-rose-200',
+    'Decision Making': 'bg-indigo-100 text-indigo-800 border-indigo-200',
+    'English Comprehension': 'bg-sky-100 text-sky-800 border-sky-200',
+    'Logical Reasoning': 'bg-violet-100 text-violet-800 border-violet-200',
+    'Comprehension': 'bg-lime-100 text-lime-800 border-lime-200',
+    'Reading Comprehension': 'bg-lime-100 text-lime-800 border-lime-200',
+    'Quantitative Aptitude': 'bg-orange-100 text-orange-800 border-orange-200',
+    'Data Interpretation': 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200',
   };
 
   let qb = { categories: [], subExams: [], papers: [], questions: [], selectedIds: new Set(), csvRows: [], timer: null };
@@ -369,7 +380,11 @@ declare(strict_types=1);
       qb.subExams = tree.sub_exams || [];
       qb.papers = papersRes.papers || [];
 
-      const subjOpts = CORE_SUBJECTS.map(s => `<option value="${s}">${s}</option>`).join('');
+      const dynamicSubjects = Array.from(new Set([
+        ...CORE_SUBJECTS,
+        ...((tree.subjects || []).map(s => String(s.name || '').trim()).filter(Boolean))
+      ]));
+      const subjOpts = dynamicSubjects.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
       document.getElementById('fltSubj').innerHTML = `<option value="">Subject</option>${subjOpts}`;
       document.getElementById('sq-subj').innerHTML = subjOpts;
       document.getElementById('bulkSubjectSelect').innerHTML = `<option value="">Change Subject...</option>${subjOpts}`;
@@ -570,7 +585,15 @@ declare(strict_types=1);
       document.getElementById('sq-cat').value = String(q.exam_category_id);
       onModalCatChange(String(q.sub_exam_id), String(q.paper_id));
       document.getElementById('sq-qnum').value = editId > 0 ? (q.question_number || '') : '';
-      document.getElementById('sq-subj').value = q.subject_name || 'Current Affairs';
+      const subjVal = q.subject_name || 'Current Affairs';
+      const subjSel = document.getElementById('sq-subj');
+      if (subjSel && !Array.from(subjSel.options).some(o => o.value === subjVal)) {
+        const opt = document.createElement('option');
+        opt.value = subjVal;
+        opt.textContent = subjVal;
+        subjSel.appendChild(opt);
+      }
+      subjSel.value = subjVal;
       document.getElementById('sq-type').value = q.question_type || 'MCQ';
       document.getElementById('sq-correct').value = q.correct_option || 'A';
       document.getElementById('sq-qen').value = q.question_en || '';

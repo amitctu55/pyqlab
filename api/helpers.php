@@ -172,8 +172,24 @@ function normalizeCoreSubjectName(string $raw): ?string
         'current affairs' => 'Current Affairs',
         'international relations' => 'Current Affairs',
         'ir' => 'Current Affairs',
+        'decision making' => 'Decision Making',
+        'english comprehension' => 'English Comprehension',
+        'logical reasoning' => 'Logical Reasoning',
+        'reasoning' => 'Logical Reasoning',
+        'comprehension' => 'Comprehension',
+        'reading comprehension' => 'Reading Comprehension',
+        'quantitative aptitude' => 'Quantitative Aptitude',
+        'quant' => 'Quantitative Aptitude',
+        'quant & numeracy' => 'Quant & Numeracy',
+        'data interpretation' => 'Data Interpretation',
+        'di' => 'Data Interpretation',
+        'csat aptitude' => 'CSAT Aptitude',
     ];
-    return $aliases[$v] ?? null;
+    if (isset($aliases[$v])) {
+        return $aliases[$v];
+    }
+    $clean = trim(preg_replace('/\s+/', ' ', $raw));
+    return $clean !== '' ? mb_substr($clean, 0, 100) : null;
 }
 
 function classifyQuestionSubject(string $questionEn, string $questionHi = ''): array
