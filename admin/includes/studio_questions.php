@@ -19,6 +19,10 @@ declare(strict_types=1);
       <p class="text-xs text-slate-500 mt-0.5">Filter by Exam &rarr; Sub-Exam &rarr; Year Paper, auto-tag 7 core subjects, or import in bulk.</p>
     </div>
     <div class="flex flex-wrap items-center gap-2.5">
+      <a href="question-images.php"
+        class="px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 hover:border-[#F97316] text-[#0A3D2E] text-xs font-extrabold shadow-2xs transition">
+        Image Cropper &rarr;
+      </a>
       <a href="import-xlsx-paper.php"
         class="px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 hover:border-[#0A3D2E] text-[#0A3D2E] text-xs font-extrabold shadow-2xs transition">
         XLSX Passage &amp; Image Importer &rarr;

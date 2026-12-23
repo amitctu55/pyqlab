@@ -563,10 +563,15 @@ $initialAnswered = count($savedAnswers);
               <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
                 <img src="<?= htmlspecialchars((string) $q['image_path'], ENT_QUOTES, 'UTF-8') ?>"
                      alt="<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure'), ENT_QUOTES, 'UTF-8') ?>"
-                     class="max-h-72 mx-auto rounded-lg object-contain">
-                <?php if (!empty($q['image_alt'])): ?>
-                  <p class="mt-1.5 text-[11px] text-slate-500"><?= htmlspecialchars((string) $q['image_alt'], ENT_QUOTES, 'UTF-8') ?></p>
-                <?php endif; ?>
+                     onclick="openImageLightbox(this.src, this.alt)"
+                     style="max-width: 100%; height: auto;"
+                     class="max-h-80 mx-auto rounded-lg object-contain cursor-zoom-in transition hover:opacity-95">
+                <div class="mt-1.5 flex items-center justify-center gap-2 text-[11px] text-slate-500">
+                  <?php if (!empty($q['image_alt'])): ?>
+                    <span><?= htmlspecialchars((string) $q['image_alt'], ENT_QUOTES, 'UTF-8') ?></span>
+                  <?php endif; ?>
+                  <span class="text-[#0F3D2E] font-bold">(Tap to zoom)</span>
+                </div>
               </div>
             <?php endif; ?>
 
@@ -637,6 +642,15 @@ $initialAnswered = count($savedAnswers);
     </main>
   </div>
 
+  <!-- Image Zoom Lightbox Modal -->
+  <div id="imgLightbox" onclick="closeImageLightbox()" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4">
+    <div onclick="event.stopPropagation()" class="relative max-w-4xl w-full bg-white rounded-2xl p-3 shadow-2xl">
+      <button type="button" onclick="closeImageLightbox()" class="absolute -top-3 -right-3 w-8 h-8 rounded-full bg-white border border-slate-200 text-slate-800 font-black shadow">&times;</button>
+      <img id="imgLightboxImg" src="" alt="" style="max-width: 100%; height: auto;" class="max-h-[82vh] mx-auto rounded-xl object-contain">
+      <p id="imgLightboxCap" class="mt-2 text-center text-xs text-slate-600"></p>
+    </div>
+  </div>
+
   <!-- Test Paused Overlay (blurs/hides questions while timer is stopped) -->
   <div id="pausedOverlay" class="hidden fixed inset-0 top-16 z-30 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl border border-slate-200 max-w-md w-full p-7 text-center shadow-2xl space-y-4">
@@ -673,6 +687,16 @@ $initialAnswered = count($savedAnswers);
     let timerInterval = null;
 
     // 1. Live Countdown Timer + Pause/Resume + Auto-Submit at 00:00
+    function openImageLightbox(src, alt) {
+      const lb = document.getElementById('imgLightbox');
+      if (!lb) return;
+      document.getElementById('imgLightboxImg').src = src;
+      document.getElementById('imgLightboxCap').textContent = alt || '';
+      lb.classList.remove('hidden');
+    }
+    function closeImageLightbox() {
+      document.getElementById('imgLightbox')?.classList.add('hidden');
+    }
     function formatTimer(sec) {
       const m = Math.floor(sec / 60);
       const s = sec % 60;

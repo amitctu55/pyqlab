@@ -556,7 +556,7 @@ class XlsxPaperImporter
             $updStmt = $pdo->prepare(
                 'UPDATE pyq_questions
                  SET exam_category_id = ?, sub_exam_id = ?, subject_name = ?, question_type = ?,
-                     passage_id = ?, passage_en = ?, passage_hi = ?, image_path = ?, image_alt = ?,
+                     passage_id = ?, passage_en = ?, passage_hi = ?, has_image = ?, image_path = ?, image_alt = ?,
                      question_en = ?, question_hi = ?, options_json = ?, correct_option = ?,
                      explanation_en = ?, explanation_hi = ?, marks = ?, negative_marks = ?, notes = ?, status = "published"
                  WHERE id = ?'
@@ -564,10 +564,10 @@ class XlsxPaperImporter
             $insStmt = $pdo->prepare(
                 'INSERT INTO pyq_questions
                     (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
-                     passage_id, passage_en, passage_hi, image_path, image_alt,
+                     passage_id, passage_en, passage_hi, has_image, image_path, image_alt,
                      question_en, question_hi, options_json, correct_option,
                      explanation_en, explanation_hi, marks, negative_marks, notes, status)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "published")'
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "published")'
             );
 
             foreach ($rows as $r) {
@@ -596,6 +596,7 @@ class XlsxPaperImporter
                 $imgAlt = trim((string) ($r['image_alt'] ?? '')) !== '' ? mb_substr(trim((string) $r['image_alt']), 0, 500) : null;
                 $notes = trim((string) ($r['notes'] ?? '')) !== '' ? (string) $r['notes'] : null;
 
+                $hasImgFlag = (($r['has_image'] ?? 'NO') === 'YES' || $imgPath !== '') ? 1 : 0;
                 $existingId = 0;
                 if ($mode !== 'replace') {
                     $chkStmt->execute([$ywpId, $qNo]);
@@ -605,7 +606,7 @@ class XlsxPaperImporter
                 if ($existingId > 0) {
                     $updStmt->execute([
                         $examCatId, $subExamId, $subj, $qType,
-                        $pId, $pEn, $pHi, $imgPath, $imgAlt,
+                        $pId, $pEn, $pHi, $hasImgFlag, $imgPath, $imgAlt,
                         (string) ($r['question_en'] ?? ''), (string) ($r['question_hi'] ?? ''),
                         $optionsJson, (string) ($r['correct_answer'] ?? 'A'),
                         (string) ($r['explanation_en'] ?? ''), (string) ($r['explanation_hi'] ?? ''),
@@ -615,7 +616,7 @@ class XlsxPaperImporter
                 } else {
                     $insStmt->execute([
                         $examCatId, $subExamId, $ywpId, $qNo, $subj, $qType,
-                        $pId, $pEn, $pHi, $imgPath, $imgAlt,
+                        $pId, $pEn, $pHi, $hasImgFlag, $imgPath, $imgAlt,
                         (string) ($r['question_en'] ?? ''), (string) ($r['question_hi'] ?? ''),
                         $optionsJson, (string) ($r['correct_answer'] ?? 'A'),
                         (string) ($r['explanation_en'] ?? ''), (string) ($r['explanation_hi'] ?? ''),
