@@ -287,11 +287,12 @@ if ($paperId > 0 && $testId > 0) {
 if ($ywpId > 0) {
     $qStmt = $pdo->prepare(
         'SELECT pq.id, pq.question_number AS question_order, ? AS exam_year, pq.question_type,
+                pq.passage_id, pq.passage_en, pq.passage_hi, pq.image_path, pq.image_alt,
                 pq.question_en, pq.question_hi, pq.options_json,
-                ? AS marks, ? AS negative_marks, pq.subject_name
+                COALESCE(pq.marks, ?) AS marks, COALESCE(pq.negative_marks, ?) AS negative_marks, pq.subject_name
          FROM pyq_questions pq
          WHERE pq.paper_id = ? AND pq.status = "published"
-         ORDER BY pq.id ASC'
+         ORDER BY CAST(pq.question_number AS UNSIGNED) ASC, pq.id ASC'
     );
     $qStmt->execute([(int) $ywp['paper_year'], $defaultMarks, $defaultNegMarks, $ywpId]);
     $questions = $qStmt->fetchAll();
@@ -539,6 +540,35 @@ $initialAnswered = count($savedAnswers);
                 </button>
               </div>
             </div>
+
+            <?php if (!empty($q['passage_en']) || !empty($q['passage_hi'])): ?>
+              <div class="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-2">
+                <div class="text-[11px] font-extrabold uppercase tracking-wider text-[#0F3D2E]">
+                  Comprehension Passage <?= !empty($q['passage_id']) ? '(' . htmlspecialchars((string) $q['passage_id'], ENT_QUOTES, 'UTF-8') . ')' : '' ?>
+                </div>
+                <?php if (!empty($q['passage_en'])): ?>
+                  <div class="q-en text-xs sm:text-sm leading-relaxed text-slate-800 whitespace-pre-line">
+                    <?= htmlspecialchars((string) $q['passage_en'], ENT_QUOTES, 'UTF-8') ?>
+                  </div>
+                <?php endif; ?>
+                <?php if (!empty($q['passage_hi'])): ?>
+                  <div class="q-hi hidden text-xs sm:text-sm leading-relaxed text-slate-800 whitespace-pre-line">
+                    <?= htmlspecialchars((string) $q['passage_hi'], ENT_QUOTES, 'UTF-8') ?>
+                  </div>
+                <?php endif; ?>
+              </div>
+            <?php endif; ?>
+
+            <?php if (!empty($q['image_path'])): ?>
+              <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
+                <img src="<?= htmlspecialchars((string) $q['image_path'], ENT_QUOTES, 'UTF-8') ?>"
+                     alt="<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure'), ENT_QUOTES, 'UTF-8') ?>"
+                     class="max-h-72 mx-auto rounded-lg object-contain">
+                <?php if (!empty($q['image_alt'])): ?>
+                  <p class="mt-1.5 text-[11px] text-slate-500"><?= htmlspecialchars((string) $q['image_alt'], ENT_QUOTES, 'UTF-8') ?></p>
+                <?php endif; ?>
+              </div>
+            <?php endif; ?>
 
             <!-- Bilingual Question Stem -->
             <div class="space-y-2">
