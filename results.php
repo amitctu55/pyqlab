@@ -46,6 +46,68 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['ajax_bookmark'] ?? '') === 
     exit;
 }
 
+// Handle inline AJAX Smart Re-Attempt Mode toggle (persisted to DB + session)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['ajax_reattempt'] ?? '') === '1') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    if ($sessionUserId <= 0) {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'error' => 'Session expired.']);
+        exit;
+    }
+    if ($attemptId <= 0) {
+        http_response_code(422);
+        echo json_encode(['success' => false, 'error' => 'Invalid attempt_id.']);
+        exit;
+    }
+    $body = json_decode((string) file_get_contents('php://input'), true) ?: $_POST;
+    $rawVal = $body['reattempt_mode'] ?? $body['enabled'] ?? $body['allow_reattempt'] ?? null;
+    if ($rawVal === null) {
+        http_response_code(422);
+        echo json_encode(['success' => false, 'error' => 'Missing reattempt_mode value.']);
+        exit;
+    }
+    $enabled = filter_var($rawVal, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+    $enabledInt = ($enabled === true || (string) $rawVal === '1') ? 1 : 0;
+
+    try {
+        $ownChk = $pdo->prepare('SELECT id FROM test_attempts WHERE id = ? AND user_id = ? LIMIT 1');
+        $ownChk->execute([$attemptId, $sessionUserId]);
+        if (!$ownChk->fetchColumn()) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'error' => 'Attempt not found.']);
+            exit;
+        }
+
+        $persistedDb = false;
+        $colChk = $pdo->query("SHOW COLUMNS FROM test_attempts LIKE 'reattempt_mode'")->fetch();
+        if ($colChk) {
+            $upd = $pdo->prepare('UPDATE test_attempts SET reattempt_mode = ? WHERE id = ? AND user_id = ?');
+            $upd->execute([$enabledInt, $attemptId, $sessionUserId]);
+            $persistedDb = true;
+        }
+
+        if (!isset($_SESSION['reattempt_mode']) || !is_array($_SESSION['reattempt_mode'])) {
+            $_SESSION['reattempt_mode'] = [];
+        }
+        $_SESSION['reattempt_mode'][$attemptId] = ($enabledInt === 1);
+
+        echo json_encode([
+            'success' => true,
+            'reattempt_mode' => ($enabledInt === 1),
+            'persisted_db' => $persistedDb,
+        ]);
+    } catch (Throwable $e) {
+        http_response_code(500);
+        echo json_encode(['success' => false, 'error' => 'Failed to save reattempt mode.']);
+    }
+    exit;
+}
+
+if (!headers_sent()) {
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+}
+
 $pageTitle = 'Attempt #' . $attemptId . ' Result & Solutions — PYQLAB';
 $pageBreadcrumb = 'My Attempts & Analytics / Attempt #' . $attemptId . ' Result';
 $pageHeading = 'Test Scorecard & Detailed Solutions';
@@ -88,6 +150,13 @@ if (!$attempt) {
 
 $resolvedPaperId = (int) ($attempt['resolved_paper_id'] ?? 0);
 $testId = (int) $attempt['test_id'];
+$reattemptMode = array_key_exists('reattempt_mode', $attempt)
+    ? ((int) ($attempt['reattempt_mode'] ?? 0) === 1)
+    : !empty($_SESSION['reattempt_mode'][$attemptId]);
+if (!isset($_SESSION['reattempt_mode']) || !is_array($_SESSION['reattempt_mode'])) {
+    $_SESSION['reattempt_mode'] = [];
+}
+$_SESSION['reattempt_mode'][$attemptId] = $reattemptMode;
 $testSlug = (string) ($attempt['test_slug'] ?? '');
 $ywpId = 0;
 if (preg_match('/^ywp-(\d+)$/', $testSlug, $slugMatch)) {
@@ -272,8 +341,8 @@ $avgTimePerQ = $attemptedTotal > 0 ? round($totalTimeSec / $attemptedTotal, 1) :
       Switch to हिंदी
     </button>
     <button type="button" onclick="toggleReattemptMode()" id="reattemptBtn"
-      class="px-3.5 py-2 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-xs font-bold shadow transition">
-      Smart Re-Attempt Mode: OFF
+      class="px-3.5 py-2 rounded-xl <?= $reattemptMode ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-[#F97316] hover:bg-orange-600' ?> text-white text-xs font-bold shadow transition">
+      <?= $reattemptMode ? 'Smart Re-Attempt Mode: ON' : 'Smart Re-Attempt Mode: OFF' ?>
     </button>
   </div>
 </section>
@@ -411,10 +480,17 @@ $avgTimePerQ = $attemptedTotal > 0 ? round($totalTimeSec / $attemptedTotal, 1) :
 <script>
   const attemptId = <?= (int) $attemptId ?>;
   const questionsData = <?= json_encode($questionsList, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+  const reattemptChoicesKey = `pyqlab_reattempt_choices_${attemptId}`;
   let solFilter = 'all';
   let solLang = 'en';
-  let reattemptMode = false;
+  let reattemptMode = <?= $reattemptMode ? 'true' : 'false' ?>;
   let reattemptChoices = {};
+  if (reattemptMode) {
+    try {
+      const savedChoices = JSON.parse(localStorage.getItem(reattemptChoicesKey) || '{}');
+      if (savedChoices && typeof savedChoices === 'object') reattemptChoices = savedChoices;
+    } catch {}
+  }
 
   // Attempt Summary Doughnut Chart
   new Chart(document.getElementById('summaryChart'), {
@@ -441,15 +517,45 @@ $avgTimePerQ = $attemptedTotal > 0 ? round($totalTimeSec / $attemptedTotal, 1) :
     renderSolutions();
   }
 
-  function toggleReattemptMode() {
-    reattemptMode = !reattemptMode;
-    reattemptChoices = {};
+  function applyReattemptBtnUI() {
     const btn = document.getElementById('reattemptBtn');
+    if (!btn) return;
     btn.textContent = reattemptMode ? 'Smart Re-Attempt Mode: ON' : 'Smart Re-Attempt Mode: OFF';
     btn.className = reattemptMode
       ? 'px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold shadow transition'
       : 'px-3.5 py-2 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-xs font-bold shadow transition';
+  }
+
+  async function toggleReattemptMode() {
+    const prevMode = reattemptMode;
+    const nextMode = !prevMode;
+    reattemptMode = nextMode;
+    reattemptChoices = {};
+    if (!nextMode) {
+      localStorage.removeItem(reattemptChoicesKey);
+    }
+    applyReattemptBtnUI();
     renderSolutions();
+
+    try {
+      const res = await fetch(`results.php?attempt_id=${attemptId}&ajax_reattempt=1`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ reattempt_mode: nextMode ? 1 : 0 })
+      });
+      const data = await res.json().catch(() => ({ success: false }));
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to save Smart Re-Attempt Mode');
+      }
+      reattemptMode = !!data.reattempt_mode;
+      applyReattemptBtnUI();
+    } catch (err) {
+      reattemptMode = prevMode;
+      applyReattemptBtnUI();
+      renderSolutions();
+      showToast(err.message || 'Could not persist Re-Attempt Mode', 'error');
+    }
   }
 
   function setSolFilter(f) {
@@ -465,6 +571,9 @@ $avgTimePerQ = $attemptedTotal > 0 ? round($totalTimeSec / $attemptedTotal, 1) :
 
   function pickReattempt(qId, optKey) {
     reattemptChoices[qId] = optKey;
+    try {
+      localStorage.setItem(reattemptChoicesKey, JSON.stringify(reattemptChoices));
+    } catch {}
     renderSolutions();
   }
 
