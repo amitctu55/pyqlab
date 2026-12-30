@@ -75,7 +75,7 @@ unset($_SESSION['att_flash']);
 
 // 1. Fetch all attempts for this student (with aggregated answer counts)
 $attStmt = $pdo->prepare(
-    'SELECT ta.*, t.title AS test_title, t.total_marks, t.duration_minutes,
+    'SELECT ta.*, t.title AS test_title, t.slug AS test_slug, t.total_marks, t.duration_minutes,
             e.code AS exam_code, e.name AS exam_name,
             COALESCE(ta.paper_id, (SELECT ep.id FROM exam_papers ep WHERE ep.test_id = t.id LIMIT 1)) AS resolved_paper_id,
             (SELECT COUNT(*) FROM test_questions tq WHERE tq.test_id = ta.test_id) AS total_qs,
@@ -108,6 +108,7 @@ foreach ($attempts as $a) {
         $groupedPapers[$tId] = [
             'test_id' => $tId,
             'test_title' => (string) $a['test_title'],
+            'test_slug' => (string) ($a['test_slug'] ?? ''),
             'exam_code' => strtoupper((string) $a['exam_code']),
             'exam_name' => (string) $a['exam_name'],
             'total_marks' => (float) $a['total_marks'],
@@ -348,9 +349,13 @@ try {
         $hasCompleted = $gp['completed_count'] > 0;
         $totalAttForPaper = count($gp['attempts']);
         $cardStatus = $inProg ? 'in_progress' : 'completed';
-        $cbtUrl = $gp['resolved_paper_id'] > 0
-            ? 'exam-simulator.php?paper_id=' . $gp['resolved_paper_id']
-            : 'exam-simulator.php?test_id=' . $gp['test_id'];
+        if (preg_match('/^ywp-(\d+)$/', (string) ($gp['test_slug'] ?? ''), $ywpMatch)) {
+            $cbtUrl = 'exam-simulator.php?ywp_id=' . (int) $ywpMatch[1];
+        } elseif ($gp['resolved_paper_id'] > 0) {
+            $cbtUrl = 'exam-simulator.php?paper_id=' . $gp['resolved_paper_id'];
+        } else {
+            $cbtUrl = 'exam-simulator.php?test_id=' . $gp['test_id'];
+        }
       ?>
         <div class="att-card bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4"
              data-status="<?= $cardStatus ?>"
@@ -370,7 +375,7 @@ try {
                   <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">In Progress</span>
                 <?php endif; ?>
                 <?php if ($hasCompleted): ?>
-                  <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">✓ Attempted (1/1 Limit)</span>
+                  <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">✓ Attempted</span>
                 <?php endif; ?>
               </div>
 
@@ -423,11 +428,12 @@ try {
                    class="px-4 py-2.5 rounded-xl bg-[#0F3D2E] hover:bg-[#14533D] text-white font-bold transition">
                   View Detailed Solutions &rarr;
                 </a>
-                <button type="button" disabled
-                        title="Only 1 attempt per paper is allowed"
-                        class="px-3.5 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-400 font-bold cursor-not-allowed">
-                  Re-Attempt Locked
-                </button>
+                <?php if (!$inProg): ?>
+                  <a href="<?= htmlspecialchars($cbtUrl, ENT_QUOTES, 'UTF-8') ?>"
+                     class="px-3.5 py-2.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white font-bold shadow-xs transition">
+                    Re-Attempt Paper &rarr;
+                  </a>
+                <?php endif; ?>
               <?php endif; ?>
             </div>
           </div>

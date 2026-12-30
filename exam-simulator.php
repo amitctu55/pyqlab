@@ -366,22 +366,7 @@ $aStmt->execute([$testId, $userId]);
 $attempt = $aStmt->fetch();
 
 if (!$attempt) {
-    // Enforce one-attempt-per-paper rule for students
-    if (!$isStaff) {
-        $doneChk = $pdo->prepare(
-            'SELECT id FROM test_attempts
-             WHERE test_id = ? AND user_id = ? AND status != "in_progress"
-             ORDER BY id DESC LIMIT 1'
-        );
-        $doneChk->execute([$testId, $userId]);
-        $completedAttId = (int) $doneChk->fetchColumn();
-        if ($completedAttId > 0) {
-            $_SESSION['att_flash'] = 'You have already attempted this paper. Only one attempt per paper is allowed.';
-            header('Location: student_attempts.php');
-            exit;
-        }
-    }
-
+    // Allow students to start a fresh re-attempt while preserving prior submitted attempts in history
     $durationSec = $durationMinutes * 60;
     $insAtt = $pdo->prepare(
         'INSERT INTO test_attempts (test_id, paper_id, user_id, status, language, time_remaining_seconds, timer_status, last_tick_at)
