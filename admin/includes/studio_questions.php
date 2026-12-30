@@ -212,8 +212,16 @@ declare(strict_types=1);
         </div>
       </div>
 
+      <!-- Question Image Toggle -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-[#0A3D2E] font-bold cursor-pointer">
+          <input type="checkbox" id="sq-has-images" onchange="toggleQuestionImagesPanel()" class="h-3.5 w-3.5 accent-[#0A3D2E]">
+          <span>This question / options have images</span>
+        </label>
+      </div>
+
       <!-- Question Image (URL / Path or Upload + Live Preview) -->
-      <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+      <div id="sq-qimg-panel" class="hidden p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <label class="text-[10px] font-bold uppercase text-slate-600">Question Image / Diagram (Optional)</label>
           <label class="px-2.5 py-1 rounded-lg bg-[#0A3D2E] hover:bg-emerald-900 text-white text-[10px] font-bold cursor-pointer">
@@ -230,7 +238,7 @@ declare(strict_types=1);
 
       <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
         <div class="font-bold text-[#0A3D2E]">Options (A, B, C, D)</div>
-        <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-bold cursor-pointer">
+        <label id="sq-img-opts-toggle-wrap" class="hidden inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-bold cursor-pointer">
           <input type="checkbox" id="sq-has-img-opts" onchange="toggleImageOptionsMode()" class="h-3.5 w-3.5 accent-[#F97316]">
           <span>Image-Based Options (2&times;2 Grid Mode)</span>
         </label>
@@ -254,7 +262,7 @@ declare(strict_types=1);
       </div>
 
       <!-- Option Images (Optional A-D) -->
-      <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+      <div id="sq-oimg-panel" class="hidden p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
         <div class="text-[10px] font-bold uppercase text-slate-600">Option Images (Optional — URL/Path or Upload)</div>
         <div class="grid sm:grid-cols-2 gap-2.5">
           <?php foreach (['a' => 'A', 'b' => 'B', 'c' => 'C', 'd' => 'D'] as $lk => $uk): ?>
@@ -666,6 +674,12 @@ declare(strict_types=1);
       document.getElementById('sq-oc-img').value = q.option_c_image || '';
       document.getElementById('sq-od-img').value = q.option_d_image || '';
       document.getElementById('sq-has-img-opts').checked = Number(q.has_image_options || 0) === 1;
+      document.getElementById('sq-has-images').checked = !!(
+        (q.question_image || q.image_path || '').trim() ||
+        (q.option_a_image || '').trim() || (q.option_b_image || '').trim() ||
+        (q.option_c_image || '').trim() || (q.option_d_image || '').trim() ||
+        Number(q.has_image_options || 0) === 1
+      );
     } else {
       document.getElementById('sqModalTitle').textContent = 'Add PYQ Question';
       const fltCat = document.getElementById('fltCat').value;
@@ -673,10 +687,24 @@ declare(strict_types=1);
       const fltPaper = document.getElementById('fltPaper').value;
       if (fltCat) document.getElementById('sq-cat').value = fltCat;
       onModalCatChange(fltSub, fltPaper);
+      document.getElementById('sq-has-images').checked = false;
     }
+    toggleQuestionImagesPanel();
     toggleImageOptionsMode();
     ['sq-qimg', 'sq-oa-img', 'sq-ob-img', 'sq-oc-img', 'sq-od-img'].forEach(id => updateImgPreview(id, id + '-prev'));
     document.getElementById('singleQDrawer').classList.remove('hidden');
+  }
+
+  function toggleQuestionImagesPanel() {
+    const show = !!document.getElementById('sq-has-images')?.checked;
+    document.getElementById('sq-qimg-panel')?.classList.toggle('hidden', !show);
+    document.getElementById('sq-oimg-panel')?.classList.toggle('hidden', !show);
+    document.getElementById('sq-img-opts-toggle-wrap')?.classList.toggle('hidden', !show);
+    if (!show) {
+      const chk = document.getElementById('sq-has-img-opts');
+      if (chk) chk.checked = false;
+      toggleImageOptionsMode();
+    }
   }
 
   function resolveAdminImgSrc(val) {

@@ -285,17 +285,31 @@ if ($paperId > 0 && $testId > 0) {
 
 // Fetch all questions ordered by question_number / question_order ASC
 if ($ywpId > 0) {
+    $pqCols = [];
+    try {
+        foreach ($pdo->query('SHOW COLUMNS FROM pyq_questions')->fetchAll(PDO::FETCH_COLUMN) as $colName) {
+            $pqCols[(string) $colName] = true;
+        }
+    } catch (Throwable) {}
+
+    $selQImg = isset($pqCols['question_image'])
+        ? 'COALESCE(NULLIF(pq.question_image, ""), pq.image_path) AS question_image'
+        : 'pq.image_path AS question_image';
+    $selOptImgs = isset($pqCols['option_a_image'], $pqCols['option_b_image'], $pqCols['option_c_image'], $pqCols['option_d_image'], $pqCols['has_image_options'])
+        ? 'pq.option_a_image, pq.option_b_image, pq.option_c_image, pq.option_d_image, pq.has_image_options'
+        : 'NULL AS option_a_image, NULL AS option_b_image, NULL AS option_c_image, NULL AS option_d_image, 0 AS has_image_options';
+
     $qStmt = $pdo->prepare(
-        'SELECT pq.id, pq.question_number AS question_order, ? AS exam_year, pq.question_type,
+        "SELECT pq.id, pq.question_number AS question_order, ? AS exam_year, pq.question_type,
                 pq.passage_id, pq.passage_en, pq.passage_hi,
-                COALESCE(NULLIF(pq.question_image, ""), pq.image_path) AS question_image,
+                {$selQImg},
                 pq.image_path, pq.image_alt,
-                pq.option_a_image, pq.option_b_image, pq.option_c_image, pq.option_d_image, pq.has_image_options,
+                {$selOptImgs},
                 pq.question_en, pq.question_hi, pq.options_json,
                 COALESCE(pq.marks, ?) AS marks, COALESCE(pq.negative_marks, ?) AS negative_marks, pq.subject_name
          FROM pyq_questions pq
-         WHERE pq.paper_id = ? AND pq.status = "published"
-         ORDER BY CAST(pq.question_number AS UNSIGNED) ASC, pq.id ASC'
+         WHERE pq.paper_id = ? AND pq.status = \"published\"
+         ORDER BY CAST(pq.question_number AS UNSIGNED) ASC, pq.id ASC"
     );
     $qStmt->execute([(int) $ywp['paper_year'], $defaultMarks, $defaultNegMarks, $ywpId]);
     $questions = $qStmt->fetchAll();

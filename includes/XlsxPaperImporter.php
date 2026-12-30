@@ -589,25 +589,51 @@ class XlsxPaperImporter
                 $pdo->prepare('DELETE FROM pyq_questions WHERE paper_id = ?')->execute([$ywpId]);
             }
 
+            $pqCols = [];
+            try {
+                foreach ($pdo->query('SHOW COLUMNS FROM pyq_questions')->fetchAll(PDO::FETCH_COLUMN) as $colName) {
+                    $pqCols[(string) $colName] = true;
+                }
+            } catch (Throwable) {}
+            $hasOptImgCols = isset($pqCols['question_image'], $pqCols['option_a_image'], $pqCols['option_b_image'], $pqCols['option_c_image'], $pqCols['option_d_image'], $pqCols['has_image_options']);
+
             $chkStmt = $pdo->prepare('SELECT id FROM pyq_questions WHERE paper_id = ? AND question_number = ? LIMIT 1');
-            $updStmt = $pdo->prepare(
-                'UPDATE pyq_questions
-                 SET exam_category_id = ?, sub_exam_id = ?, subject_name = ?, question_type = ?,
-                     passage_id = ?, passage_en = ?, passage_hi = ?, has_image = ?, image_path = ?, image_alt = ?,
-                     question_image = ?, option_a_image = ?, option_b_image = ?, option_c_image = ?, option_d_image = ?, has_image_options = ?,
-                     question_en = ?, question_hi = ?, options_json = ?, correct_option = ?,
-                     explanation_en = ?, explanation_hi = ?, marks = ?, negative_marks = ?, notes = ?, status = "published"
-                 WHERE id = ?'
-            );
-            $insStmt = $pdo->prepare(
-                'INSERT INTO pyq_questions
-                    (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
-                     passage_id, passage_en, passage_hi, has_image, image_path, image_alt,
-                     question_image, option_a_image, option_b_image, option_c_image, option_d_image, has_image_options,
-                     question_en, question_hi, options_json, correct_option,
-                     explanation_en, explanation_hi, marks, negative_marks, notes, status)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "published")'
-            );
+            $updStmt = $hasOptImgCols
+                ? $pdo->prepare(
+                    'UPDATE pyq_questions
+                     SET exam_category_id = ?, sub_exam_id = ?, subject_name = ?, question_type = ?,
+                         passage_id = ?, passage_en = ?, passage_hi = ?, has_image = ?, image_path = ?, image_alt = ?,
+                         question_image = ?, option_a_image = ?, option_b_image = ?, option_c_image = ?, option_d_image = ?, has_image_options = ?,
+                         question_en = ?, question_hi = ?, options_json = ?, correct_option = ?,
+                         explanation_en = ?, explanation_hi = ?, marks = ?, negative_marks = ?, notes = ?, status = "published"
+                     WHERE id = ?'
+                )
+                : $pdo->prepare(
+                    'UPDATE pyq_questions
+                     SET exam_category_id = ?, sub_exam_id = ?, subject_name = ?, question_type = ?,
+                         passage_id = ?, passage_en = ?, passage_hi = ?, has_image = ?, image_path = ?, image_alt = ?,
+                         question_en = ?, question_hi = ?, options_json = ?, correct_option = ?,
+                         explanation_en = ?, explanation_hi = ?, marks = ?, negative_marks = ?, notes = ?, status = "published"
+                     WHERE id = ?'
+                );
+            $insStmt = $hasOptImgCols
+                ? $pdo->prepare(
+                    'INSERT INTO pyq_questions
+                        (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
+                         passage_id, passage_en, passage_hi, has_image, image_path, image_alt,
+                         question_image, option_a_image, option_b_image, option_c_image, option_d_image, has_image_options,
+                         question_en, question_hi, options_json, correct_option,
+                         explanation_en, explanation_hi, marks, negative_marks, notes, status)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "published")'
+                )
+                : $pdo->prepare(
+                    'INSERT INTO pyq_questions
+                        (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
+                         passage_id, passage_en, passage_hi, has_image, image_path, image_alt,
+                         question_en, question_hi, options_json, correct_option,
+                         explanation_en, explanation_hi, marks, negative_marks, notes, status)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "published")'
+                );
 
             foreach ($rows as $r) {
                 $optionsJson = json_encode([
@@ -649,26 +675,48 @@ class XlsxPaperImporter
                 }
 
                 if ($existingId > 0) {
-                    $updStmt->execute([
-                        $examCatId, $subExamId, $subj, $qType,
-                        $pId, $pEn, $pHi, $hasImgFlag, $imgPath, $imgAlt,
-                        $imgPath, $optAImg, $optBImg, $optCImg, $optDImg, $hasImgOpts,
-                        (string) ($r['question_en'] ?? ''), (string) ($r['question_hi'] ?? ''),
-                        $optionsJson, (string) ($r['correct_answer'] ?? 'A'),
-                        (string) ($r['explanation_en'] ?? ''), (string) ($r['explanation_hi'] ?? ''),
-                        $posMarks, abs($negMarks), $notes, $existingId,
-                    ]);
+                    if ($hasOptImgCols) {
+                        $updStmt->execute([
+                            $examCatId, $subExamId, $subj, $qType,
+                            $pId, $pEn, $pHi, $hasImgFlag, $imgPath, $imgAlt,
+                            $imgPath, $optAImg, $optBImg, $optCImg, $optDImg, $hasImgOpts,
+                            (string) ($r['question_en'] ?? ''), (string) ($r['question_hi'] ?? ''),
+                            $optionsJson, (string) ($r['correct_answer'] ?? 'A'),
+                            (string) ($r['explanation_en'] ?? ''), (string) ($r['explanation_hi'] ?? ''),
+                            $posMarks, abs($negMarks), $notes, $existingId,
+                        ]);
+                    } else {
+                        $updStmt->execute([
+                            $examCatId, $subExamId, $subj, $qType,
+                            $pId, $pEn, $pHi, $hasImgFlag, $imgPath, $imgAlt,
+                            (string) ($r['question_en'] ?? ''), (string) ($r['question_hi'] ?? ''),
+                            $optionsJson, (string) ($r['correct_answer'] ?? 'A'),
+                            (string) ($r['explanation_en'] ?? ''), (string) ($r['explanation_hi'] ?? ''),
+                            $posMarks, abs($negMarks), $notes, $existingId,
+                        ]);
+                    }
                     $updated++;
                 } else {
-                    $insStmt->execute([
-                        $examCatId, $subExamId, $ywpId, $qNo, $subj, $qType,
-                        $pId, $pEn, $pHi, $hasImgFlag, $imgPath, $imgAlt,
-                        $imgPath, $optAImg, $optBImg, $optCImg, $optDImg, $hasImgOpts,
-                        (string) ($r['question_en'] ?? ''), (string) ($r['question_hi'] ?? ''),
-                        $optionsJson, (string) ($r['correct_answer'] ?? 'A'),
-                        (string) ($r['explanation_en'] ?? ''), (string) ($r['explanation_hi'] ?? ''),
-                        $posMarks, abs($negMarks), $notes,
-                    ]);
+                    if ($hasOptImgCols) {
+                        $insStmt->execute([
+                            $examCatId, $subExamId, $ywpId, $qNo, $subj, $qType,
+                            $pId, $pEn, $pHi, $hasImgFlag, $imgPath, $imgAlt,
+                            $imgPath, $optAImg, $optBImg, $optCImg, $optDImg, $hasImgOpts,
+                            (string) ($r['question_en'] ?? ''), (string) ($r['question_hi'] ?? ''),
+                            $optionsJson, (string) ($r['correct_answer'] ?? 'A'),
+                            (string) ($r['explanation_en'] ?? ''), (string) ($r['explanation_hi'] ?? ''),
+                            $posMarks, abs($negMarks), $notes,
+                        ]);
+                    } else {
+                        $insStmt->execute([
+                            $examCatId, $subExamId, $ywpId, $qNo, $subj, $qType,
+                            $pId, $pEn, $pHi, $hasImgFlag, $imgPath, $imgAlt,
+                            (string) ($r['question_en'] ?? ''), (string) ($r['question_hi'] ?? ''),
+                            $optionsJson, (string) ($r['correct_answer'] ?? 'A'),
+                            (string) ($r['explanation_en'] ?? ''), (string) ($r['explanation_hi'] ?? ''),
+                            $posMarks, abs($negMarks), $notes,
+                        ]);
+                    }
                     $inserted++;
                 }
             }

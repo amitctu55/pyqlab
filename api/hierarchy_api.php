@@ -14,6 +14,21 @@ require_once __DIR__ . '/middleware/AuthMiddleware.php';
 
 $action = trim((string) ($_GET['action'] ?? $_POST['action'] ?? ''), '/');
 
+function getPyqQuestionColumns(PDO $pdo): array
+{
+    static $cols = null;
+    if ($cols !== null) {
+        return $cols;
+    }
+    $cols = [];
+    try {
+        foreach ($pdo->query('SHOW COLUMNS FROM pyq_questions')->fetchAll(PDO::FETCH_COLUMN) as $c) {
+            $cols[(string) $c] = true;
+        }
+    } catch (Throwable) {}
+    return $cols;
+}
+
 /**
  * Flag placeholder question stems (e.g. "(exact formula/diagram in attached PDF)")
  * or bare "(a)/(b)/(c)/(d)" options when no option images are attached.
@@ -712,38 +727,71 @@ try {
                 ], 422);
             }
 
+            $pqCols = getPyqQuestionColumns($pdo);
+            $hasOptImgCols = isset($pqCols['question_image'], $pqCols['option_a_image'], $pqCols['option_b_image'], $pqCols['option_c_image'], $pqCols['option_d_image'], $pqCols['has_image_options']);
+
             if ($id > 0) {
+                if ($hasOptImgCols) {
+                    $pdo->prepare(
+                        'UPDATE pyq_questions
+                         SET exam_category_id = ?, sub_exam_id = ?, paper_id = ?, question_number = ?,
+                             subject_name = ?, question_type = ?,
+                             has_image = ?, image_path = ?, question_image = ?,
+                             option_a_image = ?, option_b_image = ?, option_c_image = ?, option_d_image = ?, has_image_options = ?,
+                             question_en = ?, question_hi = ?,
+                             options_json = ?, correct_option = ?, explanation_en = ?, explanation_hi = ?, status = ?
+                         WHERE id = ?'
+                    )->execute([
+                        $catId, $subId, $paperId, $qNum, $subjectName, $qType,
+                        $hasImg, $qImg ?: null, $qImg ?: null,
+                        $optAImg ?: null, $optBImg ?: null, $optCImg ?: null, $optDImg ?: null, $hasImgOpts,
+                        $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status, $id
+                    ]);
+                } else {
+                    $pdo->prepare(
+                        'UPDATE pyq_questions
+                         SET exam_category_id = ?, sub_exam_id = ?, paper_id = ?, question_number = ?,
+                             subject_name = ?, question_type = ?,
+                             has_image = ?, image_path = ?,
+                             question_en = ?, question_hi = ?,
+                             options_json = ?, correct_option = ?, explanation_en = ?, explanation_hi = ?, status = ?
+                         WHERE id = ?'
+                    )->execute([
+                        $catId, $subId, $paperId, $qNum, $subjectName, $qType,
+                        $hasImg, $qImg ?: null,
+                        $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status, $id
+                    ]);
+                }
+                jsonResponse(['success' => true, 'id' => $id, 'warnings' => $warnings]);
+            }
+
+            if ($hasOptImgCols) {
                 $pdo->prepare(
-                    'UPDATE pyq_questions
-                     SET exam_category_id = ?, sub_exam_id = ?, paper_id = ?, question_number = ?,
-                         subject_name = ?, question_type = ?,
-                         has_image = ?, image_path = ?, question_image = ?,
-                         option_a_image = ?, option_b_image = ?, option_c_image = ?, option_d_image = ?, has_image_options = ?,
-                         question_en = ?, question_hi = ?,
-                         options_json = ?, correct_option = ?, explanation_en = ?, explanation_hi = ?, status = ?
-                     WHERE id = ?'
+                    'INSERT INTO pyq_questions
+                     (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
+                      has_image, image_path, question_image,
+                      option_a_image, option_b_image, option_c_image, option_d_image, has_image_options,
+                      question_en, question_hi, options_json, correct_option, explanation_en, explanation_hi, status)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
                 )->execute([
                     $catId, $subId, $paperId, $qNum, $subjectName, $qType,
                     $hasImg, $qImg ?: null, $qImg ?: null,
                     $optAImg ?: null, $optBImg ?: null, $optCImg ?: null, $optDImg ?: null, $hasImgOpts,
-                    $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status, $id
+                    $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status
                 ]);
-                jsonResponse(['success' => true, 'id' => $id, 'warnings' => $warnings]);
+            } else {
+                $pdo->prepare(
+                    'INSERT INTO pyq_questions
+                     (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
+                      has_image, image_path,
+                      question_en, question_hi, options_json, correct_option, explanation_en, explanation_hi, status)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                )->execute([
+                    $catId, $subId, $paperId, $qNum, $subjectName, $qType,
+                    $hasImg, $qImg ?: null,
+                    $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status
+                ]);
             }
-
-            $pdo->prepare(
-                'INSERT INTO pyq_questions
-                 (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
-                  has_image, image_path, question_image,
-                  option_a_image, option_b_image, option_c_image, option_d_image, has_image_options,
-                  question_en, question_hi, options_json, correct_option, explanation_en, explanation_hi, status)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-            )->execute([
-                $catId, $subId, $paperId, $qNum, $subjectName, $qType,
-                $hasImg, $qImg ?: null, $qImg ?: null,
-                $optAImg ?: null, $optBImg ?: null, $optCImg ?: null, $optDImg ?: null, $hasImgOpts,
-                $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status
-            ]);
             jsonResponse(['success' => true, 'id' => (int) $pdo->lastInsertId(), 'warnings' => $warnings], 201);
             break;
 
@@ -836,14 +884,25 @@ try {
             $cntStmt->execute([$paperId]);
             $nextNum = ((int) $cntStmt->fetchColumn()) + 1;
 
-            $ins = $pdo->prepare(
-                'INSERT INTO pyq_questions
-                 (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
-                  has_image, image_path, question_image,
-                  option_a_image, option_b_image, option_c_image, option_d_image, has_image_options,
-                  question_en, question_hi, options_json, correct_option, explanation_en, explanation_hi, status)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-            );
+            $pqCols = getPyqQuestionColumns($pdo);
+            $hasOptImgCols = isset($pqCols['question_image'], $pqCols['option_a_image'], $pqCols['option_b_image'], $pqCols['option_c_image'], $pqCols['option_d_image'], $pqCols['has_image_options']);
+
+            $ins = $hasOptImgCols
+                ? $pdo->prepare(
+                    'INSERT INTO pyq_questions
+                     (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
+                      has_image, image_path, question_image,
+                      option_a_image, option_b_image, option_c_image, option_d_image, has_image_options,
+                      question_en, question_hi, options_json, correct_option, explanation_en, explanation_hi, status)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                )
+                : $pdo->prepare(
+                    'INSERT INTO pyq_questions
+                     (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
+                      has_image, image_path,
+                      question_en, question_hi, options_json, correct_option, explanation_en, explanation_hi, status)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                );
 
             $inserted = 0;
             $warnings = [];
@@ -903,29 +962,49 @@ try {
                         $warnings[] = "Row " . ($idx + 1) . " ({$qNum}): {$rw}";
                     }
 
-                    $ins->execute([
-                        (int) $paperRow['exam_category_id'],
-                        (int) $paperRow['sub_exam_id'],
-                        $paperId,
-                        $qNum,
-                        $subj,
-                        $qType,
-                        $qImg !== '' ? 1 : 0,
-                        $qImg ?: null,
-                        $qImg ?: null,
-                        $optAImg ?: null,
-                        $optBImg ?: null,
-                        $optCImg ?: null,
-                        $optDImg ?: null,
-                        $hasImgOpts,
-                        $qEn,
-                        $qHi ?: null,
-                        json_encode($opts, JSON_UNESCAPED_UNICODE),
-                        $correct,
-                        trim((string) ($r['explanation_en'] ?? '')) ?: null,
-                        trim((string) ($r['explanation_hi'] ?? '')) ?: null,
-                        'published',
-                    ]);
+                    if ($hasOptImgCols) {
+                        $ins->execute([
+                            (int) $paperRow['exam_category_id'],
+                            (int) $paperRow['sub_exam_id'],
+                            $paperId,
+                            $qNum,
+                            $subj,
+                            $qType,
+                            $qImg !== '' ? 1 : 0,
+                            $qImg ?: null,
+                            $qImg ?: null,
+                            $optAImg ?: null,
+                            $optBImg ?: null,
+                            $optCImg ?: null,
+                            $optDImg ?: null,
+                            $hasImgOpts,
+                            $qEn,
+                            $qHi ?: null,
+                            json_encode($opts, JSON_UNESCAPED_UNICODE),
+                            $correct,
+                            trim((string) ($r['explanation_en'] ?? '')) ?: null,
+                            trim((string) ($r['explanation_hi'] ?? '')) ?: null,
+                            'published',
+                        ]);
+                    } else {
+                        $ins->execute([
+                            (int) $paperRow['exam_category_id'],
+                            (int) $paperRow['sub_exam_id'],
+                            $paperId,
+                            $qNum,
+                            $subj,
+                            $qType,
+                            $qImg !== '' ? 1 : 0,
+                            $qImg ?: null,
+                            $qEn,
+                            $qHi ?: null,
+                            json_encode($opts, JSON_UNESCAPED_UNICODE),
+                            $correct,
+                            trim((string) ($r['explanation_en'] ?? '')) ?: null,
+                            trim((string) ($r['explanation_hi'] ?? '')) ?: null,
+                            'published',
+                        ]);
+                    }
                     $inserted++;
                 }
                 $pdo->commit();
