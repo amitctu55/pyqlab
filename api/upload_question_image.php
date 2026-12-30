@@ -32,6 +32,15 @@ try {
     $hasImgHiCol = isset($pqCols['image_hi']);
     $hasQImgCol = isset($pqCols['question_image']);
 
+    if (!$hasImgHiCol) {
+        try {
+            $pdo->exec('ALTER TABLE `pyq_questions` ADD COLUMN `image_hi` VARCHAR(500) NULL DEFAULT NULL AFTER `image_path`');
+            $hasImgHiCol = true;
+        } catch (Throwable $e) {
+            $hasImgHiCol = (bool) $pdo->query("SHOW COLUMNS FROM pyq_questions LIKE 'image_hi'")->fetch();
+        }
+    }
+
     if ($action === 'list_questions') {
         $ywpId = (int) ($_GET['ywp_id'] ?? 0);
         $missingOnly = !empty($_GET['missing_only']);
@@ -173,7 +182,7 @@ try {
         $lang = 'en';
     }
     if ($lang === 'hi' && !$hasImgHiCol) {
-        $respond(['success' => false, 'error' => 'Hindi image column (image_hi) is missing in DB. Run database/migration_question_image_hi.sql first.'], 422);
+        $respond(['success' => false, 'error' => 'Unable to initialize image_hi column in DB. Please run database/migration_question_image_hi.sql.'], 500);
     }
 
     // Derive sanitized filename from preferred_name (image_description_or_ref) if provided
