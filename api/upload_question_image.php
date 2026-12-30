@@ -23,9 +23,22 @@ try {
 
     $action = trim((string) ($_GET['action'] ?? $_POST['action'] ?? 'upload'));
 
+    $pqCols = [];
+    try {
+        foreach ($pdo->query('SHOW COLUMNS FROM pyq_questions')->fetchAll(PDO::FETCH_COLUMN) as $colName) {
+            $pqCols[(string) $colName] = true;
+        }
+    } catch (Throwable) {}
+    $hasImgHiCol = isset($pqCols['image_hi']);
+    $hasQImgCol = isset($pqCols['question_image']);
+
     if ($action === 'list_questions') {
         $ywpId = (int) ($_GET['ywp_id'] ?? 0);
         $missingOnly = !empty($_GET['missing_only']);
+        $missingMode = strtolower(trim((string) ($_GET['missing_mode'] ?? 'any')));
+        if (!in_array($missingMode, ['any', 'en', 'hi', 'both'], true)) {
+            $missingMode = 'any';
+        }
         if ($ywpId <= 0) {
             $respond(['success' => false, 'error' => 'Please select a Year-Wise Paper.'], 422);
         }
@@ -39,11 +52,23 @@ try {
 
         $where = 'pq.paper_id = ?';
         if ($missingOnly) {
-            $where .= ' AND (pq.has_image = 1 OR (pq.image_alt IS NOT NULL AND pq.image_alt <> "")) AND (pq.image_path IS NULL OR pq.image_path = "")';
+            $enMissing = '(pq.image_path IS NULL OR pq.image_path = "")';
+            $hiMissing = $hasImgHiCol ? '(pq.image_hi IS NULL OR pq.image_hi = "")' : '1=1';
+            if ($missingMode === 'en') {
+                $where .= " AND {$enMissing}";
+            } elseif ($missingMode === 'hi') {
+                $where .= $hasImgHiCol ? " AND {$hiMissing}" : " AND {$enMissing}";
+            } elseif ($missingMode === 'both') {
+                $where .= $hasImgHiCol ? " AND ({$enMissing} AND {$hiMissing})" : " AND {$enMissing}";
+            } else {
+                // 'any': missing either EN or HI
+                $where .= $hasImgHiCol ? " AND ({$enMissing} OR {$hiMissing})" : " AND {$enMissing}";
+            }
         }
 
+        $selImgHi = $hasImgHiCol ? 'pq.image_hi' : 'NULL AS image_hi';
         $qStmt = $pdo->prepare(
-            "SELECT pq.id, pq.question_number, pq.subject_name, pq.has_image, pq.image_path, pq.image_alt,
+            "SELECT pq.id, pq.question_number, pq.subject_name, pq.has_image, pq.image_path, {$selImgHi}, pq.image_alt,
                     LEFT(pq.question_en, 200) AS question_snippet
              FROM pyq_questions pq
              WHERE {$where}
@@ -55,6 +80,7 @@ try {
         $baseUrl = defined('BASE_URL') ? rtrim((string) BASE_URL, '/') : '';
         foreach ($questions as &$q) {
             $q['image_url'] = !empty($q['image_path']) ? ($baseUrl . '/' . ltrim((string) $q['image_path'], '/')) : '';
+            $q['image_hi_url'] = !empty($q['image_hi']) ? ($baseUrl . '/' . ltrim((string) $q['image_hi'], '/')) : '';
         }
         unset($q);
 
@@ -142,6 +168,14 @@ try {
     }
     $ext = $extMap[$mime];
 
+    $lang = strtolower(trim((string) ($_POST['language'] ?? 'en')));
+    if (!in_array($lang, ['en', 'hi'], true)) {
+        $lang = 'en';
+    }
+    if ($lang === 'hi' && !$hasImgHiCol) {
+        $respond(['success' => false, 'error' => 'Hindi image column (image_hi) is missing in DB. Run database/migration_question_image_hi.sql first.'], 422);
+    }
+
     // Derive sanitized filename from preferred_name (image_description_or_ref) if provided
     $prefRaw = trim((string) ($_POST['preferred_name'] ?? ''));
     if (str_contains($prefRaw, '|')) {
@@ -154,6 +188,8 @@ try {
     if ($baseName === '') {
         $baseName = 'q_' . implode('_', array_slice($targetIds, 0, 3)) . '_' . substr(bin2hex(random_bytes(4)), 0, 6);
     }
+    $baseName = preg_replace('/_(en|hi)$/i', '', $baseName);
+    $baseName .= '_' . $lang;
 
     $relDir = 'uploads/questions/' . $year;
     $absDir = dirname(__DIR__) . '/' . $relDir;
@@ -175,8 +211,17 @@ try {
     $pdo->beginTransaction();
     try {
         $ph = implode(',', array_fill(0, count($targetIds), '?'));
-        $upd = $pdo->prepare("UPDATE pyq_questions SET image_path = ?, has_image = 1 WHERE paper_id = ? AND id IN ({$ph})");
-        $upd->execute(array_merge([$relPath, $ywpId], $targetIds));
+        if ($lang === 'hi') {
+            $upd = $pdo->prepare("UPDATE pyq_questions SET image_hi = ?, has_image = 1 WHERE paper_id = ? AND id IN ({$ph})");
+            $upd->execute(array_merge([$relPath, $ywpId], $targetIds));
+        } else {
+            $setQImg = $hasQImgCol ? ', question_image = ?' : '';
+            $params = $hasQImgCol
+                ? array_merge([$relPath, $relPath, $ywpId], $targetIds)
+                : array_merge([$relPath, $ywpId], $targetIds);
+            $upd = $pdo->prepare("UPDATE pyq_questions SET image_path = ?{$setQImg}, has_image = 1 WHERE paper_id = ? AND id IN ({$ph})");
+            $upd->execute($params);
+        }
         $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
@@ -190,11 +235,12 @@ try {
         (int) $sessionUser['id'],
         (string) ($sessionUser['role_slug'] ?? 'admin'),
         'pyq.image_attached',
-        "Attached {$relPath} to " . count($targetIds) . " question(s) in Paper #{$ywpId}"
+        "Attached {$relPath} ({$lang}) to " . count($targetIds) . " question(s) in Paper #{$ywpId}"
     );
 
     $respond([
         'success' => true,
+        'language' => $lang,
         'image_path' => $relPath,
         'image_url' => $imageUrl,
         'updated_ids' => $targetIds,

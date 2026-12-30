@@ -50,11 +50,17 @@ $papers = $pdo->query('SELECT id, exam_category_id, sub_exam_id, paper_year, pap
       <label class="block text-[10px] font-extrabold uppercase text-slate-500 mb-1">Year / Paper</label>
       <select id="imPaper" onchange="loadPaperQuestions()" class="w-full rounded-xl border border-slate-300 p-2.5 bg-white font-bold text-navy"></select>
     </div>
-    <div class="sm:col-span-3 flex items-center justify-between gap-2 pb-1">
+    <div class="sm:col-span-3 flex flex-col gap-1.5 pb-0.5">
       <label class="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
-        <input id="imMissingOnly" type="checkbox" checked onchange="loadPaperQuestions()" class="h-4 w-4 accent-[#064E3B]">
+        <input id="imMissingOnly" type="checkbox" checked onchange="toggleMissingModeSelect(); loadPaperQuestions()" class="h-4 w-4 accent-[#064E3B]">
         <span>Show Only Image-Missing</span>
       </label>
+      <select id="imMissingMode" onchange="loadPaperQuestions()" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white font-semibold text-[11px] text-navy">
+        <option value="any">Missing EN or HI</option>
+        <option value="en">Missing EN Only</option>
+        <option value="hi">Missing HI Only</option>
+        <option value="both">Missing Both (EN &amp; HI)</option>
+      </select>
     </div>
   </div>
 
@@ -88,12 +94,18 @@ $papers = $pdo->query('SELECT id, exam_category_id, sub_exam_id, paper_year, pap
 <!-- Cropper.js Modal -->
 <div id="cropModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/70 p-3 sm:p-5 backdrop-blur-xs overflow-y-auto">
   <div class="w-full max-w-5xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden my-auto">
-    <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
+    <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
       <div>
         <div class="text-[10px] font-extrabold uppercase tracking-wider text-saffron">Interactive Diagram Cropper</div>
         <h2 id="cropModalTitle" class="text-base sm:text-lg font-extrabold text-navy">Upload &amp; Crop Image</h2>
       </div>
-      <button type="button" onclick="closeCropModal()" class="rounded-lg px-2.5 py-1 text-xl font-bold text-slate-400 hover:bg-slate-200">&times;</button>
+      <div class="flex items-center gap-2">
+        <div class="inline-flex items-center rounded-xl bg-slate-200/80 p-1 text-xs font-extrabold">
+          <button type="button" id="cropLangBtnEn" onclick="setCropLanguage('en')" class="px-3 py-1 rounded-lg bg-navy text-white transition">English</button>
+          <button type="button" id="cropLangBtnHi" onclick="setCropLanguage('hi')" class="px-3 py-1 rounded-lg text-slate-600 hover:text-navy transition">Hindi</button>
+        </div>
+        <button type="button" onclick="closeCropModal()" class="rounded-lg px-2.5 py-1 text-xl font-bold text-slate-400 hover:bg-slate-200">&times;</button>
+      </div>
     </div>
 
     <div class="p-5 grid lg:grid-cols-12 gap-5 text-xs">
@@ -176,6 +188,13 @@ const imData = {
 let cropperInstance = null;
 let lastSourceDataUrl = '';
 let activeQuestionId = 0;
+let activeQuestionNo = '';
+let activeLanguage = 'en';
+
+function toggleMissingModeSelect() {
+  const checked = document.getElementById('imMissingOnly').checked;
+  document.getElementById('imMissingMode').disabled = !checked;
+}
 
 function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
@@ -218,8 +237,9 @@ async function loadPaperQuestions() {
     return;
   }
   const missingOnly = document.getElementById('imMissingOnly').checked ? 1 : 0;
+  const missingMode = document.getElementById('imMissingMode').value || 'any';
   try {
-    const res = await fetch(`../api/upload_question_image.php?action=list_questions&ywp_id=${encodeURIComponent(ywpId)}&missing_only=${missingOnly}`);
+    const res = await fetch(`../api/upload_question_image.php?action=list_questions&ywp_id=${encodeURIComponent(ywpId)}&missing_only=${missingOnly}&missing_mode=${encodeURIComponent(missingMode)}`);
     const data = await res.json();
     if (!res.ok || !data.success) throw new Error(data.error || 'Failed to load questions');
     imData.questions = data.questions || [];
@@ -230,6 +250,26 @@ async function loadPaperQuestions() {
   }
 }
 
+function buildLangImageBadgeHtml(q, lang) {
+  const url = lang === 'hi' ? q.image_hi_url : q.image_url;
+  const lbl = lang.toUpperCase();
+  if (url) {
+    return `
+      <div class="flex items-center gap-2">
+        <span class="inline-block rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800">${lbl}: Uploaded</span>
+        <img src="${esc(url)}?t=${Date.now()}" alt="${lbl}" class="h-10 w-16 rounded border border-slate-200 object-contain bg-slate-50">
+      </div>`;
+  }
+  return `
+    <div class="flex items-center gap-2">
+      <span class="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-800">${lbl}: Missing</span>
+    </div>`;
+}
+
+function renderQuestionImageCell(q) {
+  return `<div class="space-y-1.5">${buildLangImageBadgeHtml(q, 'en')}${buildLangImageBadgeHtml(q, 'hi')}</div>`;
+}
+
 function renderQuestionsTable() {
   const tbody = document.getElementById('imTbody');
   if (!imData.questions.length) {
@@ -237,9 +277,6 @@ function renderQuestionsTable() {
     return;
   }
   tbody.innerHTML = imData.questions.map(q => {
-    const imgCell = q.image_url
-      ? `<img id="thumb-q-${q.id}" src="${esc(q.image_url)}?t=${Date.now()}" alt="" class="h-14 w-24 rounded-lg border border-slate-200 object-contain bg-slate-50">`
-      : `<span id="thumb-q-${q.id}" class="inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-800">Missing</span>`;
     return `
       <tr class="hover:bg-slate-50/70">
         <td class="px-4 py-3 font-extrabold text-navy">Q${esc(q.question_number)}</td>
@@ -248,26 +285,60 @@ function renderQuestionsTable() {
           <div class="text-[10px] text-slate-400 mt-0.5">${esc(q.subject_name)}</div>
         </td>
         <td class="px-4 py-3 max-w-xs text-[11px] text-slate-600">${esc(q.image_alt || '—')}</td>
-        <td class="px-4 py-3" id="cell-img-${q.id}">${imgCell}</td>
-        <td class="px-4 py-3 text-right">
-          <button type="button" onclick="openCropModal(${Number(q.id)})"
-                  class="rounded-xl bg-navy px-3.5 py-2 text-[11px] font-bold text-white hover:bg-emerald-900">
-            Upload / Crop Image
-          </button>
+        <td class="px-4 py-3" id="cell-img-${q.id}">${renderQuestionImageCell(q)}</td>
+        <td class="px-4 py-3 text-right whitespace-nowrap">
+          <div class="inline-flex flex-wrap justify-end gap-1.5">
+            <button type="button" onclick="openCropModal(${Number(q.id)}, 'en')"
+                    class="rounded-xl bg-navy px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-900">
+              Upload / Crop (EN)
+            </button>
+            <button type="button" onclick="openCropModal(${Number(q.id)}, 'hi')"
+                    class="rounded-xl bg-saffron px-3 py-1.5 text-[11px] font-bold text-white hover:bg-orange-600">
+              Upload / Crop (HI)
+            </button>
+          </div>
         </td>
       </tr>`;
   }).join('');
 }
 
-function openCropModal(qId) {
+function setCropLanguage(lang) {
+  activeLanguage = (lang === 'hi') ? 'hi' : 'en';
+  const langName = activeLanguage === 'hi' ? 'Hindi' : 'English';
+  document.getElementById('cropModalTitle').textContent = `Crop Diagram for Q${activeQuestionNo} — ${langName}`;
+
+  const btnEn = document.getElementById('cropLangBtnEn');
+  const btnHi = document.getElementById('cropLangBtnHi');
+  if (btnEn && btnHi) {
+    btnEn.className = activeLanguage === 'en'
+      ? 'px-3 py-1 rounded-lg bg-navy text-white transition'
+      : 'px-3 py-1 rounded-lg text-slate-600 hover:text-navy transition';
+    btnHi.className = activeLanguage === 'hi'
+      ? 'px-3 py-1 rounded-lg bg-saffron text-white transition'
+      : 'px-3 py-1 rounded-lg text-slate-600 hover:text-navy transition';
+  }
+
+  const saveBtn = document.getElementById('btnCropSave');
+  if (saveBtn && !saveBtn.disabled) {
+    saveBtn.textContent = `Crop & Save (${activeLanguage.toUpperCase()})`;
+  }
+
+  const prefInp = document.getElementById('cropPrefName');
+  if (prefInp && prefInp.value.trim()) {
+    prefInp.value = prefInp.value.trim().replace(/(?:_(en|hi))?(\.(?:png|jpe?g|webp))$/i, `_${activeLanguage}$2`);
+  }
+}
+
+function openCropModal(qId, lang = 'en') {
   const q = imData.questions.find(x => Number(x.id) === Number(qId));
   if (!q) return;
   activeQuestionId = Number(q.id);
-  document.getElementById('cropModalTitle').textContent = `Crop Diagram for Q${q.question_number}`;
+  activeQuestionNo = String(q.question_number);
   document.getElementById('cropApplyQnos').value = String(q.question_number);
   const rawRef = String(q.image_alt || '');
   const refFile = rawRef.includes('|') ? rawRef.split('|')[0].trim() : rawRef.trim();
   document.getElementById('cropPrefName').value = /\.(png|jpe?g|webp)$/i.test(refFile) ? refFile : '';
+  setCropLanguage(lang);
 
   // Quick-share pills for other questions in view
   document.getElementById('cropQuickQnos').innerHTML = imData.questions.slice(0, 16).map(item => `
@@ -376,10 +447,11 @@ async function saveCroppedImage() {
     const fd = new FormData();
     fd.append('csrf_token', csrf);
     fd.append('ywp_id', ywpId);
+    fd.append('language', activeLanguage);
     fd.append('question_ids', String(activeQuestionId));
     fd.append('apply_qnos', applyQnos);
     fd.append('preferred_name', prefName);
-    fd.append('image', blob, prefName || 'diagram.png');
+    fd.append('image', blob, prefName || `diagram_${activeLanguage}.png`);
 
     const res = await fetch('../api/upload_question_image.php', { method: 'POST', body: fd });
     const data = await res.json();
@@ -389,22 +461,27 @@ async function saveCroppedImage() {
     (data.updated_ids || []).forEach(qid => {
       const qObj = imData.questions.find(x => Number(x.id) === Number(qid));
       if (qObj) {
-        qObj.image_path = data.image_path;
-        qObj.image_url = data.image_url;
-      }
-      const cell = document.getElementById(`cell-img-${qid}`);
-      if (cell) {
-        cell.innerHTML = `<img id="thumb-q-${qid}" src="${esc(data.image_url)}?t=${Date.now()}" alt="" class="h-14 w-24 rounded-lg border border-slate-200 object-contain bg-slate-50">`;
+        if ((data.language || activeLanguage) === 'hi') {
+          qObj.image_hi = data.image_path;
+          qObj.image_hi_url = data.image_url;
+        } else {
+          qObj.image_path = data.image_path;
+          qObj.image_url = data.image_url;
+        }
+        const cell = document.getElementById(`cell-img-${qid}`);
+        if (cell) {
+          cell.innerHTML = renderQuestionImageCell(qObj);
+        }
       }
     });
 
-    showToast(`Diagram saved & attached to ${data.updated_ids.length} question(s)!`);
+    showToast(`${activeLanguage.toUpperCase()} diagram saved & attached to ${data.updated_ids.length} question(s)!`);
     closeCropModal();
   } catch (err) {
     showToast(err.message || 'Could not save cropped image', true);
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Crop & Save';
+    btn.textContent = `Crop & Save (${activeLanguage.toUpperCase()})`;
   }
 }
 

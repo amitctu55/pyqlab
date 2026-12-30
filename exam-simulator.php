@@ -295,6 +295,9 @@ if ($ywpId > 0) {
     $selQImg = isset($pqCols['question_image'])
         ? 'COALESCE(NULLIF(pq.question_image, ""), pq.image_path) AS question_image'
         : 'pq.image_path AS question_image';
+    $selImgHi = isset($pqCols['image_hi'])
+        ? 'pq.image_hi'
+        : 'NULL AS image_hi';
     $selOptImgs = isset($pqCols['option_a_image'], $pqCols['option_b_image'], $pqCols['option_c_image'], $pqCols['option_d_image'], $pqCols['has_image_options'])
         ? 'pq.option_a_image, pq.option_b_image, pq.option_c_image, pq.option_d_image, pq.has_image_options'
         : 'NULL AS option_a_image, NULL AS option_b_image, NULL AS option_c_image, NULL AS option_d_image, 0 AS has_image_options';
@@ -303,7 +306,7 @@ if ($ywpId > 0) {
         "SELECT pq.id, pq.question_number AS question_order, ? AS exam_year, pq.question_type,
                 pq.passage_id, pq.passage_en, pq.passage_hi,
                 {$selQImg},
-                pq.image_path, pq.image_alt,
+                pq.image_path, {$selImgHi}, pq.image_alt,
                 {$selOptImgs},
                 pq.question_en, pq.question_hi, pq.options_json,
                 COALESCE(pq.marks, ?) AS marks, COALESCE(pq.negative_marks, ?) AS negative_marks, pq.subject_name
@@ -539,6 +542,7 @@ $initialAnswered = count($savedAnswers);
           $savedOpt = $savedAnswers[$qId] ?? '';
           $isBookmarked = !empty($bookmarkedIds[$qId]);
           $qImage = trim((string) ($q['question_image'] ?? $q['image_path'] ?? ''));
+          $qImageHi = trim((string) ($q['image_hi'] ?? ''));
           $optImages = [
               'A' => trim((string) ($q['option_a_image'] ?? '')),
               'B' => trim((string) ($q['option_b_image'] ?? '')),
@@ -612,30 +616,57 @@ $initialAnswered = count($savedAnswers);
               </div>
             </div>
 
-            <?php if ($qImage !== ''): ?>
-              <div class="qimg-wrap" data-qimg-id="<?= $qId ?>" data-zoom="100">
-                <div class="qimg-toolbar">
-                  <div class="text-[11px] font-semibold text-slate-600 truncate max-w-full sm:max-w-[55%]">
-                    <?= !empty($q['image_alt']) ? htmlspecialchars((string) $q['image_alt'], ENT_QUOTES, 'UTF-8') : 'Question Figure / Diagram' ?>
+            <?php if ($qImage !== '' || $qImageHi !== ''): ?>
+              <?php if ($qImage !== ''): ?>
+                <div class="qimg-wrap <?= $qImageHi !== '' ? 'q-en' : '' ?>" data-qimg-id="<?= $qId ?>" data-zoom="100">
+                  <div class="qimg-toolbar">
+                    <div class="text-[11px] font-semibold text-slate-600 truncate max-w-full sm:max-w-[55%]">
+                      <?= !empty($q['image_alt']) ? htmlspecialchars((string) $q['image_alt'], ENT_QUOTES, 'UTF-8') : 'Question Figure / Diagram' ?>
+                    </div>
+                    <div class="qimg-controls">
+                      <button type="button" class="qimg-btn qimg-zout" onclick="stepInlineZoom(<?= $qId ?>, -25)" title="Zoom Out (Z-)">Z-</button>
+                      <span class="qimg-pct" id="qimg-pct-<?= $qId ?>">100%</span>
+                      <button type="button" class="qimg-btn qimg-zin" onclick="stepInlineZoom(<?= $qId ?>, 25)" title="Zoom In (Z+)">Z+</button>
+                      <button type="button" class="qimg-btn" onclick="resetInlineZoom(<?= $qId ?>)" title="Reset to 100%">Reset</button>
+                      <button type="button" class="qimg-btn" onclick="openImageLightbox('<?= htmlspecialchars($qImage, ENT_QUOTES, 'UTF-8') ?>', '<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure'), ENT_QUOTES, 'UTF-8') ?>')" title="Full-Screen Lightbox">&#x2922;</button>
+                    </div>
                   </div>
-                  <div class="qimg-controls">
-                    <button type="button" class="qimg-btn qimg-zout" onclick="stepInlineZoom(<?= $qId ?>, -25)" title="Zoom Out (Z-)">Z-</button>
-                    <span class="qimg-pct" id="qimg-pct-<?= $qId ?>">100%</span>
-                    <button type="button" class="qimg-btn qimg-zin" onclick="stepInlineZoom(<?= $qId ?>, 25)" title="Zoom In (Z+)">Z+</button>
-                    <button type="button" class="qimg-btn" onclick="resetInlineZoom(<?= $qId ?>)" title="Reset to 100%">Reset</button>
-                    <button type="button" class="qimg-btn" onclick="openImageLightbox('<?= htmlspecialchars($qImage, ENT_QUOTES, 'UTF-8') ?>', '<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure'), ENT_QUOTES, 'UTF-8') ?>')" title="Full-Screen Lightbox">&#x2922;</button>
+                  <div class="qimg-scroll">
+                    <img id="qimg-el-<?= $qId ?>"
+                         src="<?= htmlspecialchars($qImage, ENT_QUOTES, 'UTF-8') ?>"
+                         alt="<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure'), ENT_QUOTES, 'UTF-8') ?>"
+                         loading="lazy"
+                         onerror="handleBrokenQuestionImg(this, 'Question diagram could not be loaded.')"
+                         onclick="openImageLightbox(this.src, this.alt)"
+                         class="qimg-img">
                   </div>
                 </div>
-                <div class="qimg-scroll">
-                  <img id="qimg-el-<?= $qId ?>"
-                       src="<?= htmlspecialchars($qImage, ENT_QUOTES, 'UTF-8') ?>"
-                       alt="<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure'), ENT_QUOTES, 'UTF-8') ?>"
-                       loading="lazy"
-                       onerror="handleBrokenQuestionImg(this, 'Question diagram could not be loaded.')"
-                       onclick="openImageLightbox(this.src, this.alt)"
-                       class="qimg-img">
+              <?php endif; ?>
+              <?php if ($qImageHi !== ''): ?>
+                <div class="qimg-wrap <?= $qImage !== '' ? 'q-hi hidden' : '' ?>" data-qimg-id="<?= $qId ?>-hi" data-zoom="100">
+                  <div class="qimg-toolbar">
+                    <div class="text-[11px] font-semibold text-slate-600 truncate max-w-full sm:max-w-[55%]">
+                      <?= !empty($q['image_alt']) ? htmlspecialchars((string) $q['image_alt'], ENT_QUOTES, 'UTF-8') : 'Question Figure / Diagram (HI)' ?>
+                    </div>
+                    <div class="qimg-controls">
+                      <button type="button" class="qimg-btn qimg-zout" onclick="stepInlineZoom('<?= $qId ?>-hi', -25)" title="Zoom Out (Z-)">Z-</button>
+                      <span class="qimg-pct" id="qimg-pct-<?= $qId ?>-hi">100%</span>
+                      <button type="button" class="qimg-btn qimg-zin" onclick="stepInlineZoom('<?= $qId ?>-hi', 25)" title="Zoom In (Z+)">Z+</button>
+                      <button type="button" class="qimg-btn" onclick="resetInlineZoom('<?= $qId ?>-hi')" title="Reset to 100%">Reset</button>
+                      <button type="button" class="qimg-btn" onclick="openImageLightbox('<?= htmlspecialchars($qImageHi, ENT_QUOTES, 'UTF-8') ?>', '<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure (HI)'), ENT_QUOTES, 'UTF-8') ?>')" title="Full-Screen Lightbox">&#x2922;</button>
+                    </div>
+                  </div>
+                  <div class="qimg-scroll">
+                    <img id="qimg-el-<?= $qId ?>-hi"
+                         src="<?= htmlspecialchars($qImageHi, ENT_QUOTES, 'UTF-8') ?>"
+                         alt="<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure (HI)'), ENT_QUOTES, 'UTF-8') ?>"
+                         loading="lazy"
+                         onerror="handleBrokenQuestionImg(this, 'Hindi question diagram could not be loaded.')"
+                         onclick="openImageLightbox(this.src, this.alt)"
+                         class="qimg-img">
+                  </div>
                 </div>
-              </div>
+              <?php endif; ?>
             <?php endif; ?>
 
             <!-- Clickable Option Cards (A, B, C, D) -->
@@ -958,7 +989,7 @@ $initialAnswered = count($savedAnswers);
     })();
 
     // Initialize inline zoom button states on load
-    document.querySelectorAll('.qimg-wrap').forEach(w => applyInlineZoom(Number(w.dataset.qimgId), 100));
+    document.querySelectorAll('.qimg-wrap').forEach(w => applyInlineZoom(w.dataset.qimgId, 100));
     function formatTimer(sec) {
       const m = Math.floor(sec / 60);
       const s = sec % 60;
