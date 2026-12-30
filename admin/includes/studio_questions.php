@@ -212,13 +212,37 @@ declare(strict_types=1);
         </div>
       </div>
 
+      <!-- Question Image (URL / Path or Upload + Live Preview) -->
+      <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <label class="text-[10px] font-bold uppercase text-slate-600">Question Image / Diagram (Optional)</label>
+          <label class="px-2.5 py-1 rounded-lg bg-[#0A3D2E] hover:bg-emerald-900 text-white text-[10px] font-bold cursor-pointer">
+            Upload Image
+            <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" onchange="uploadSingleFieldImage(this, 'sq-qimg', 'sq-qimg-prev')">
+          </label>
+        </div>
+        <div class="flex gap-2">
+          <input id="sq-qimg" oninput="updateImgPreview('sq-qimg', 'sq-qimg-prev')" placeholder="uploads/questions/2026/diagram.png or https://..." class="flex-1 rounded-lg border border-slate-200 p-2 bg-white">
+          <button type="button" onclick="clearImgField('sq-qimg', 'sq-qimg-prev')" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-rose-600 font-bold">Clear</button>
+        </div>
+        <div id="sq-qimg-prev" class="hidden pt-1"></div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div class="font-bold text-[#0A3D2E]">Options (A, B, C, D)</div>
+        <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-bold cursor-pointer">
+          <input type="checkbox" id="sq-has-img-opts" onchange="toggleImageOptionsMode()" class="h-3.5 w-3.5 accent-[#F97316]">
+          <span>Image-Based Options (2&times;2 Grid Mode)</span>
+        </label>
+      </div>
+
       <div class="grid sm:grid-cols-2 gap-3">
         <div class="space-y-1.5">
           <div class="font-bold text-[#0A3D2E]">Options (English)</div>
-          <input id="sq-oa-en" required placeholder="Option A (EN)" class="w-full rounded-lg border border-slate-200 p-2">
-          <input id="sq-ob-en" required placeholder="Option B (EN)" class="w-full rounded-lg border border-slate-200 p-2">
-          <input id="sq-oc-en" required placeholder="Option C (EN)" class="w-full rounded-lg border border-slate-200 p-2">
-          <input id="sq-od-en" required placeholder="Option D (EN)" class="w-full rounded-lg border border-slate-200 p-2">
+          <input id="sq-oa-en" required placeholder="Option A (EN)" class="sq-opt-en w-full rounded-lg border border-slate-200 p-2">
+          <input id="sq-ob-en" required placeholder="Option B (EN)" class="sq-opt-en w-full rounded-lg border border-slate-200 p-2">
+          <input id="sq-oc-en" required placeholder="Option C (EN)" class="sq-opt-en w-full rounded-lg border border-slate-200 p-2">
+          <input id="sq-od-en" required placeholder="Option D (EN)" class="sq-opt-en w-full rounded-lg border border-slate-200 p-2">
         </div>
         <div class="space-y-1.5">
           <div class="font-bold text-[#0A3D2E]">Options (हिंदी)</div>
@@ -226,6 +250,26 @@ declare(strict_types=1);
           <input id="sq-ob-hi" placeholder="विकल्प B (HI)" class="w-full rounded-lg border border-slate-200 p-2">
           <input id="sq-oc-hi" placeholder="विकल्प C (HI)" class="w-full rounded-lg border border-slate-200 p-2">
           <input id="sq-od-hi" placeholder="विकल्प D (HI)" class="w-full rounded-lg border border-slate-200 p-2">
+        </div>
+      </div>
+
+      <!-- Option Images (Optional A-D) -->
+      <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+        <div class="text-[10px] font-bold uppercase text-slate-600">Option Images (Optional — URL/Path or Upload)</div>
+        <div class="grid sm:grid-cols-2 gap-2.5">
+          <?php foreach (['a' => 'A', 'b' => 'B', 'c' => 'C', 'd' => 'D'] as $lk => $uk): ?>
+            <div class="bg-white p-2.5 rounded-lg border border-slate-200 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold text-[#0A3D2E]">Option <?= $uk ?> Image</span>
+                <label class="px-2 py-0.5 rounded bg-slate-100 hover:bg-[#0A3D2E] hover:text-white text-[10px] font-bold cursor-pointer transition">
+                  Upload
+                  <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" onchange="uploadSingleFieldImage(this, 'sq-o<?= $lk ?>-img', 'sq-o<?= $lk ?>-img-prev')">
+                </label>
+              </div>
+              <input id="sq-o<?= $lk ?>-img" oninput="updateImgPreview('sq-o<?= $lk ?>-img', 'sq-o<?= $lk ?>-img-prev')" placeholder="uploads/questions/..." class="w-full rounded border border-slate-200 p-1.5 text-[11px]">
+              <div id="sq-o<?= $lk ?>-img-prev" class="hidden"></div>
+            </div>
+          <?php endforeach; ?>
         </div>
       </div>
 
@@ -280,9 +324,12 @@ declare(strict_types=1);
           </div>
           <input type="file" id="bulkFileInput" accept=".csv,.xlsx,.xls" onchange="handleBulkSpreadsheet(this)" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-[#0A3D2E] file:text-white file:font-bold">
           <p class="text-[11px] text-slate-500">
-            Columns: <code class="bg-white px-1 py-0.5 rounded border">paper_year, sub_exam, subject, question_en, question_hi, opt_a_en..opt_d_hi, correct_option, explanation_en, explanation_hi</code>
+            Required: <code class="bg-white px-1 py-0.5 rounded border">paper_year, sub_exam, subject, question_en, question_hi, opt_a_en..opt_d_hi, correct_option, explanation_en, explanation_hi</code><br>
+            Optional images: <code class="bg-white px-1 py-0.5 rounded border">question_image, option_a_image, option_b_image, option_c_image, option_d_image, has_image_options</code>
           </p>
         </div>
+
+        <div id="csvPlaceholderWarnBanner" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-semibold"></div>
 
         <div id="csvPreviewWrap" class="hidden border border-slate-200 rounded-xl overflow-hidden">
           <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
@@ -480,8 +527,10 @@ declare(strict_types=1);
       const pillCls = SUBJECT_PILL_CLS[row.subject_name] || 'bg-slate-100 text-slate-700 border-slate-200';
       const stCls = row.status === 'published' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800';
       const hasHi = !!(row.question_hi && row.question_hi.trim());
+      const hasImg = !!(row.question_image || Number(row.has_image_options || 0) === 1 || row.option_a_image || row.option_b_image || row.option_c_image || row.option_d_image);
+      const hasPlaceholder = Array.isArray(row.placeholder_warnings) && row.placeholder_warnings.length > 0;
       return `
-        <tr class="hover:bg-slate-50/80 transition">
+        <tr class="hover:bg-slate-50/80 transition ${hasPlaceholder ? 'bg-amber-50/40' : ''}">
           <td class="p-3.5"><input type="checkbox" class="q-chk w-4 h-4 rounded accent-[#F97316]" data-id="${row.id}" onchange="toggleRow(${row.id}, this.checked)"></td>
           <td class="p-3.5 font-mono font-bold text-slate-500">#${row.id} <span class="text-[#0A3D2E]">(${escapeHtml(row.question_number)})</span></td>
           <td class="p-3.5">
@@ -492,9 +541,11 @@ declare(strict_types=1);
             <span class="inline-block px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${pillCls}">${escapeHtml(row.subject_name)}</span>
           </td>
           <td class="p-3.5 max-w-md">
-            <div class="flex items-center gap-1.5 mb-0.5">
+            <div class="flex flex-wrap items-center gap-1.5 mb-0.5">
               <span class="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 text-[9px] font-extrabold">EN</span>
               ${hasHi ? '<span class="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[9px] font-extrabold">HI</span>' : ''}
+              ${hasImg ? '<span class="px-1.5 py-0.2 rounded bg-sky-100 text-sky-800 text-[9px] font-extrabold">IMG</span>' : ''}
+              ${hasPlaceholder ? `<span title="${escapeHtml(row.placeholder_warnings.join(' '))}" class="px-1.5 py-0.2 rounded bg-rose-100 text-rose-700 text-[9px] font-extrabold">⚠ Placeholder</span>` : ''}
             </div>
             <div class="line-clamp-2 font-semibold text-slate-800 leading-relaxed">${escapeHtml(row.question_en)}</div>
             ${hasHi ? `<div class="line-clamp-1 text-[11px] text-slate-500 mt-0.5">${escapeHtml(row.question_hi)}</div>` : ''}
@@ -609,6 +660,12 @@ declare(strict_types=1);
       document.getElementById('sq-od-hi').value = opts.hi?.D || '';
       document.getElementById('sq-exp-en').value = q.explanation_en || '';
       document.getElementById('sq-exp-hi').value = q.explanation_hi || '';
+      document.getElementById('sq-qimg').value = q.question_image || q.image_path || '';
+      document.getElementById('sq-oa-img').value = q.option_a_image || '';
+      document.getElementById('sq-ob-img').value = q.option_b_image || '';
+      document.getElementById('sq-oc-img').value = q.option_c_image || '';
+      document.getElementById('sq-od-img').value = q.option_d_image || '';
+      document.getElementById('sq-has-img-opts').checked = Number(q.has_image_options || 0) === 1;
     } else {
       document.getElementById('sqModalTitle').textContent = 'Add PYQ Question';
       const fltCat = document.getElementById('fltCat').value;
@@ -617,7 +674,60 @@ declare(strict_types=1);
       if (fltCat) document.getElementById('sq-cat').value = fltCat;
       onModalCatChange(fltSub, fltPaper);
     }
+    toggleImageOptionsMode();
+    ['sq-qimg', 'sq-oa-img', 'sq-ob-img', 'sq-oc-img', 'sq-od-img'].forEach(id => updateImgPreview(id, id + '-prev'));
     document.getElementById('singleQDrawer').classList.remove('hidden');
+  }
+
+  function resolveAdminImgSrc(val) {
+    const v = String(val || '').trim();
+    if (!v) return '';
+    if (/^(https?:\/\/|data:|\/)/i.test(v)) return v;
+    return '../' + v;
+  }
+
+  function updateImgPreview(inputId, prevId) {
+    const val = document.getElementById(inputId)?.value.trim() || '';
+    const prev = document.getElementById(prevId);
+    if (!prev) return;
+    if (!val) {
+      prev.innerHTML = '';
+      prev.classList.add('hidden');
+      return;
+    }
+    const src = resolveAdminImgSrc(val);
+    prev.classList.remove('hidden');
+    prev.innerHTML = `<img src="${escapeHtml(src)}" alt="Preview" class="max-h-28 rounded-lg border border-slate-200 bg-white p-1" onerror="this.outerHTML='<div class=&quot;text-[10px] text-rose-600 font-bold&quot;>Image failed to load</div>'">`;
+  }
+
+  function clearImgField(inputId, prevId) {
+    const inp = document.getElementById(inputId);
+    if (inp) inp.value = '';
+    updateImgPreview(inputId, prevId);
+  }
+
+  function toggleImageOptionsMode() {
+    const isImgMode = !!document.getElementById('sq-has-img-opts')?.checked;
+    document.querySelectorAll('.sq-opt-en').forEach(inp => {
+      inp.required = !isImgMode;
+    });
+  }
+
+  async function uploadSingleFieldImage(fileInput, targetInputId, prevId) {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('image', file);
+    try {
+      const res = await hFetch('questions/upload_image', { method: 'POST', body: fd });
+      document.getElementById(targetInputId).value = res.path;
+      updateImgPreview(targetInputId, prevId);
+      showToast('Image uploaded!');
+    } catch (err) {
+      showToast(err.message || 'Image upload failed.', 'warn');
+    } finally {
+      fileInput.value = '';
+    }
   }
 
   function duplicateQ(id) { openSingleQModal(0, id); }
@@ -632,8 +742,8 @@ declare(strict_types=1);
     showToast(`Auto-detected: ${res.subject} (${Math.round((res.confidence || 0.8) * 100)}%)`);
   }
 
-  async function saveSingleQuestion(e) {
-    e.preventDefault();
+  async function saveSingleQuestion(e, confirmWarnings = false) {
+    if (e) e.preventDefault();
     const body = {
       id: Number(document.getElementById('sq-id').value || 0),
       paper_id: Number(document.getElementById('sq-paper').value),
@@ -643,14 +753,36 @@ declare(strict_types=1);
       correct_option: document.getElementById('sq-correct').value,
       question_en: document.getElementById('sq-qen').value.trim(),
       question_hi: document.getElementById('sq-qhi').value.trim(),
+      question_image: document.getElementById('sq-qimg').value.trim(),
+      option_a_image: document.getElementById('sq-oa-img').value.trim(),
+      option_b_image: document.getElementById('sq-ob-img').value.trim(),
+      option_c_image: document.getElementById('sq-oc-img').value.trim(),
+      option_d_image: document.getElementById('sq-od-img').value.trim(),
+      has_image_options: document.getElementById('sq-has-img-opts').checked ? 1 : 0,
       options: {
         en: { A: document.getElementById('sq-oa-en').value.trim(), B: document.getElementById('sq-ob-en').value.trim(), C: document.getElementById('sq-oc-en').value.trim(), D: document.getElementById('sq-od-en').value.trim() },
         hi: { A: document.getElementById('sq-oa-hi').value.trim(), B: document.getElementById('sq-ob-hi').value.trim(), C: document.getElementById('sq-oc-hi').value.trim(), D: document.getElementById('sq-od-hi').value.trim() },
       },
       explanation_en: document.getElementById('sq-exp-en').value.trim(),
       explanation_hi: document.getElementById('sq-exp-hi').value.trim(),
+      confirm_publish_with_warnings: confirmWarnings,
     };
-    await hFetch('questions/save', { method: 'POST', body });
+    const headers = { 'X-CSRF-Token': CSRF_TOKEN, 'Content-Type': 'application/json' };
+    const token = Auth.getToken();
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch('../api/hierarchy_api.php?action=' + encodeURIComponent('questions/save'), {
+      method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({ success: false, error: 'Invalid server response' }));
+    if (data.warning_confirm_required && !confirmWarnings) {
+      if (confirm('Placeholder Validation Warning:\n\n' + (data.warnings || []).join('\n') + '\n\nPublish anyway?')) {
+        return saveSingleQuestion(null, true);
+      }
+      return;
+    }
+    if (!res.ok || data.success === false) {
+      return showToast(data.error || 'Failed to save question.', 'warn');
+    }
     closeSingleQModal();
     showToast(body.id ? 'Question updated!' : 'Question saved!');
     await loadQuestionsTable();
@@ -668,11 +800,19 @@ declare(strict_types=1);
     if (!q) return;
     document.getElementById('vqMeta').textContent = `#${q.id} (${q.question_number}) • ${q.exam_code} > ${q.sub_exam_code} > ${q.paper_year} • ${q.subject_name}`;
     const opts = q.options || {};
+    const qImg = q.question_image || q.image_path || '';
+    const optImgs = { A: q.option_a_image || '', B: q.option_b_image || '', C: q.option_c_image || '', D: q.option_d_image || '' };
     document.getElementById('vqBody').innerHTML = `
       <div class="font-semibold text-slate-900 whitespace-pre-line leading-relaxed">${escapeHtml(q.question_en)}</div>
       ${q.question_hi ? `<div class="text-slate-700 bg-amber-50/50 p-3 rounded-xl leading-relaxed">${escapeHtml(q.question_hi)}</div>` : ''}
+      ${qImg ? `<div><img src="${escapeHtml(resolveAdminImgSrc(qImg))}" class="max-h-48 rounded-xl border border-slate-200" alt="Question diagram"></div>` : ''}
       <div class="space-y-1.5">
-        ${['A','B','C','D'].map(k => `<div class="p-2.5 rounded-xl border ${q.correct_option === k ? 'bg-emerald-50 border-emerald-300 font-bold' : 'border-slate-200'}">${k}. ${escapeHtml(opts.en?.[k] || '')} ${opts.hi?.[k] ? ' / ' + escapeHtml(opts.hi[k]) : ''}</div>`).join('')}
+        ${['A','B','C','D'].map(k => `
+          <div class="p-2.5 rounded-xl border ${q.correct_option === k ? 'bg-emerald-50 border-emerald-300 font-bold' : 'border-slate-200'}">
+            <div>${k}. ${escapeHtml(opts.en?.[k] || '')} ${opts.hi?.[k] ? ' / ' + escapeHtml(opts.hi[k]) : ''}</div>
+            ${optImgs[k] ? `<img src="${escapeHtml(resolveAdminImgSrc(optImgs[k]))}" class="max-h-24 mt-1.5 rounded border border-slate-200" alt="Option ${k}">` : ''}
+          </div>
+        `).join('')}
       </div>
       ${q.explanation_en ? `<div class="p-3 rounded-xl bg-slate-50 border border-slate-200"><strong>Explanation:</strong> ${escapeHtml(q.explanation_en)}</div>` : ''}
     `;
@@ -695,14 +835,62 @@ declare(strict_types=1);
   }
 
   function downloadHierarchyCsvTemplate() {
-    const headers = ['paper_year','sub_exam','subject','question_en','question_hi','opt_a_en','opt_b_en','opt_c_en','opt_d_en','opt_a_hi','opt_b_hi','opt_c_hi','opt_d_hi','correct_option','explanation_en','explanation_hi'];
-    const row1 = ['2024','CSE','Polity','"Which Article safeguards Right to Life?"','"जीवन के अधिकार की रक्षा कौन सा अनुच्छेद करता है?"','"Article 14"','"Article 19"','"Article 21"','"Article 32"','"अनुच्छेद 14"','"अनुच्छेद 19"','"अनुच्छेद 21"','"अनुच्छेद 32"','C','"Article 21 guarantees Right to Life."','"अनुच्छेद 21 जीवन के अधिकार की गारंटी देता है।"'];
-    const row2 = ['2024','CSE','','"Repo rate is decided by which institution?"','"रेपो दर किस संस्था द्वारा तय की जाती है?"','"SEBI"','"RBI"','"NITI Aayog"','"NABARD"','"सेबी"','"आरबीआई"','"नीति आयोग"','"नाबार्ड"','B','"Blank subject auto-classifies as Economy."','"रिक्त विषय स्वचालित रूप से अर्थव्यवस्था में वर्गीकृत होता है।"'];
-    const csv = '\uFEFF' + headers.join(',') + '\n' + row1.join(',') + '\n' + row2.join(',') + '\n';
+    const headers = [
+      'paper_year','sub_exam','subject','question_en','question_hi',
+      'opt_a_en','opt_b_en','opt_c_en','opt_d_en','opt_a_hi','opt_b_hi','opt_c_hi','opt_d_hi',
+      'correct_option','explanation_en','explanation_hi',
+      'question_image','option_a_image','option_b_image','option_c_image','option_d_image','has_image_options'
+    ];
+    const csvEscape = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const row1 = [
+      '2024','CSE','Polity',
+      'Which Article of the Constitution of India safeguards the Right to Life and Personal Liberty?',
+      'भारत के संविधान का कौन सा अनुच्छेद जीवन और व्यक्तिगत स्वतंत्रता के अधिकार की रक्षा करता है?',
+      'Article 14','Article 19','Article 21','Article 32',
+      'अनुच्छेद 14','अनुच्छेद 19','अनुच्छेद 21','अनुच्छेद 32',
+      'C','Article 21 guarantees protection of life and personal liberty.','अनुच्छेद 21 जीवन और व्यक्तिगत स्वतंत्रता की गारंटी देता है।',
+      '','','','','','0'
+    ];
+    const row2 = [
+      '2009','NDA','Quantitative Aptitude',
+      'In the given figure, AB is parallel to CD and angle BAE = 40°. Find angle ECD.',
+      'दिए गए चित्र में, AB, CD के समानांतर है और कोण BAE = 40° है। कोण ECD ज्ञात कीजिए।',
+      '40°','50°','130°','140°',
+      '40°','50°','130°','140°',
+      'B','Using alternate interior angles and triangle sum property, angle ECD = 50°.','एकांतर अंतः कोणों का उपयोग करने पर कोण ECD = 50° प्राप्त होता है।',
+      'uploads/questions/2009/nda_q21_diagram.png','','','','','0'
+    ];
+    const row3 = [
+      '2009','NDA','Quantitative Aptitude',
+      'Which of the following Venn diagrams best represents the relationship among Set A, Set B, and Set C?',
+      'निम्नलिखित में से कौन सा वेन आरेख समुच्चय A, B और C के बीच संबंध को सर्वोत्तम रूप से दर्शाता है?',
+      '','','','',
+      '','','','',
+      'A','Option A shows the exact intersection of sets A, B, and C.','विकल्प A सही प्रतिच्छेदन दर्शाता है।',
+      '','uploads/questions/2009/nda_q22_opt_a.png','uploads/questions/2009/nda_q22_opt_b.png','uploads/questions/2009/nda_q22_opt_c.png','uploads/questions/2009/nda_q22_opt_d.png','1'
+    ];
+    const csv = '\uFEFF' + [headers, row1, row2, row3].map(r => r.map(csvEscape).join(',')).join('\n') + '\n';
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-    a.download = 'pyqlab_hierarchy_template.csv';
+    a.download = 'pyqlab_question_image_template.csv';
     a.click();
+  }
+
+  function detectCsvRowPlaceholders(r) {
+    const qEn = String(r.question_en || '');
+    const issues = [];
+    if (/exact\s+formula\/diagram\s+in\s+attached\s+pdf|\battached\s+pdf\b|\bsee\s+attached\s+pdf\b/i.test(qEn)) {
+      issues.push('Contains PDF placeholder text');
+    }
+    const hasOptImgs = !!(r.option_a_image || r.option_b_image || r.option_c_image || r.option_d_image || r.opt_a_image || r.opt_b_image || r.opt_c_image || r.opt_d_image);
+    const bareOpts = ['a', 'b', 'c', 'd'].filter(k => {
+      const val = String(r['opt_' + k + '_en'] ?? r['option_' + k + '_en'] ?? '').trim().toLowerCase();
+      return val === `(${k})` || val === k || val === `${k}.`;
+    });
+    if (bareOpts.length >= 2 && !hasOptImgs) {
+      issues.push('Bare (a)/(b)/(c)/(d) options without text or option images');
+    }
+    return issues;
   }
 
   async function handleBulkSpreadsheet(input) {
@@ -725,15 +913,30 @@ declare(strict_types=1);
         } catch { subj = 'Current Affairs'; }
       }
       norm.subject = subj || 'Current Affairs';
+      norm._placeholderIssues = detectCsvRowPlaceholders(norm);
       return norm;
     }));
 
     qb.csvRows = enriched;
+    const flaggedCount = enriched.filter(r => r._placeholderIssues.length > 0).length;
+    const warnBanner = document.getElementById('csvPlaceholderWarnBanner');
+    if (warnBanner) {
+      if (flaggedCount > 0) {
+        warnBanner.textContent = `⚠ Warning: ${flaggedCount} row(s) contain placeholder text (e.g. "attached PDF") or bare (a)/(b)/(c)/(d) options without images. Review before publishing.`;
+        warnBanner.classList.remove('hidden');
+      } else {
+        warnBanner.classList.add('hidden');
+      }
+    }
     document.getElementById('csvPreviewCount').textContent = String(enriched.length);
     document.getElementById('csvPreviewWrap').classList.remove('hidden');
     document.getElementById('csvPreviewRows').innerHTML = enriched.map((r, i) => `
-      <div class="px-3.5 py-2 flex items-center justify-between gap-3">
-        <div class="truncate flex-1"><span class="font-bold text-slate-400 mr-1.5">Q${i+1}</span>${escapeHtml(r.question_en)}</div>
+      <div class="px-3.5 py-2 flex items-center justify-between gap-3 ${r._placeholderIssues.length ? 'bg-amber-50/70' : ''}">
+        <div class="truncate flex-1">
+          <span class="font-bold text-slate-400 mr-1.5">Q${i+1}</span>
+          ${r._placeholderIssues.length ? `<span class="px-1.5 py-0.5 mr-1.5 rounded bg-rose-100 text-rose-700 text-[10px] font-extrabold">⚠ ${escapeHtml(r._placeholderIssues[0])}</span>` : ''}
+          ${escapeHtml(r.question_en)}
+        </div>
         <select onchange="qb.csvRows[${i}].subject = this.value" class="border border-slate-200 rounded-lg px-2 py-1 font-bold text-[#0A3D2E] bg-white">
           ${CORE_SUBJECTS.map(s => `<option value="${s}" ${s === r.subject ? 'selected' : ''}>${s}</option>`).join('')}
         </select>
@@ -744,11 +947,16 @@ declare(strict_types=1);
   async function submitBulkCsvUpload() {
     const paperId = Number(document.getElementById('bulk-paper-id').value);
     if (!paperId || !qb.csvRows.length) return showToast('Select a Year Paper and upload a valid file first.', 'warn');
+    const flagged = qb.csvRows.filter(r => r._placeholderIssues && r._placeholderIssues.length > 0).length;
+    if (flagged > 0 && !confirm(`⚠ ${flagged} row(s) have placeholder text or bare (a)/(b)/(c)/(d) options.\n\nAre you sure you want to import and publish them?`)) {
+      return;
+    }
     const res = await hFetch('questions/bulk_upload_csv', { method: 'POST', body: { paper_id: paperId, rows: qb.csvRows } });
     document.getElementById('bulkUploadModal').classList.add('hidden');
     qb.csvRows = [];
     document.getElementById('csvPreviewWrap').classList.add('hidden');
-    showToast(`Imported ${res.inserted} question(s)!`);
+    document.getElementById('csvPlaceholderWarnBanner')?.classList.add('hidden');
+    showToast(`Imported ${res.inserted} question(s)!` + (res.warnings?.length ? ` (${res.warnings.length} warning(s))` : ''));
     await loadQuestionsTable();
   }
 

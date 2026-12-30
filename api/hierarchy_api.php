@@ -14,6 +14,37 @@ require_once __DIR__ . '/middleware/AuthMiddleware.php';
 
 $action = trim((string) ($_GET['action'] ?? $_POST['action'] ?? ''), '/');
 
+/**
+ * Flag placeholder question stems (e.g. "(exact formula/diagram in attached PDF)")
+ * or bare "(a)/(b)/(c)/(d)" options when no option images are attached.
+ *
+ * @return array<int, string>
+ */
+function detectQuestionPlaceholderWarnings(string $qEn, array $optsEn, array $optImgs = []): array
+{
+    $warnings = [];
+    if (preg_match('/exact\s+formula\/diagram\s+in\s+attached\s+pdf|\battached\s+pdf\b|\bsee\s+attached\s+pdf\b/i', $qEn)) {
+        $warnings[] = 'Question stem contains a PDF placeholder (e.g. "exact formula/diagram in attached PDF").';
+    }
+
+    $bareCount = 0;
+    $hasAnyOptImg = false;
+    foreach (['A', 'B', 'C', 'D'] as $k) {
+        if (trim((string) ($optImgs[$k] ?? '')) !== '') {
+            $hasAnyOptImg = true;
+        }
+        $val = strtolower(trim((string) ($optsEn[$k] ?? '')));
+        $lk = strtolower($k);
+        if ($val === "({$lk})" || $val === $lk || $val === "{$lk}.") {
+            $bareCount++;
+        }
+    }
+    if ($bareCount >= 2 && !$hasAnyOptImg) {
+        $warnings[] = 'Options contain bare labels like (a)/(b)/(c)/(d) without option text or option images.';
+    }
+    return $warnings;
+}
+
 function syncSubExamToCourse(PDO $pdo, int $subExamId): void
 {
     $stmt = $pdo->prepare(
@@ -571,7 +602,21 @@ try {
             $rows = $stmt->fetchAll();
             foreach ($rows as &$r) {
                 $r['options'] = json_decode((string) $r['options_json'], true) ?: [];
+                $r['question_image'] = trim((string) ($r['question_image'] ?? '')) !== ''
+                    ? (string) $r['question_image']
+                    : (string) ($r['image_path'] ?? '');
+                $r['placeholder_warnings'] = detectQuestionPlaceholderWarnings(
+                    (string) ($r['question_en'] ?? ''),
+                    $r['options']['en'] ?? [],
+                    [
+                        'A' => (string) ($r['option_a_image'] ?? ''),
+                        'B' => (string) ($r['option_b_image'] ?? ''),
+                        'C' => (string) ($r['option_c_image'] ?? ''),
+                        'D' => (string) ($r['option_d_image'] ?? ''),
+                    ]
+                );
             }
+            unset($r);
             jsonResponse(['success' => true, 'questions' => $rows]);
             break;
 
@@ -645,30 +690,87 @@ try {
             $expEn = trim((string) ($body['explanation_en'] ?? ''));
             $expHi = trim((string) ($body['explanation_hi'] ?? ''));
 
+            $qImg = mb_substr(trim((string) ($body['question_image'] ?? $body['image_path'] ?? '')), 0, 500);
+            $optAImg = mb_substr(trim((string) ($body['option_a_image'] ?? '')), 0, 500);
+            $optBImg = mb_substr(trim((string) ($body['option_b_image'] ?? '')), 0, 500);
+            $optCImg = mb_substr(trim((string) ($body['option_c_image'] ?? '')), 0, 500);
+            $optDImg = mb_substr(trim((string) ($body['option_d_image'] ?? '')), 0, 500);
+            $hasImgOpts = !empty($body['has_image_options']) ? 1 : 0;
+            $hasImg = $qImg !== '' ? 1 : 0;
+
+            $warnings = detectQuestionPlaceholderWarnings(
+                $qEn,
+                is_array($options['en'] ?? null) ? $options['en'] : [],
+                ['A' => $optAImg, 'B' => $optBImg, 'C' => $optCImg, 'D' => $optDImg]
+            );
+            if (!empty($warnings) && $status === 'published' && empty($body['confirm_publish_with_warnings'])) {
+                jsonResponse([
+                    'success' => false,
+                    'warning_confirm_required' => true,
+                    'warnings' => $warnings,
+                    'error' => implode(' ', $warnings),
+                ], 422);
+            }
+
             if ($id > 0) {
                 $pdo->prepare(
                     'UPDATE pyq_questions
                      SET exam_category_id = ?, sub_exam_id = ?, paper_id = ?, question_number = ?,
-                         subject_name = ?, question_type = ?, question_en = ?, question_hi = ?,
+                         subject_name = ?, question_type = ?,
+                         has_image = ?, image_path = ?, question_image = ?,
+                         option_a_image = ?, option_b_image = ?, option_c_image = ?, option_d_image = ?, has_image_options = ?,
+                         question_en = ?, question_hi = ?,
                          options_json = ?, correct_option = ?, explanation_en = ?, explanation_hi = ?, status = ?
                      WHERE id = ?'
                 )->execute([
                     $catId, $subId, $paperId, $qNum, $subjectName, $qType,
+                    $hasImg, $qImg ?: null, $qImg ?: null,
+                    $optAImg ?: null, $optBImg ?: null, $optCImg ?: null, $optDImg ?: null, $hasImgOpts,
                     $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status, $id
                 ]);
-                jsonResponse(['success' => true, 'id' => $id]);
+                jsonResponse(['success' => true, 'id' => $id, 'warnings' => $warnings]);
             }
 
             $pdo->prepare(
                 'INSERT INTO pyq_questions
                  (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
+                  has_image, image_path, question_image,
+                  option_a_image, option_b_image, option_c_image, option_d_image, has_image_options,
                   question_en, question_hi, options_json, correct_option, explanation_en, explanation_hi, status)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             )->execute([
                 $catId, $subId, $paperId, $qNum, $subjectName, $qType,
+                $hasImg, $qImg ?: null, $qImg ?: null,
+                $optAImg ?: null, $optBImg ?: null, $optCImg ?: null, $optDImg ?: null, $hasImgOpts,
                 $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status
             ]);
-            jsonResponse(['success' => true, 'id' => (int) $pdo->lastInsertId()], 201);
+            jsonResponse(['success' => true, 'id' => (int) $pdo->lastInsertId(), 'warnings' => $warnings], 201);
+            break;
+
+        case 'questions/upload_image':
+            AuthMiddleware::requirePermission($user, 'questions.create');
+            if (empty($_FILES['image']) || (int) ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                errorResponse('Please select an image file to upload.', 422);
+            }
+            if ((int) ($_FILES['image']['size'] ?? 0) > 5 * 1024 * 1024) {
+                errorResponse('Image must be 5 MB or smaller.', 422);
+            }
+            $finfo = new finfo(FILEINFO_MIME_TYPE);
+            $mime = (string) $finfo->file((string) $_FILES['image']['tmp_name']);
+            $mimeMap = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp', 'image/gif' => 'gif'];
+            if (!isset($mimeMap[$mime])) {
+                errorResponse('Only PNG, JPG, WEBP, or GIF images are allowed.', 422);
+            }
+            $subDir = 'uploads/questions/' . date('Y');
+            $absDir = __DIR__ . '/../' . $subDir;
+            if (!is_dir($absDir)) {
+                mkdir($absDir, 0775, true);
+            }
+            $fileName = 'qimg_' . date('YmdHis') . '_' . bin2hex(random_bytes(4)) . '.' . $mimeMap[$mime];
+            if (!move_uploaded_file($_FILES['image']['tmp_name'], $absDir . '/' . $fileName)) {
+                errorResponse('Failed to save uploaded image.', 500);
+            }
+            jsonResponse(['success' => true, 'path' => $subDir . '/' . $fileName]);
             break;
 
         case 'questions/status':
@@ -737,14 +839,17 @@ try {
             $ins = $pdo->prepare(
                 'INSERT INTO pyq_questions
                  (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
+                  has_image, image_path, question_image,
+                  option_a_image, option_b_image, option_c_image, option_d_image, has_image_options,
                   question_en, question_hi, options_json, correct_option, explanation_en, explanation_hi, status)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
 
             $inserted = 0;
+            $warnings = [];
             $pdo->beginTransaction();
             try {
-                foreach ($rows as $r) {
+                foreach ($rows as $idx => $r) {
                     $qEn = trim((string) ($r['question_en'] ?? ''));
                     if ($qEn === '') {
                         continue;
@@ -778,7 +883,26 @@ try {
                             'D' => trim((string) ($r['opt_d_hi'] ?? $r['option_d_hi'] ?? '')),
                         ],
                     ];
+                    $qImg = mb_substr(trim((string) ($r['question_image'] ?? $r['image_path'] ?? $r['embedded_image'] ?? '')), 0, 500);
+                    $optAImg = mb_substr(trim((string) ($r['option_a_image'] ?? $r['opt_a_image'] ?? '')), 0, 500);
+                    $optBImg = mb_substr(trim((string) ($r['option_b_image'] ?? $r['opt_b_image'] ?? '')), 0, 500);
+                    $optCImg = mb_substr(trim((string) ($r['option_c_image'] ?? $r['opt_c_image'] ?? '')), 0, 500);
+                    $optDImg = mb_substr(trim((string) ($r['option_d_image'] ?? $r['opt_d_image'] ?? '')), 0, 500);
+                    $rawHasImgOpts = strtolower(trim((string) ($r['has_image_options'] ?? '')));
+                    $hasImgOpts = in_array($rawHasImgOpts, ['1', 'true', 'yes'], true)
+                        || ($optAImg !== '' || $optBImg !== '' || $optCImg !== '' || $optDImg !== '')
+                        ? 1 : 0;
+
+                    $rowWarnings = detectQuestionPlaceholderWarnings(
+                        $qEn,
+                        $opts['en'],
+                        ['A' => $optAImg, 'B' => $optBImg, 'C' => $optCImg, 'D' => $optDImg]
+                    );
                     $qNum = trim((string) ($r['question_number'] ?? $r['q_no'] ?? '')) ?: ('Q' . $nextNum++);
+                    foreach ($rowWarnings as $rw) {
+                        $warnings[] = "Row " . ($idx + 1) . " ({$qNum}): {$rw}";
+                    }
+
                     $ins->execute([
                         (int) $paperRow['exam_category_id'],
                         (int) $paperRow['sub_exam_id'],
@@ -786,6 +910,14 @@ try {
                         $qNum,
                         $subj,
                         $qType,
+                        $qImg !== '' ? 1 : 0,
+                        $qImg ?: null,
+                        $qImg ?: null,
+                        $optAImg ?: null,
+                        $optBImg ?: null,
+                        $optCImg ?: null,
+                        $optDImg ?: null,
+                        $hasImgOpts,
                         $qEn,
                         $qHi ?: null,
                         json_encode($opts, JSON_UNESCAPED_UNICODE),
@@ -801,7 +933,7 @@ try {
                 $pdo->rollBack();
                 throw $e;
             }
-            jsonResponse(['success' => true, 'inserted' => $inserted]);
+            jsonResponse(['success' => true, 'inserted' => $inserted, 'warnings' => $warnings]);
             break;
 
         case 'questions/upload_pdf':

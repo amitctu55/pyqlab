@@ -287,7 +287,10 @@ if ($paperId > 0 && $testId > 0) {
 if ($ywpId > 0) {
     $qStmt = $pdo->prepare(
         'SELECT pq.id, pq.question_number AS question_order, ? AS exam_year, pq.question_type,
-                pq.passage_id, pq.passage_en, pq.passage_hi, pq.image_path, pq.image_alt,
+                pq.passage_id, pq.passage_en, pq.passage_hi,
+                COALESCE(NULLIF(pq.question_image, ""), pq.image_path) AS question_image,
+                pq.image_path, pq.image_alt,
+                pq.option_a_image, pq.option_b_image, pq.option_c_image, pq.option_d_image, pq.has_image_options,
                 pq.question_en, pq.question_hi, pq.options_json,
                 COALESCE(pq.marks, ?) AS marks, COALESCE(pq.negative_marks, ?) AS negative_marks, pq.subject_name
          FROM pyq_questions pq
@@ -439,6 +442,8 @@ $initialAnswered = count($savedAnswers);
     .qimg-pct { min-width: 44px; text-align: center; font-size: 11px; font-weight: 800; color: #334155; font-variant-numeric: tabular-nums; }
     .qimg-scroll { overflow: auto; max-width: 100%; max-height: 26rem; border-radius: 8px; background: #FFFFFF; border: 1px solid #E2E8F0; padding: 8px; text-align: center; -webkit-overflow-scrolling: touch; }
     .qimg-img { display: inline-block; max-width: 100%; max-height: 20rem; width: auto; height: auto; border-radius: 6px; cursor: zoom-in; transition: width 120ms ease; }
+    .opt-img-thumb { max-width: 100%; height: auto; max-height: 11rem; object-fit: contain; border-radius: 8px; border: 1px solid #E2E8F0; background: #FFFFFF; cursor: zoom-in; }
+    .img-fallback-box { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 8px; border: 1px dashed #CBD5E1; background: #F8FAFC; color: #64748B; font-size: 11px; font-weight: 600; }
     .lb-stage { position: relative; overflow: hidden; width: 100%; height: 74vh; background: #0F172A; border-radius: 12px; display: flex; align-items: center; justify-content: center; touch-action: none; }
     .lb-stage.is-pannable { cursor: grab; }
     .lb-stage.is-panning { cursor: grabbing; }
@@ -519,7 +524,13 @@ $initialAnswered = count($savedAnswers);
         <input type="hidden" name="auto_submitted" id="autoSubmittedInput" value="0">
         <input type="hidden" name="time_remaining_seconds" id="timeRemainingInput" value="<?= $remainingSeconds ?>">
 
-        <?php foreach ($questions as $idx => $q):
+        <?php
+          $isLabelOnlyOpt = static function (string $txt, string $key): bool {
+              $t = strtolower(trim($txt));
+              $k = strtolower($key);
+              return $t === '' || $t === $k || $t === "({$k})" || $t === "{$k}." || $t === "option {$k}";
+          };
+          foreach ($questions as $idx => $q):
           $qNum = $idx + 1;
           $qId = (int) $q['id'];
           $qMarks = (float) ($q['marks'] ?? $defaultMarks);
@@ -528,6 +539,23 @@ $initialAnswered = count($savedAnswers);
           $optsHi = json_decode((string) ($q['options_hi'] ?? '{}'), true) ?: [];
           $savedOpt = $savedAnswers[$qId] ?? '';
           $isBookmarked = !empty($bookmarkedIds[$qId]);
+          $qImage = trim((string) ($q['question_image'] ?? $q['image_path'] ?? ''));
+          $optImages = [
+              'A' => trim((string) ($q['option_a_image'] ?? '')),
+              'B' => trim((string) ($q['option_b_image'] ?? '')),
+              'C' => trim((string) ($q['option_c_image'] ?? '')),
+              'D' => trim((string) ($q['option_d_image'] ?? '')),
+          ];
+          $hasAnyOptImg = ($optImages['A'] !== '' || $optImages['B'] !== '' || $optImages['C'] !== '' || $optImages['D'] !== '');
+          $hasImgOptsFlag = !empty($q['has_image_options']) || $hasAnyOptImg;
+          $allTextEmptyOrLabel = true;
+          foreach (['A', 'B', 'C', 'D'] as $ok) {
+              if (!$isLabelOnlyOpt((string) ($optsEn[$ok] ?? ''), $ok) || !$isLabelOnlyOpt((string) ($optsHi[$ok] ?? ''), $ok)) {
+                  $allTextEmptyOrLabel = false;
+                  break;
+              }
+          }
+          $isImageOnlyOptions = $hasImgOptsFlag && $hasAnyOptImg && $allTextEmptyOrLabel;
         ?>
           <article id="q-card-<?= $qNum ?>" data-qnum="<?= $qNum ?>" data-qid="<?= $qId ?>"
                    class="question-card bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-6 space-y-4">
@@ -573,30 +601,6 @@ $initialAnswered = count($savedAnswers);
               </div>
             <?php endif; ?>
 
-            <?php if (!empty($q['image_path'])): ?>
-              <div class="qimg-wrap" data-qimg-id="<?= $qId ?>" data-zoom="100">
-                <div class="qimg-toolbar">
-                  <div class="text-[11px] font-semibold text-slate-600 truncate max-w-full sm:max-w-[55%]">
-                    <?= !empty($q['image_alt']) ? htmlspecialchars((string) $q['image_alt'], ENT_QUOTES, 'UTF-8') : 'Question Figure / Diagram' ?>
-                  </div>
-                  <div class="qimg-controls">
-                    <button type="button" class="qimg-btn qimg-zout" onclick="stepInlineZoom(<?= $qId ?>, -25)" title="Zoom Out (Z-)">Z-</button>
-                    <span class="qimg-pct" id="qimg-pct-<?= $qId ?>">100%</span>
-                    <button type="button" class="qimg-btn qimg-zin" onclick="stepInlineZoom(<?= $qId ?>, 25)" title="Zoom In (Z+)">Z+</button>
-                    <button type="button" class="qimg-btn" onclick="resetInlineZoom(<?= $qId ?>)" title="Reset to 100%">Reset</button>
-                    <button type="button" class="qimg-btn" onclick="openImageLightbox('<?= htmlspecialchars((string) $q['image_path'], ENT_QUOTES, 'UTF-8') ?>', '<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure'), ENT_QUOTES, 'UTF-8') ?>')" title="Full-Screen Lightbox">&#x2922;</button>
-                  </div>
-                </div>
-                <div class="qimg-scroll">
-                  <img id="qimg-el-<?= $qId ?>"
-                       src="<?= htmlspecialchars((string) $q['image_path'], ENT_QUOTES, 'UTF-8') ?>"
-                       alt="<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure'), ENT_QUOTES, 'UTF-8') ?>"
-                       onclick="openImageLightbox(this.src, this.alt)"
-                       class="qimg-img">
-                </div>
-              </div>
-            <?php endif; ?>
-
             <!-- Bilingual Question Stem -->
             <div class="space-y-2">
               <div class="q-en text-sm sm:text-[15.5px] leading-relaxed font-semibold text-slate-900 whitespace-pre-line">
@@ -609,30 +613,112 @@ $initialAnswered = count($savedAnswers);
               </div>
             </div>
 
-            <!-- Clickable Option Cards (A, B, C, D) -->
-            <div class="space-y-2.5 pt-1">
-              <?php foreach (['A', 'B', 'C', 'D'] as $optKey):
-                $enOpt = (string) ($optsEn[$optKey] ?? '');
-                $hiOpt = (string) ($optsHi[$optKey] ?? '');
-                $isChecked = ($savedOpt === $optKey);
-              ?>
-                <label class="option-label flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition <?= $isChecked ? 'border-[#0F3D2E] bg-emerald-50/70' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50' ?>">
-                  <input type="radio"
-                         name="answers[<?= $qId ?>]"
-                         value="<?= $optKey ?>"
-                         <?= $isChecked ? 'checked' : '' ?>
-                         onchange="onOptionChange(<?= $qId ?>, <?= $qNum ?>)"
-                         class="mt-0.5 h-4 w-4 text-[#0F3D2E] focus:ring-[#0F3D2E] shrink-0">
-                  <div class="text-xs sm:text-sm leading-snug flex-1">
-                    <span class="font-extrabold text-[#0F3D2E] mr-1.5"><?= $optKey ?>.</span>
-                    <span class="q-en text-slate-800 font-medium"><?= htmlspecialchars($enOpt, ENT_QUOTES, 'UTF-8') ?></span>
-                    <?php if ($hiOpt !== ''): ?>
-                      <span class="q-hi hidden block mt-1 text-slate-700 font-medium"><?= htmlspecialchars($hiOpt, ENT_QUOTES, 'UTF-8') ?></span>
-                    <?php endif; ?>
+            <?php if ($qImage !== ''): ?>
+              <div class="qimg-wrap" data-qimg-id="<?= $qId ?>" data-zoom="100">
+                <div class="qimg-toolbar">
+                  <div class="text-[11px] font-semibold text-slate-600 truncate max-w-full sm:max-w-[55%]">
+                    <?= !empty($q['image_alt']) ? htmlspecialchars((string) $q['image_alt'], ENT_QUOTES, 'UTF-8') : 'Question Figure / Diagram' ?>
                   </div>
-                </label>
-              <?php endforeach; ?>
-            </div>
+                  <div class="qimg-controls">
+                    <button type="button" class="qimg-btn qimg-zout" onclick="stepInlineZoom(<?= $qId ?>, -25)" title="Zoom Out (Z-)">Z-</button>
+                    <span class="qimg-pct" id="qimg-pct-<?= $qId ?>">100%</span>
+                    <button type="button" class="qimg-btn qimg-zin" onclick="stepInlineZoom(<?= $qId ?>, 25)" title="Zoom In (Z+)">Z+</button>
+                    <button type="button" class="qimg-btn" onclick="resetInlineZoom(<?= $qId ?>)" title="Reset to 100%">Reset</button>
+                    <button type="button" class="qimg-btn" onclick="openImageLightbox('<?= htmlspecialchars($qImage, ENT_QUOTES, 'UTF-8') ?>', '<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure'), ENT_QUOTES, 'UTF-8') ?>')" title="Full-Screen Lightbox">&#x2922;</button>
+                  </div>
+                </div>
+                <div class="qimg-scroll">
+                  <img id="qimg-el-<?= $qId ?>"
+                       src="<?= htmlspecialchars($qImage, ENT_QUOTES, 'UTF-8') ?>"
+                       alt="<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure'), ENT_QUOTES, 'UTF-8') ?>"
+                       loading="lazy"
+                       onerror="handleBrokenQuestionImg(this, 'Question diagram could not be loaded.')"
+                       onclick="openImageLightbox(this.src, this.alt)"
+                       class="qimg-img">
+                </div>
+              </div>
+            <?php endif; ?>
+
+            <!-- Clickable Option Cards (A, B, C, D) -->
+            <?php if ($isImageOnlyOptions): ?>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <?php foreach (['A', 'B', 'C', 'D'] as $optKey):
+                  $optImg = $optImages[$optKey];
+                  $isChecked = ($savedOpt === $optKey);
+                ?>
+                  <label class="option-label flex flex-col gap-2.5 p-3.5 rounded-xl border cursor-pointer transition <?= $isChecked ? 'border-[#0F3D2E] bg-emerald-50/70' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50' ?>">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex items-center gap-2">
+                        <input type="radio"
+                               name="answers[<?= $qId ?>]"
+                               value="<?= $optKey ?>"
+                               <?= $isChecked ? 'checked' : '' ?>
+                               onchange="onOptionChange(<?= $qId ?>, <?= $qNum ?>)"
+                               class="h-4 w-4 text-[#0F3D2E] focus:ring-[#0F3D2E] shrink-0">
+                        <span class="font-extrabold text-xs sm:text-sm text-[#0F3D2E]">Option <?= $optKey ?></span>
+                      </div>
+                      <?php if ($optImg !== ''): ?>
+                        <button type="button"
+                                onclick="event.preventDefault(); event.stopPropagation(); openImageLightbox('<?= htmlspecialchars($optImg, ENT_QUOTES, 'UTF-8') ?>', 'Q<?= $qNum ?> — Option <?= $optKey ?>')"
+                                class="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-[#0F3D2E] hover:text-white text-[10px] font-bold text-slate-600 transition"
+                                title="Zoom Option <?= $optKey ?>">
+                          &#x2922; Zoom
+                        </button>
+                      <?php endif; ?>
+                    </div>
+                    <?php if ($optImg !== ''): ?>
+                      <div class="flex items-center justify-center bg-white rounded-lg p-2 border border-slate-100 min-h-[5rem]">
+                        <img src="<?= htmlspecialchars($optImg, ENT_QUOTES, 'UTF-8') ?>"
+                             alt="Option <?= $optKey ?>"
+                             loading="lazy"
+                             onerror="handleBrokenQuestionImg(this, 'Option <?= $optKey ?> image unavailable.')"
+                             onclick="event.preventDefault(); event.stopPropagation(); openImageLightbox(this.src, this.alt)"
+                             class="opt-img-thumb">
+                      </div>
+                    <?php else: ?>
+                      <div class="img-fallback-box">Option <?= $optKey ?> image missing</div>
+                    <?php endif; ?>
+                  </label>
+                <?php endforeach; ?>
+              </div>
+            <?php else: ?>
+              <div class="space-y-2.5 pt-1">
+                <?php foreach (['A', 'B', 'C', 'D'] as $optKey):
+                  $enOpt = (string) ($optsEn[$optKey] ?? '');
+                  $hiOpt = (string) ($optsHi[$optKey] ?? '');
+                  $optImg = $optImages[$optKey];
+                  $isChecked = ($savedOpt === $optKey);
+                ?>
+                  <label class="option-label flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition <?= $isChecked ? 'border-[#0F3D2E] bg-emerald-50/70' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50' ?>">
+                    <input type="radio"
+                           name="answers[<?= $qId ?>]"
+                           value="<?= $optKey ?>"
+                           <?= $isChecked ? 'checked' : '' ?>
+                           onchange="onOptionChange(<?= $qId ?>, <?= $qNum ?>)"
+                           class="mt-0.5 h-4 w-4 text-[#0F3D2E] focus:ring-[#0F3D2E] shrink-0">
+                    <div class="text-xs sm:text-sm leading-snug flex-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div class="flex-1 min-w-0">
+                        <span class="font-extrabold text-[#0F3D2E] mr-1.5"><?= $optKey ?>.</span>
+                        <span class="q-en text-slate-800 font-medium"><?= htmlspecialchars($enOpt, ENT_QUOTES, 'UTF-8') ?></span>
+                        <?php if ($hiOpt !== ''): ?>
+                          <span class="q-hi hidden block mt-1 text-slate-700 font-medium"><?= htmlspecialchars($hiOpt, ENT_QUOTES, 'UTF-8') ?></span>
+                        <?php endif; ?>
+                      </div>
+                      <?php if ($optImg !== ''): ?>
+                        <div class="shrink-0 flex items-center gap-2">
+                          <img src="<?= htmlspecialchars($optImg, ENT_QUOTES, 'UTF-8') ?>"
+                               alt="Q<?= $qNum ?> Option <?= $optKey ?>"
+                               loading="lazy"
+                               onerror="handleBrokenQuestionImg(this, 'Option <?= $optKey ?> image unavailable.')"
+                               onclick="event.preventDefault(); event.stopPropagation(); openImageLightbox(this.src, this.alt)"
+                               class="opt-img-thumb max-h-24">
+                        </div>
+                      <?php endif; ?>
+                    </div>
+                  </label>
+                <?php endforeach; ?>
+              </div>
+            <?php endif; ?>
           </article>
         <?php endforeach; ?>
 
@@ -802,6 +888,16 @@ $initialAnswered = count($savedAnswers);
       lbState.tx = 0;
       lbState.ty = 0;
       renderLightboxTransform();
+    }
+
+    function handleBrokenQuestionImg(imgEl, fallbackMsg) {
+      if (!imgEl || imgEl.dataset.errored === '1') return;
+      imgEl.dataset.errored = '1';
+      imgEl.style.display = 'none';
+      const box = document.createElement('div');
+      box.className = 'img-fallback-box';
+      box.textContent = fallbackMsg || 'Image could not be loaded.';
+      imgEl.insertAdjacentElement('afterend', box);
     }
 
     function openImageLightbox(src, alt) {

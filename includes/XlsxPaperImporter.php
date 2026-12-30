@@ -159,9 +159,15 @@ class XlsxPaperImporter
         while (($line = fgetcsv($fh)) !== false) {
             $rowNum++;
             $assoc = ['_row_num' => $rowNum];
+            foreach ($colMap as $colName => $idx) {
+                if ($colName !== '') {
+                    $assoc[$colName] = isset($line[$idx]) ? trim((string) $line[$idx]) : '';
+                }
+            }
             foreach (self::EXPECTED_COLUMNS as $col) {
-                $idx = $colMap[$col] ?? null;
-                $assoc[$col] = ($idx !== null && isset($line[$idx])) ? trim((string) $line[$idx]) : '';
+                if (!array_key_exists($col, $assoc)) {
+                    $assoc[$col] = '';
+                }
             }
             if ($assoc['question_en'] === '' && $assoc['question_hi'] === '' && $assoc['question_no'] === '') {
                 continue;
@@ -468,7 +474,7 @@ class XlsxPaperImporter
                 $warnings[] = "Row {$rowNum} (Q{$qNo}): has_image=YES but no embedded image was found in the sheet.";
             }
 
-            $rawAns = strtoupper(trim((string) ($r['correct_answer'] ?? '')));
+            $rawAns = strtoupper(trim((string) (($r['correct_answer'] ?? '') !== '' ? $r['correct_answer'] : ($r['correct_option'] ?? ''))));
             $correctOpt = 'A';
             $notes = trim((string) ($r['notes'] ?? ''));
             if (preg_match('/^([A-D])\b/', $rawAns, $am)) {
@@ -486,6 +492,31 @@ class XlsxPaperImporter
                 $warnings[] = "Row {$rowNum} (Q{$qNo}): Missing both question_en and question_hi.";
             }
 
+            $qImageCol = trim((string) ($r['question_image'] ?? ''));
+            $finalQImage = $qImageCol !== '' ? $qImageCol : $imagePath;
+            $optAImg = trim((string) ($r['option_a_image'] ?? $r['opt_a_image'] ?? ''));
+            $optBImg = trim((string) ($r['option_b_image'] ?? $r['opt_b_image'] ?? ''));
+            $optCImg = trim((string) ($r['option_c_image'] ?? $r['opt_c_image'] ?? ''));
+            $optDImg = trim((string) ($r['option_d_image'] ?? $r['opt_d_image'] ?? ''));
+            $rawHasImgOpts = strtolower(trim((string) ($r['has_image_options'] ?? '')));
+            $hasImageOptions = in_array($rawHasImgOpts, ['1', 'true', 'yes'], true)
+                || ($optAImg !== '' || $optBImg !== '' || $optCImg !== '' || $optDImg !== '');
+
+            if (preg_match('/exact\s+formula\/diagram\s+in\s+attached\s+pdf|\battached\s+pdf\b|\bsee\s+attached\s+pdf\b/i', $qEn)) {
+                $warnings[] = "Row {$rowNum} (Q{$qNo}): Placeholder text detected (\"attached PDF\"). Replace with full question text/image before publishing.";
+            }
+            $bareOptCount = 0;
+            foreach (['A' => 'option_a_en', 'B' => 'option_b_en', 'C' => 'option_c_en', 'D' => 'option_d_en'] as $ok => $colKey) {
+                $ov = strtolower(trim((string) ($r[$colKey] ?? '')));
+                $lk = strtolower($ok);
+                if ($ov === "({$lk})" || $ov === $lk || $ov === "{$lk}.") {
+                    $bareOptCount++;
+                }
+            }
+            if ($bareOptCount >= 2 && !$hasImageOptions) {
+                $warnings[] = "Row {$rowNum} (Q{$qNo}): Bare (a)/(b)/(c)/(d) options detected without option text or option images.";
+            }
+
             $rows[] = [
                 'row_num' => $rowNum,
                 'question_no' => $qNo !== '' ? $qNo : (string) (count($rows) + 1),
@@ -497,19 +528,25 @@ class XlsxPaperImporter
                 'passage_id' => $passageId,
                 'passage_en' => $passageEn,
                 'passage_hi' => $passageHi,
-                'has_image' => $hasImage ? 'YES' : 'NO',
+                'has_image' => ($hasImage || $finalQImage !== '') ? 'YES' : 'NO',
                 'image_alt' => $imgDesc,
-                'image_path' => $imagePath,
+                'image_path' => $finalQImage,
+                'question_image' => $finalQImage,
+                'option_a_image' => $optAImg,
+                'option_b_image' => $optBImg,
+                'option_c_image' => $optCImg,
+                'option_d_image' => $optDImg,
+                'has_image_options' => $hasImageOptions ? 1 : 0,
                 'question_en' => $qEn,
                 'question_hi' => $qHi,
-                'option_a_en' => trim((string) ($r['option_a_en'] ?? '')),
-                'option_a_hi' => trim((string) ($r['option_a_hi'] ?? '')),
-                'option_b_en' => trim((string) ($r['option_b_en'] ?? '')),
-                'option_b_hi' => trim((string) ($r['option_b_hi'] ?? '')),
-                'option_c_en' => trim((string) ($r['option_c_en'] ?? '')),
-                'option_c_hi' => trim((string) ($r['option_c_hi'] ?? '')),
-                'option_d_en' => trim((string) ($r['option_d_en'] ?? '')),
-                'option_d_hi' => trim((string) ($r['option_d_hi'] ?? '')),
+                'option_a_en' => trim((string) (($r['option_a_en'] ?? '') !== '' ? $r['option_a_en'] : ($r['opt_a_en'] ?? ''))),
+                'option_a_hi' => trim((string) (($r['option_a_hi'] ?? '') !== '' ? $r['option_a_hi'] : ($r['opt_a_hi'] ?? ''))),
+                'option_b_en' => trim((string) (($r['option_b_en'] ?? '') !== '' ? $r['option_b_en'] : ($r['opt_b_en'] ?? ''))),
+                'option_b_hi' => trim((string) (($r['option_b_hi'] ?? '') !== '' ? $r['option_b_hi'] : ($r['opt_b_hi'] ?? ''))),
+                'option_c_en' => trim((string) (($r['option_c_en'] ?? '') !== '' ? $r['option_c_en'] : ($r['opt_c_en'] ?? ''))),
+                'option_c_hi' => trim((string) (($r['option_c_hi'] ?? '') !== '' ? $r['option_c_hi'] : ($r['opt_c_hi'] ?? ''))),
+                'option_d_en' => trim((string) (($r['option_d_en'] ?? '') !== '' ? $r['option_d_en'] : ($r['opt_d_en'] ?? ''))),
+                'option_d_hi' => trim((string) (($r['option_d_hi'] ?? '') !== '' ? $r['option_d_hi'] : ($r['opt_d_hi'] ?? ''))),
                 'correct_answer' => $correctOpt,
                 'explanation_en' => trim((string) ($r['explanation_en'] ?? '')),
                 'explanation_hi' => trim((string) ($r['explanation_hi'] ?? '')),
@@ -557,6 +594,7 @@ class XlsxPaperImporter
                 'UPDATE pyq_questions
                  SET exam_category_id = ?, sub_exam_id = ?, subject_name = ?, question_type = ?,
                      passage_id = ?, passage_en = ?, passage_hi = ?, has_image = ?, image_path = ?, image_alt = ?,
+                     question_image = ?, option_a_image = ?, option_b_image = ?, option_c_image = ?, option_d_image = ?, has_image_options = ?,
                      question_en = ?, question_hi = ?, options_json = ?, correct_option = ?,
                      explanation_en = ?, explanation_hi = ?, marks = ?, negative_marks = ?, notes = ?, status = "published"
                  WHERE id = ?'
@@ -565,9 +603,10 @@ class XlsxPaperImporter
                 'INSERT INTO pyq_questions
                     (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
                      passage_id, passage_en, passage_hi, has_image, image_path, image_alt,
+                     question_image, option_a_image, option_b_image, option_c_image, option_d_image, has_image_options,
                      question_en, question_hi, options_json, correct_option,
                      explanation_en, explanation_hi, marks, negative_marks, notes, status)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "published")'
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "published")'
             );
 
             foreach ($rows as $r) {
@@ -596,7 +635,13 @@ class XlsxPaperImporter
                 $imgAlt = trim((string) ($r['image_alt'] ?? '')) !== '' ? mb_substr(trim((string) $r['image_alt']), 0, 500) : null;
                 $notes = trim((string) ($r['notes'] ?? '')) !== '' ? (string) $r['notes'] : null;
 
-                $hasImgFlag = (($r['has_image'] ?? 'NO') === 'YES' || $imgPath !== '') ? 1 : 0;
+                $optAImg = trim((string) ($r['option_a_image'] ?? '')) !== '' ? mb_substr(trim((string) ($r['option_a_image'] ?? '')), 0, 500) : null;
+                $optBImg = trim((string) ($r['option_b_image'] ?? '')) !== '' ? mb_substr(trim((string) ($r['option_b_image'] ?? '')), 0, 500) : null;
+                $optCImg = trim((string) ($r['option_c_image'] ?? '')) !== '' ? mb_substr(trim((string) ($r['option_c_image'] ?? '')), 0, 500) : null;
+                $optDImg = trim((string) ($r['option_d_image'] ?? '')) !== '' ? mb_substr(trim((string) ($r['option_d_image'] ?? '')), 0, 500) : null;
+                $hasImgOpts = !empty($r['has_image_options']) ? 1 : 0;
+                $imgPath = trim((string) ($r['question_image'] ?? $r['image_path'] ?? '')) !== '' ? mb_substr(trim((string) ($r['question_image'] ?? $r['image_path'] ?? '')), 0, 500) : $imgPath;
+                $hasImgFlag = (($r['has_image'] ?? 'NO') === 'YES' || $imgPath !== null) ? 1 : 0;
                 $existingId = 0;
                 if ($mode !== 'replace') {
                     $chkStmt->execute([$ywpId, $qNo]);
@@ -607,6 +652,7 @@ class XlsxPaperImporter
                     $updStmt->execute([
                         $examCatId, $subExamId, $subj, $qType,
                         $pId, $pEn, $pHi, $hasImgFlag, $imgPath, $imgAlt,
+                        $imgPath, $optAImg, $optBImg, $optCImg, $optDImg, $hasImgOpts,
                         (string) ($r['question_en'] ?? ''), (string) ($r['question_hi'] ?? ''),
                         $optionsJson, (string) ($r['correct_answer'] ?? 'A'),
                         (string) ($r['explanation_en'] ?? ''), (string) ($r['explanation_hi'] ?? ''),
@@ -617,6 +663,7 @@ class XlsxPaperImporter
                     $insStmt->execute([
                         $examCatId, $subExamId, $ywpId, $qNo, $subj, $qType,
                         $pId, $pEn, $pHi, $hasImgFlag, $imgPath, $imgAlt,
+                        $imgPath, $optAImg, $optBImg, $optCImg, $optDImg, $hasImgOpts,
                         (string) ($r['question_en'] ?? ''), (string) ($r['question_hi'] ?? ''),
                         $optionsJson, (string) ($r['correct_answer'] ?? 'A'),
                         (string) ($r['explanation_en'] ?? ''), (string) ($r['explanation_hi'] ?? ''),
