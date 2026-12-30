@@ -295,9 +295,15 @@ if ($ywpId > 0) {
     $selQImg = isset($pqCols['question_image'])
         ? 'COALESCE(NULLIF(pq.question_image, ""), pq.image_path) AS question_image'
         : 'pq.image_path AS question_image';
-    $selImgHi = isset($pqCols['image_hi'])
-        ? 'pq.image_hi'
-        : 'NULL AS image_hi';
+    if (isset($pqCols['image_hi']) && isset($pqCols['question_image_hi'])) {
+        $selImgHi = 'COALESCE(NULLIF(pq.image_hi, ""), pq.question_image_hi) AS image_hi';
+    } elseif (isset($pqCols['image_hi'])) {
+        $selImgHi = 'pq.image_hi';
+    } elseif (isset($pqCols['question_image_hi'])) {
+        $selImgHi = 'pq.question_image_hi AS image_hi';
+    } else {
+        $selImgHi = 'NULL AS image_hi';
+    }
     $selOptImgs = isset($pqCols['option_a_image'], $pqCols['option_b_image'], $pqCols['option_c_image'], $pqCols['option_d_image'], $pqCols['has_image_options'])
         ? 'pq.option_a_image, pq.option_b_image, pq.option_c_image, pq.option_d_image, pq.has_image_options'
         : 'NULL AS option_a_image, NULL AS option_b_image, NULL AS option_c_image, NULL AS option_d_image, 0 AS has_image_options';
@@ -443,7 +449,12 @@ $initialAnswered = count($savedAnswers);
     .qimg-btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .qimg-pct { min-width: 44px; text-align: center; font-size: 11px; font-weight: 800; color: #334155; font-variant-numeric: tabular-nums; }
     .qimg-scroll { overflow: auto; max-width: 100%; max-height: 26rem; border-radius: 8px; background: #FFFFFF; border: 1px solid #E2E8F0; padding: 8px; text-align: center; -webkit-overflow-scrolling: touch; }
-    .qimg-img { display: inline-block; max-width: 100%; max-height: 20rem; width: auto; height: auto; border-radius: 6px; cursor: zoom-in; transition: width 120ms ease; }
+    .qimg-img { display: inline-block; max-width: 100%; max-height: 20rem; width: auto; height: auto; object-fit: contain; border-radius: 6px; cursor: zoom-in; transition: width 120ms ease; }
+    .qimg-bilingual-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+    .qimg-bilingual-grid.is-both-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    @media (max-width: 640px) {
+      .qimg-bilingual-grid.is-both-grid { grid-template-columns: 1fr; }
+    }
     .opt-img-thumb { max-width: 100%; height: auto; max-height: 11rem; object-fit: contain; border-radius: 8px; border: 1px solid #E2E8F0; background: #FFFFFF; cursor: zoom-in; }
     .img-fallback-box { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 8px; border: 1px dashed #CBD5E1; background: #F8FAFC; color: #64748B; font-size: 11px; font-weight: 600; }
     .lb-stage { position: relative; overflow: hidden; width: 100%; height: 74vh; background: #0F172A; border-radius: 12px; display: flex; align-items: center; justify-content: center; touch-action: none; }
@@ -616,57 +627,73 @@ $initialAnswered = count($savedAnswers);
               </div>
             </div>
 
-            <?php if ($qImage !== '' || $qImageHi !== ''): ?>
-              <?php if ($qImage !== ''): ?>
-                <div class="qimg-wrap <?= $qImageHi !== '' ? 'q-en' : '' ?>" data-qimg-id="<?= $qId ?>" data-zoom="100">
-                  <div class="qimg-toolbar">
-                    <div class="text-[11px] font-semibold text-slate-600 truncate max-w-full sm:max-w-[55%]">
-                      <?= !empty($q['image_alt']) ? htmlspecialchars((string) $q['image_alt'], ENT_QUOTES, 'UTF-8') : 'Question Figure / Diagram' ?>
+            <?php if ($qImage !== '' || $qImageHi !== ''):
+              $hasBothImgs = ($qImage !== '' && $qImageHi !== '');
+              $imgAltText = !empty($q['image_alt']) ? (string) $q['image_alt'] : 'Question Figure / Diagram';
+              $lbOptsJson = htmlspecialchars(json_encode([
+                  'enSrc' => $qImage,
+                  'hiSrc' => $qImageHi,
+                  'alt' => $imgAltText,
+              ], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+            ?>
+              <div class="qimg-bilingual-grid" data-has-both="<?= $hasBothImgs ? '1' : '0' ?>">
+                <?php if ($qImage !== ''): ?>
+                  <div class="qimg-wrap <?= $qImageHi !== '' ? 'q-en' : '' ?>" data-qimg-id="<?= $qId ?>" data-zoom="100">
+                    <div class="qimg-toolbar">
+                      <div class="flex items-center gap-1.5 min-w-0 max-w-full sm:max-w-[55%]">
+                        <span class="shrink-0 px-1.5 py-0.5 rounded bg-emerald-100 text-[#0F3D2E] text-[10px] font-extrabold">EN</span>
+                        <span class="text-[11px] font-semibold text-slate-600 truncate">
+                          <?= htmlspecialchars($imgAltText, ENT_QUOTES, 'UTF-8') ?>
+                        </span>
+                      </div>
+                      <div class="qimg-controls">
+                        <button type="button" class="qimg-btn qimg-zout" onclick="stepInlineZoom(<?= $qId ?>, -25)" title="Zoom Out (Z-)">Z-</button>
+                        <span class="qimg-pct" id="qimg-pct-<?= $qId ?>">100%</span>
+                        <button type="button" class="qimg-btn qimg-zin" onclick="stepInlineZoom(<?= $qId ?>, 25)" title="Zoom In (Z+)">Z+</button>
+                        <button type="button" class="qimg-btn" onclick="resetInlineZoom(<?= $qId ?>)" title="Reset to 100%">Reset</button>
+                        <button type="button" class="qimg-btn" onclick="openImageLightbox('<?= htmlspecialchars($qImage, ENT_QUOTES, 'UTF-8') ?>', '<?= htmlspecialchars($imgAltText, ENT_QUOTES, 'UTF-8') ?>', Object.assign(<?= $lbOptsJson ?>, { lang: 'en' }))" title="Full-Screen Lightbox">&#x2922;</button>
+                      </div>
                     </div>
-                    <div class="qimg-controls">
-                      <button type="button" class="qimg-btn qimg-zout" onclick="stepInlineZoom(<?= $qId ?>, -25)" title="Zoom Out (Z-)">Z-</button>
-                      <span class="qimg-pct" id="qimg-pct-<?= $qId ?>">100%</span>
-                      <button type="button" class="qimg-btn qimg-zin" onclick="stepInlineZoom(<?= $qId ?>, 25)" title="Zoom In (Z+)">Z+</button>
-                      <button type="button" class="qimg-btn" onclick="resetInlineZoom(<?= $qId ?>)" title="Reset to 100%">Reset</button>
-                      <button type="button" class="qimg-btn" onclick="openImageLightbox('<?= htmlspecialchars($qImage, ENT_QUOTES, 'UTF-8') ?>', '<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure'), ENT_QUOTES, 'UTF-8') ?>')" title="Full-Screen Lightbox">&#x2922;</button>
-                    </div>
-                  </div>
-                  <div class="qimg-scroll">
-                    <img id="qimg-el-<?= $qId ?>"
-                         src="<?= htmlspecialchars($qImage, ENT_QUOTES, 'UTF-8') ?>"
-                         alt="<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure'), ENT_QUOTES, 'UTF-8') ?>"
-                         loading="lazy"
-                         onerror="handleBrokenQuestionImg(this, 'Question diagram could not be loaded.')"
-                         onclick="openImageLightbox(this.src, this.alt)"
-                         class="qimg-img">
-                  </div>
-                </div>
-              <?php endif; ?>
-              <?php if ($qImageHi !== ''): ?>
-                <div class="qimg-wrap <?= $qImage !== '' ? 'q-hi hidden' : '' ?>" data-qimg-id="<?= $qId ?>-hi" data-zoom="100">
-                  <div class="qimg-toolbar">
-                    <div class="text-[11px] font-semibold text-slate-600 truncate max-w-full sm:max-w-[55%]">
-                      <?= !empty($q['image_alt']) ? htmlspecialchars((string) $q['image_alt'], ENT_QUOTES, 'UTF-8') : 'Question Figure / Diagram (HI)' ?>
-                    </div>
-                    <div class="qimg-controls">
-                      <button type="button" class="qimg-btn qimg-zout" onclick="stepInlineZoom('<?= $qId ?>-hi', -25)" title="Zoom Out (Z-)">Z-</button>
-                      <span class="qimg-pct" id="qimg-pct-<?= $qId ?>-hi">100%</span>
-                      <button type="button" class="qimg-btn qimg-zin" onclick="stepInlineZoom('<?= $qId ?>-hi', 25)" title="Zoom In (Z+)">Z+</button>
-                      <button type="button" class="qimg-btn" onclick="resetInlineZoom('<?= $qId ?>-hi')" title="Reset to 100%">Reset</button>
-                      <button type="button" class="qimg-btn" onclick="openImageLightbox('<?= htmlspecialchars($qImageHi, ENT_QUOTES, 'UTF-8') ?>', '<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure (HI)'), ENT_QUOTES, 'UTF-8') ?>')" title="Full-Screen Lightbox">&#x2922;</button>
+                    <div class="qimg-scroll">
+                      <img id="qimg-el-<?= $qId ?>"
+                           src="<?= htmlspecialchars($qImage, ENT_QUOTES, 'UTF-8') ?>"
+                           alt="<?= htmlspecialchars($imgAltText, ENT_QUOTES, 'UTF-8') ?>"
+                           loading="lazy"
+                           onerror="handleBrokenQuestionImg(this, 'English question diagram could not be loaded.')"
+                           onclick="openImageLightbox(this.src, this.alt, Object.assign(<?= $lbOptsJson ?>, { lang: 'en' }))"
+                           class="qimg-img">
                     </div>
                   </div>
-                  <div class="qimg-scroll">
-                    <img id="qimg-el-<?= $qId ?>-hi"
-                         src="<?= htmlspecialchars($qImageHi, ENT_QUOTES, 'UTF-8') ?>"
-                         alt="<?= htmlspecialchars((string) ($q['image_alt'] ?? 'Question Figure (HI)'), ENT_QUOTES, 'UTF-8') ?>"
-                         loading="lazy"
-                         onerror="handleBrokenQuestionImg(this, 'Hindi question diagram could not be loaded.')"
-                         onclick="openImageLightbox(this.src, this.alt)"
-                         class="qimg-img">
+                <?php endif; ?>
+                <?php if ($qImageHi !== ''): ?>
+                  <div class="qimg-wrap <?= $qImage !== '' ? 'q-hi hidden' : '' ?>" data-qimg-id="<?= $qId ?>-hi" data-zoom="100">
+                    <div class="qimg-toolbar">
+                      <div class="flex items-center gap-1.5 min-w-0 max-w-full sm:max-w-[55%]">
+                        <span class="shrink-0 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-extrabold">HI</span>
+                        <span class="text-[11px] font-semibold text-slate-600 truncate">
+                          <?= htmlspecialchars($imgAltText, ENT_QUOTES, 'UTF-8') ?>
+                        </span>
+                      </div>
+                      <div class="qimg-controls">
+                        <button type="button" class="qimg-btn qimg-zout" onclick="stepInlineZoom('<?= $qId ?>-hi', -25)" title="Zoom Out (Z-)">Z-</button>
+                        <span class="qimg-pct" id="qimg-pct-<?= $qId ?>-hi">100%</span>
+                        <button type="button" class="qimg-btn qimg-zin" onclick="stepInlineZoom('<?= $qId ?>-hi', 25)" title="Zoom In (Z+)">Z+</button>
+                        <button type="button" class="qimg-btn" onclick="resetInlineZoom('<?= $qId ?>-hi')" title="Reset to 100%">Reset</button>
+                        <button type="button" class="qimg-btn" onclick="openImageLightbox('<?= htmlspecialchars($qImageHi, ENT_QUOTES, 'UTF-8') ?>', '<?= htmlspecialchars($imgAltText, ENT_QUOTES, 'UTF-8') ?>', Object.assign(<?= $lbOptsJson ?>, { lang: 'hi' }))" title="Full-Screen Lightbox">&#x2922;</button>
+                      </div>
+                    </div>
+                    <div class="qimg-scroll">
+                      <img id="qimg-el-<?= $qId ?>-hi"
+                           src="<?= htmlspecialchars($qImageHi, ENT_QUOTES, 'UTF-8') ?>"
+                           alt="<?= htmlspecialchars($imgAltText, ENT_QUOTES, 'UTF-8') ?>"
+                           loading="lazy"
+                           onerror="handleBrokenQuestionImg(this, 'Hindi question diagram could not be loaded.')"
+                           onclick="openImageLightbox(this.src, this.alt, Object.assign(<?= $lbOptsJson ?>, { lang: 'hi' }))"
+                           class="qimg-img">
+                    </div>
                   </div>
-                </div>
-              <?php endif; ?>
+                <?php endif; ?>
+              </div>
             <?php endif; ?>
 
             <!-- Clickable Option Cards (A, B, C, D) -->
@@ -784,8 +811,12 @@ $initialAnswered = count($savedAnswers);
   <div id="imgLightbox" onclick="closeImageLightbox()" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
     <div onclick="event.stopPropagation()" class="w-full max-w-5xl bg-white rounded-2xl p-3 sm:p-4 shadow-2xl space-y-2.5">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-        <p id="imgLightboxCap" class="text-xs font-bold text-slate-700 truncate max-w-full sm:max-w-[55%]"></p>
+        <p id="imgLightboxCap" class="text-xs font-bold text-slate-700 truncate max-w-full sm:max-w-[50%]"></p>
         <div class="flex items-center gap-1.5">
+          <div id="lbLangSwitch" class="hidden inline-flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-[11px] font-extrabold">
+            <button type="button" id="lbLangBtnEn" onclick="switchLightboxLang('en')" class="px-2 py-0.5 rounded-md bg-[#0F3D2E] text-white transition">EN</button>
+            <button type="button" id="lbLangBtnHi" onclick="switchLightboxLang('hi')" class="px-2 py-0.5 rounded-md text-slate-600 hover:text-slate-900 transition">HI</button>
+          </div>
           <div class="qimg-controls">
             <button type="button" id="lbZoutBtn" class="qimg-btn" onclick="stepLightboxZoom(-25)" title="Zoom Out (-)">Z-</button>
             <span id="lbZoomPct" class="qimg-pct">100%</span>
@@ -930,11 +961,45 @@ $initialAnswered = count($savedAnswers);
       imgEl.insertAdjacentElement('afterend', box);
     }
 
-    function openImageLightbox(src, alt) {
+    const lbMedia = { enSrc: '', hiSrc: '', alt: '', lang: '' };
+
+    function renderLightboxLangSwitch() {
+      const wrap = document.getElementById('lbLangSwitch');
+      const btnEn = document.getElementById('lbLangBtnEn');
+      const btnHi = document.getElementById('lbLangBtnHi');
+      const hasBoth = Boolean(lbMedia.enSrc && lbMedia.hiSrc);
+      if (wrap) wrap.classList.toggle('hidden', !hasBoth);
+      if (hasBoth && btnEn && btnHi) {
+        btnEn.className = lbMedia.lang === 'en'
+          ? 'px-2 py-0.5 rounded-md bg-[#0F3D2E] text-white transition'
+          : 'px-2 py-0.5 rounded-md text-slate-600 hover:text-slate-900 transition';
+        btnHi.className = lbMedia.lang === 'hi'
+          ? 'px-2 py-0.5 rounded-md bg-[#F97316] text-white transition'
+          : 'px-2 py-0.5 rounded-md text-slate-600 hover:text-slate-900 transition';
+      }
+    }
+
+    function switchLightboxLang(lang) {
+      const targetSrc = lang === 'hi' ? lbMedia.hiSrc : lbMedia.enSrc;
+      if (!targetSrc) return;
+      lbMedia.lang = lang;
+      document.getElementById('imgLightboxImg').src = targetSrc;
+      document.getElementById('imgLightboxCap').textContent = `${lang.toUpperCase()} — ${lbMedia.alt || 'Question Figure'}`;
+      renderLightboxLangSwitch();
+      resetLightboxZoom();
+    }
+
+    function openImageLightbox(src, alt, opts = null) {
       const lb = document.getElementById('imgLightbox');
       if (!lb) return;
+      lbMedia.enSrc = opts?.enSrc || '';
+      lbMedia.hiSrc = opts?.hiSrc || '';
+      lbMedia.alt = opts?.alt || alt || '';
+      lbMedia.lang = opts?.lang || '';
+      const prefix = lbMedia.lang ? `${lbMedia.lang.toUpperCase()} — ` : '';
       document.getElementById('imgLightboxImg').src = src;
-      document.getElementById('imgLightboxCap').textContent = alt || '';
+      document.getElementById('imgLightboxCap').textContent = prefix + (alt || '');
+      renderLightboxLangSwitch();
       resetLightboxZoom();
       lb.classList.remove('hidden');
     }
@@ -1064,6 +1129,9 @@ $initialAnswered = count($savedAnswers);
       const showHi = mode === 'hi' || mode === 'both';
       document.querySelectorAll('.q-en').forEach(el => el.classList.toggle('hidden', !showEn));
       document.querySelectorAll('.q-hi').forEach(el => el.classList.toggle('hidden', !showHi));
+      document.querySelectorAll('.qimg-bilingual-grid[data-has-both="1"]').forEach(grid => {
+        grid.classList.toggle('is-both-grid', mode === 'both');
+      });
 
       const btns = { en: 'langBtnEn', hi: 'langBtnHi', both: 'langBtnBoth' };
       Object.entries(btns).forEach(([k, id]) => {

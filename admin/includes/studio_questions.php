@@ -221,19 +221,35 @@ declare(strict_types=1);
       </div>
 
       <!-- Question Image (URL / Path or Upload + Live Preview) -->
-      <div id="sq-qimg-panel" class="hidden p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <label class="text-[10px] font-bold uppercase text-slate-600">Question Image / Diagram (Optional)</label>
-          <label class="px-2.5 py-1 rounded-lg bg-[#0A3D2E] hover:bg-emerald-900 text-white text-[10px] font-bold cursor-pointer">
-            Upload Image
-            <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" onchange="uploadSingleFieldImage(this, 'sq-qimg', 'sq-qimg-prev')">
-          </label>
+      <div id="sq-qimg-panel" class="hidden p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+        <div class="space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="text-[10px] font-bold uppercase text-slate-600">Question Image — English (Optional)</label>
+            <label class="px-2.5 py-1 rounded-lg bg-[#0A3D2E] hover:bg-emerald-900 text-white text-[10px] font-bold cursor-pointer">
+              Upload EN Image
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" onchange="uploadSingleFieldImage(this, 'sq-qimg', 'sq-qimg-prev')">
+            </label>
+          </div>
+          <div class="flex gap-2">
+            <input id="sq-qimg" oninput="updateImgPreview('sq-qimg', 'sq-qimg-prev')" placeholder="uploads/questions/2026/diagram_en.png or https://..." class="flex-1 rounded-lg border border-slate-200 p-2 bg-white">
+            <button type="button" onclick="clearImgField('sq-qimg', 'sq-qimg-prev')" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-rose-600 font-bold">Clear</button>
+          </div>
+          <div id="sq-qimg-prev" class="hidden pt-1"></div>
         </div>
-        <div class="flex gap-2">
-          <input id="sq-qimg" oninput="updateImgPreview('sq-qimg', 'sq-qimg-prev')" placeholder="uploads/questions/2026/diagram.png or https://..." class="flex-1 rounded-lg border border-slate-200 p-2 bg-white">
-          <button type="button" onclick="clearImgField('sq-qimg', 'sq-qimg-prev')" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-rose-600 font-bold">Clear</button>
+        <div class="space-y-1.5 pt-2 border-t border-slate-200">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="text-[10px] font-bold uppercase text-slate-600">Question Image — Hindi / हिंदी (Optional)</label>
+            <label class="px-2.5 py-1 rounded-lg bg-[#F97316] hover:bg-orange-600 text-white text-[10px] font-bold cursor-pointer">
+              Upload HI Image
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" onchange="uploadSingleFieldImage(this, 'sq-qimg-hi', 'sq-qimg-hi-prev')">
+            </label>
+          </div>
+          <div class="flex gap-2">
+            <input id="sq-qimg-hi" oninput="updateImgPreview('sq-qimg-hi', 'sq-qimg-hi-prev')" placeholder="uploads/questions/2026/diagram_hi.png or https://..." class="flex-1 rounded-lg border border-slate-200 p-2 bg-white">
+            <button type="button" onclick="clearImgField('sq-qimg-hi', 'sq-qimg-hi-prev')" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-rose-600 font-bold">Clear</button>
+          </div>
+          <div id="sq-qimg-hi-prev" class="hidden pt-1"></div>
         </div>
-        <div id="sq-qimg-prev" class="hidden pt-1"></div>
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -669,6 +685,7 @@ declare(strict_types=1);
       document.getElementById('sq-exp-en').value = q.explanation_en || '';
       document.getElementById('sq-exp-hi').value = q.explanation_hi || '';
       document.getElementById('sq-qimg').value = q.question_image || q.image_path || '';
+      document.getElementById('sq-qimg-hi').value = q.image_hi || q.question_image_hi || '';
       document.getElementById('sq-oa-img').value = q.option_a_image || '';
       document.getElementById('sq-ob-img').value = q.option_b_image || '';
       document.getElementById('sq-oc-img').value = q.option_c_image || '';
@@ -676,6 +693,7 @@ declare(strict_types=1);
       document.getElementById('sq-has-img-opts').checked = Number(q.has_image_options || 0) === 1;
       document.getElementById('sq-has-images').checked = !!(
         (q.question_image || q.image_path || '').trim() ||
+        (q.image_hi || q.question_image_hi || '').trim() ||
         (q.option_a_image || '').trim() || (q.option_b_image || '').trim() ||
         (q.option_c_image || '').trim() || (q.option_d_image || '').trim() ||
         Number(q.has_image_options || 0) === 1
@@ -691,7 +709,7 @@ declare(strict_types=1);
     }
     toggleQuestionImagesPanel();
     toggleImageOptionsMode();
-    ['sq-qimg', 'sq-oa-img', 'sq-ob-img', 'sq-oc-img', 'sq-od-img'].forEach(id => updateImgPreview(id, id + '-prev'));
+    ['sq-qimg', 'sq-qimg-hi', 'sq-oa-img', 'sq-ob-img', 'sq-oc-img', 'sq-od-img'].forEach(id => updateImgPreview(id, id + '-prev'));
     document.getElementById('singleQDrawer').classList.remove('hidden');
   }
 
@@ -782,6 +800,7 @@ declare(strict_types=1);
       question_en: document.getElementById('sq-qen').value.trim(),
       question_hi: document.getElementById('sq-qhi').value.trim(),
       question_image: document.getElementById('sq-qimg').value.trim(),
+      question_image_hi: document.getElementById('sq-qimg-hi').value.trim(),
       option_a_image: document.getElementById('sq-oa-img').value.trim(),
       option_b_image: document.getElementById('sq-ob-img').value.trim(),
       option_c_image: document.getElementById('sq-oc-img').value.trim(),

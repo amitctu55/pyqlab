@@ -705,13 +705,14 @@ try {
             $expEn = trim((string) ($body['explanation_en'] ?? ''));
             $expHi = trim((string) ($body['explanation_hi'] ?? ''));
 
-            $qImg = mb_substr(trim((string) ($body['question_image'] ?? $body['image_path'] ?? '')), 0, 500);
+            $qImg = mb_substr(trim((string) ($body['question_image_en'] ?? $body['question_image'] ?? $body['image_path'] ?? '')), 0, 500);
+            $qImgHi = mb_substr(trim((string) ($body['question_image_hi'] ?? $body['image_hi'] ?? '')), 0, 500);
             $optAImg = mb_substr(trim((string) ($body['option_a_image'] ?? '')), 0, 500);
             $optBImg = mb_substr(trim((string) ($body['option_b_image'] ?? '')), 0, 500);
             $optCImg = mb_substr(trim((string) ($body['option_c_image'] ?? '')), 0, 500);
             $optDImg = mb_substr(trim((string) ($body['option_d_image'] ?? '')), 0, 500);
             $hasImgOpts = !empty($body['has_image_options']) ? 1 : 0;
-            $hasImg = $qImg !== '' ? 1 : 0;
+            $hasImg = ($qImg !== '' || $qImgHi !== '') ? 1 : 0;
 
             $warnings = detectQuestionPlaceholderWarnings(
                 $qEn,
@@ -729,68 +730,77 @@ try {
 
             $pqCols = getPyqQuestionColumns($pdo);
             $hasOptImgCols = isset($pqCols['question_image'], $pqCols['option_a_image'], $pqCols['option_b_image'], $pqCols['option_c_image'], $pqCols['option_d_image'], $pqCols['has_image_options']);
+            $hasImgHiCol = isset($pqCols['image_hi']);
 
             if ($id > 0) {
                 if ($hasOptImgCols) {
+                    $hiSet = $hasImgHiCol ? ', image_hi = ?' : '';
+                    $params = [$catId, $subId, $paperId, $qNum, $subjectName, $qType, $hasImg, $qImg ?: null, $qImg ?: null];
+                    if ($hasImgHiCol) {
+                        $params[] = $qImgHi ?: null;
+                    }
+                    array_push($params, $optAImg ?: null, $optBImg ?: null, $optCImg ?: null, $optDImg ?: null, $hasImgOpts, $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status, $id);
                     $pdo->prepare(
-                        'UPDATE pyq_questions
+                        "UPDATE pyq_questions
                          SET exam_category_id = ?, sub_exam_id = ?, paper_id = ?, question_number = ?,
                              subject_name = ?, question_type = ?,
-                             has_image = ?, image_path = ?, question_image = ?,
+                             has_image = ?, image_path = ?, question_image = ?{$hiSet},
                              option_a_image = ?, option_b_image = ?, option_c_image = ?, option_d_image = ?, has_image_options = ?,
                              question_en = ?, question_hi = ?,
                              options_json = ?, correct_option = ?, explanation_en = ?, explanation_hi = ?, status = ?
-                         WHERE id = ?'
-                    )->execute([
-                        $catId, $subId, $paperId, $qNum, $subjectName, $qType,
-                        $hasImg, $qImg ?: null, $qImg ?: null,
-                        $optAImg ?: null, $optBImg ?: null, $optCImg ?: null, $optDImg ?: null, $hasImgOpts,
-                        $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status, $id
-                    ]);
+                         WHERE id = ?"
+                    )->execute($params);
                 } else {
+                    $hiSet = $hasImgHiCol ? ', image_hi = ?' : '';
+                    $params = [$catId, $subId, $paperId, $qNum, $subjectName, $qType, $hasImg, $qImg ?: null];
+                    if ($hasImgHiCol) {
+                        $params[] = $qImgHi ?: null;
+                    }
+                    array_push($params, $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status, $id);
                     $pdo->prepare(
-                        'UPDATE pyq_questions
+                        "UPDATE pyq_questions
                          SET exam_category_id = ?, sub_exam_id = ?, paper_id = ?, question_number = ?,
                              subject_name = ?, question_type = ?,
-                             has_image = ?, image_path = ?,
+                             has_image = ?, image_path = ?{$hiSet},
                              question_en = ?, question_hi = ?,
                              options_json = ?, correct_option = ?, explanation_en = ?, explanation_hi = ?, status = ?
-                         WHERE id = ?'
-                    )->execute([
-                        $catId, $subId, $paperId, $qNum, $subjectName, $qType,
-                        $hasImg, $qImg ?: null,
-                        $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status, $id
-                    ]);
+                         WHERE id = ?"
+                    )->execute($params);
                 }
                 jsonResponse(['success' => true, 'id' => $id, 'warnings' => $warnings]);
             }
 
             if ($hasOptImgCols) {
+                $hiColSql = $hasImgHiCol ? ', image_hi' : '';
+                $hiValSql = $hasImgHiCol ? ', ?' : '';
+                $params = [$catId, $subId, $paperId, $qNum, $subjectName, $qType, $hasImg, $qImg ?: null, $qImg ?: null];
+                if ($hasImgHiCol) {
+                    $params[] = $qImgHi ?: null;
+                }
+                array_push($params, $optAImg ?: null, $optBImg ?: null, $optCImg ?: null, $optDImg ?: null, $hasImgOpts, $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status);
                 $pdo->prepare(
-                    'INSERT INTO pyq_questions
+                    "INSERT INTO pyq_questions
                      (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
-                      has_image, image_path, question_image,
+                      has_image, image_path, question_image{$hiColSql},
                       option_a_image, option_b_image, option_c_image, option_d_image, has_image_options,
                       question_en, question_hi, options_json, correct_option, explanation_en, explanation_hi, status)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-                )->execute([
-                    $catId, $subId, $paperId, $qNum, $subjectName, $qType,
-                    $hasImg, $qImg ?: null, $qImg ?: null,
-                    $optAImg ?: null, $optBImg ?: null, $optCImg ?: null, $optDImg ?: null, $hasImgOpts,
-                    $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status
-                ]);
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?{$hiValSql}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                )->execute($params);
             } else {
+                $hiColSql = $hasImgHiCol ? ', image_hi' : '';
+                $hiValSql = $hasImgHiCol ? ', ?' : '';
+                $params = [$catId, $subId, $paperId, $qNum, $subjectName, $qType, $hasImg, $qImg ?: null];
+                if ($hasImgHiCol) {
+                    $params[] = $qImgHi ?: null;
+                }
+                array_push($params, $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status);
                 $pdo->prepare(
-                    'INSERT INTO pyq_questions
+                    "INSERT INTO pyq_questions
                      (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
-                      has_image, image_path,
+                      has_image, image_path{$hiColSql},
                       question_en, question_hi, options_json, correct_option, explanation_en, explanation_hi, status)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-                )->execute([
-                    $catId, $subId, $paperId, $qNum, $subjectName, $qType,
-                    $hasImg, $qImg ?: null,
-                    $qEn, $qHi ?: null, $optionsJson, $correct, $expEn ?: null, $expHi ?: null, $status
-                ]);
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?{$hiValSql}, ?, ?, ?, ?, ?, ?, ?)"
+                )->execute($params);
             }
             jsonResponse(['success' => true, 'id' => (int) $pdo->lastInsertId(), 'warnings' => $warnings], 201);
             break;
@@ -886,22 +896,25 @@ try {
 
             $pqCols = getPyqQuestionColumns($pdo);
             $hasOptImgCols = isset($pqCols['question_image'], $pqCols['option_a_image'], $pqCols['option_b_image'], $pqCols['option_c_image'], $pqCols['option_d_image'], $pqCols['has_image_options']);
+            $hasImgHiCol = isset($pqCols['image_hi']);
+            $hiColSql = $hasImgHiCol ? ', image_hi' : '';
+            $hiValSql = $hasImgHiCol ? ', ?' : '';
 
             $ins = $hasOptImgCols
                 ? $pdo->prepare(
-                    'INSERT INTO pyq_questions
+                    "INSERT INTO pyq_questions
                      (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
-                      has_image, image_path, question_image,
+                      has_image, image_path, question_image{$hiColSql},
                       option_a_image, option_b_image, option_c_image, option_d_image, has_image_options,
                       question_en, question_hi, options_json, correct_option, explanation_en, explanation_hi, status)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?{$hiValSql}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 )
                 : $pdo->prepare(
-                    'INSERT INTO pyq_questions
+                    "INSERT INTO pyq_questions
                      (exam_category_id, sub_exam_id, paper_id, question_number, subject_name, question_type,
-                      has_image, image_path,
+                      has_image, image_path{$hiColSql},
                       question_en, question_hi, options_json, correct_option, explanation_en, explanation_hi, status)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?{$hiValSql}, ?, ?, ?, ?, ?, ?, ?)"
                 );
 
             $inserted = 0;
@@ -942,7 +955,8 @@ try {
                             'D' => trim((string) ($r['opt_d_hi'] ?? $r['option_d_hi'] ?? '')),
                         ],
                     ];
-                    $qImg = mb_substr(trim((string) ($r['question_image'] ?? $r['image_path'] ?? $r['embedded_image'] ?? '')), 0, 500);
+                    $qImg = mb_substr(trim((string) ($r['question_image_en'] ?? $r['question_image'] ?? $r['image_path'] ?? $r['embedded_image'] ?? '')), 0, 500);
+                    $qImgHi = mb_substr(trim((string) ($r['question_image_hi'] ?? $r['image_hi'] ?? '')), 0, 500);
                     $optAImg = mb_substr(trim((string) ($r['option_a_image'] ?? $r['opt_a_image'] ?? '')), 0, 500);
                     $optBImg = mb_substr(trim((string) ($r['option_b_image'] ?? $r['opt_b_image'] ?? '')), 0, 500);
                     $optCImg = mb_substr(trim((string) ($r['option_c_image'] ?? $r['opt_c_image'] ?? '')), 0, 500);
@@ -962,17 +976,24 @@ try {
                         $warnings[] = "Row " . ($idx + 1) . " ({$qNum}): {$rw}";
                     }
 
+                    $hasAnyQImg = ($qImg !== '' || $qImgHi !== '') ? 1 : 0;
                     if ($hasOptImgCols) {
-                        $ins->execute([
+                        $insParams = [
                             (int) $paperRow['exam_category_id'],
                             (int) $paperRow['sub_exam_id'],
                             $paperId,
                             $qNum,
                             $subj,
                             $qType,
-                            $qImg !== '' ? 1 : 0,
+                            $hasAnyQImg,
                             $qImg ?: null,
                             $qImg ?: null,
+                        ];
+                        if ($hasImgHiCol) {
+                            $insParams[] = $qImgHi ?: null;
+                        }
+                        array_push(
+                            $insParams,
                             $optAImg ?: null,
                             $optBImg ?: null,
                             $optCImg ?: null,
@@ -984,26 +1005,34 @@ try {
                             $correct,
                             trim((string) ($r['explanation_en'] ?? '')) ?: null,
                             trim((string) ($r['explanation_hi'] ?? '')) ?: null,
-                            'published',
-                        ]);
+                            'published'
+                        );
+                        $ins->execute($insParams);
                     } else {
-                        $ins->execute([
+                        $insParams = [
                             (int) $paperRow['exam_category_id'],
                             (int) $paperRow['sub_exam_id'],
                             $paperId,
                             $qNum,
                             $subj,
                             $qType,
-                            $qImg !== '' ? 1 : 0,
+                            $hasAnyQImg,
                             $qImg ?: null,
+                        ];
+                        if ($hasImgHiCol) {
+                            $insParams[] = $qImgHi ?: null;
+                        }
+                        array_push(
+                            $insParams,
                             $qEn,
                             $qHi ?: null,
                             json_encode($opts, JSON_UNESCAPED_UNICODE),
                             $correct,
                             trim((string) ($r['explanation_en'] ?? '')) ?: null,
                             trim((string) ($r['explanation_hi'] ?? '')) ?: null,
-                            'published',
-                        ]);
+                            'published'
+                        );
+                        $ins->execute($insParams);
                     }
                     $inserted++;
                 }

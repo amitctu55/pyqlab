@@ -492,7 +492,7 @@ class XlsxPaperImporter
                 $warnings[] = "Row {$rowNum} (Q{$qNo}): Missing both question_en and question_hi.";
             }
 
-            $qImageCol = trim((string) ($r['question_image'] ?? ''));
+            $qImageCol = trim((string) (($r['question_image_en'] ?? '') !== '' ? $r['question_image_en'] : ($r['question_image'] ?? '')));
             $finalQImage = $qImageCol !== '' ? $qImageCol : $imagePath;
             $optAImg = trim((string) ($r['option_a_image'] ?? $r['opt_a_image'] ?? ''));
             $optBImg = trim((string) ($r['option_b_image'] ?? $r['opt_b_image'] ?? ''));
