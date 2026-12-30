@@ -117,6 +117,89 @@ try {
     }
     $year = (int) $paper['paper_year'];
 
+    if ($action === 'delete_image') {
+        $qId = (int) ($_POST['question_id'] ?? 0);
+        $lang = strtolower(trim((string) ($_POST['language'] ?? 'en')));
+        if ($qId <= 0) {
+            $respond(['success' => false, 'error' => 'Valid question_id is required.'], 422);
+        }
+        if (!in_array($lang, ['en', 'hi'], true)) {
+            $respond(['success' => false, 'error' => 'Invalid language. Use en or hi.'], 422);
+        }
+
+        $selCols = 'id, question_number, image_path' . ($hasImgHiCol ? ', image_hi' : '') . ($hasQImgCol ? ', question_image' : '');
+        $qRowStmt = $pdo->prepare("SELECT {$selCols} FROM pyq_questions WHERE id = ? AND paper_id = ? LIMIT 1");
+        $qRowStmt->execute([$qId, $ywpId]);
+        $qRow = $qRowStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$qRow) {
+            $respond(['success' => false, 'error' => 'Question not found in this paper.'], 404);
+        }
+
+        $relPath = $lang === 'hi'
+            ? trim((string) ($qRow['image_hi'] ?? ''))
+            : trim((string) ($qRow['image_path'] ?? ($qRow['question_image'] ?? '')));
+
+        $remainingEn = $lang === 'en' ? '' : trim((string) ($qRow['image_path'] ?? ''));
+        $remainingHi = $lang === 'hi' ? '' : trim((string) ($qRow['image_hi'] ?? ''));
+        $nextHasImg = ($remainingEn !== '' || $remainingHi !== '') ? 1 : 0;
+
+        $pdo->beginTransaction();
+        try {
+            if ($lang === 'hi') {
+                $upd = $pdo->prepare('UPDATE pyq_questions SET image_hi = NULL, has_image = ? WHERE id = ? AND paper_id = ?');
+                $upd->execute([$nextHasImg, $qId, $ywpId]);
+            } else {
+                $setQImg = $hasQImgCol ? ', question_image = NULL' : '';
+                $upd = $pdo->prepare("UPDATE pyq_questions SET image_path = NULL{$setQImg}, has_image = ? WHERE id = ? AND paper_id = ?");
+                $upd->execute([$nextHasImg, $qId, $ywpId]);
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        $fileDeleted = false;
+        if ($relPath !== '' && !preg_match('#^https?://#i', $relPath) && !str_contains($relPath, '..')) {
+            $cleanRel = ltrim(str_replace('\\', '/', $relPath), '/');
+            if (str_starts_with($cleanRel, 'uploads/questions/')) {
+                $refSql = $hasImgHiCol
+                    ? 'SELECT COUNT(*) FROM pyq_questions WHERE (image_path = ? OR image_hi = ?) AND id <> ?'
+                    : 'SELECT COUNT(*) FROM pyq_questions WHERE image_path = ? AND id <> ?';
+                $refStmt = $pdo->prepare($refSql);
+                $refStmt->execute($hasImgHiCol ? [$relPath, $relPath, $qId] : [$relPath, $qId]);
+                $otherRefs = (int) $refStmt->fetchColumn();
+
+                if ($otherRefs === 0) {
+                    $uploadsRoot = realpath(dirname(__DIR__) . '/uploads/questions');
+                    $absFile = realpath(dirname(__DIR__) . '/' . $cleanRel);
+                    if ($uploadsRoot !== false && $absFile !== false && str_starts_with($absFile, $uploadsRoot . DIRECTORY_SEPARATOR) && is_file($absFile)) {
+                        $fileDeleted = @unlink($absFile);
+                    }
+                }
+            }
+        }
+
+        $langLabel = $lang === 'hi' ? 'Hindi' : 'English';
+        AuditService::logActivity(
+            $pdo,
+            (int) $sessionUser['id'],
+            (string) ($sessionUser['role_slug'] ?? 'admin'),
+            'pyq.image_deleted',
+            "Deleted {$langLabel} image ({$relPath}) from Q{$qRow['question_number']} in Paper #{$ywpId}"
+        );
+
+        $respond([
+            'success' => true,
+            'question_id' => $qId,
+            'language' => $lang,
+            'file_deleted' => $fileDeleted,
+            'message' => "{$langLabel} image deleted for Q{$qRow['question_number']}.",
+        ]);
+    }
+
     // Resolve target question IDs (supports explicit question_ids AND comma-separated apply_qnos like "14, 15")
     $targetIds = [];
     $rawIds = $_POST['question_ids'] ?? ($_POST['question_id'] ?? '');

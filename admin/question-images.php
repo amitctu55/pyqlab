@@ -270,6 +270,74 @@ function renderQuestionImageCell(q) {
   return `<div class="space-y-1.5">${buildLangImageBadgeHtml(q, 'en')}${buildLangImageBadgeHtml(q, 'hi')}</div>`;
 }
 
+function renderQuestionActionCell(q) {
+  const id = Number(q.id);
+  const delEnBtn = q.image_url
+    ? `<button type="button" onclick="deleteQuestionImage(${id}, 'en')"
+               class="rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 transition">
+         Delete (EN)
+       </button>`
+    : '';
+  const delHiBtn = q.image_hi_url
+    ? `<button type="button" onclick="deleteQuestionImage(${id}, 'hi')"
+               class="rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 transition">
+         Delete (HI)
+       </button>`
+    : '';
+  return `
+    <div class="inline-flex flex-wrap justify-end gap-1.5">
+      <button type="button" onclick="openCropModal(${id}, 'en')"
+              class="rounded-xl bg-navy px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-900">
+        Upload / Crop (EN)
+      </button>
+      ${delEnBtn}
+      <button type="button" onclick="openCropModal(${id}, 'hi')"
+              class="rounded-xl bg-saffron px-3 py-1.5 text-[11px] font-bold text-white hover:bg-orange-600">
+        Upload / Crop (HI)
+      </button>
+      ${delHiBtn}
+    </div>`;
+}
+
+async function deleteQuestionImage(qId, lang) {
+  const qObj = imData.questions.find(x => Number(x.id) === Number(qId));
+  if (!qObj) return;
+  const langLabel = lang === 'hi' ? 'Hindi' : 'English';
+  if (!confirm(`Delete the ${langLabel} image for Q${qObj.question_number}?`)) return;
+
+  const ywpId = document.getElementById('imPaper').value;
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  try {
+    const fd = new FormData();
+    fd.append('csrf_token', csrf);
+    fd.append('action', 'delete_image');
+    fd.append('ywp_id', ywpId);
+    fd.append('question_id', String(qId));
+    fd.append('language', lang);
+
+    const res = await fetch('../api/upload_question_image.php?action=delete_image', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.error || 'Delete failed');
+
+    if (lang === 'hi') {
+      qObj.image_hi = null;
+      qObj.image_hi_url = '';
+    } else {
+      qObj.image_path = null;
+      qObj.image_url = '';
+    }
+
+    const imgCell = document.getElementById(`cell-img-${qId}`);
+    if (imgCell) imgCell.innerHTML = renderQuestionImageCell(qObj);
+    const actCell = document.getElementById(`cell-act-${qId}`);
+    if (actCell) actCell.innerHTML = renderQuestionActionCell(qObj);
+
+    showToast(data.message || `${langLabel} image deleted!`);
+  } catch (err) {
+    showToast(err.message || 'Could not delete image', true);
+  }
+}
+
 function renderQuestionsTable() {
   const tbody = document.getElementById('imTbody');
   if (!imData.questions.length) {
@@ -286,18 +354,7 @@ function renderQuestionsTable() {
         </td>
         <td class="px-4 py-3 max-w-xs text-[11px] text-slate-600">${esc(q.image_alt || '—')}</td>
         <td class="px-4 py-3" id="cell-img-${q.id}">${renderQuestionImageCell(q)}</td>
-        <td class="px-4 py-3 text-right whitespace-nowrap">
-          <div class="inline-flex flex-wrap justify-end gap-1.5">
-            <button type="button" onclick="openCropModal(${Number(q.id)}, 'en')"
-                    class="rounded-xl bg-navy px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-900">
-              Upload / Crop (EN)
-            </button>
-            <button type="button" onclick="openCropModal(${Number(q.id)}, 'hi')"
-                    class="rounded-xl bg-saffron px-3 py-1.5 text-[11px] font-bold text-white hover:bg-orange-600">
-              Upload / Crop (HI)
-            </button>
-          </div>
-        </td>
+        <td class="px-4 py-3 text-right whitespace-nowrap" id="cell-act-${q.id}">${renderQuestionActionCell(q)}</td>
       </tr>`;
   }).join('');
 }
@@ -471,6 +528,10 @@ async function saveCroppedImage() {
         const cell = document.getElementById(`cell-img-${qid}`);
         if (cell) {
           cell.innerHTML = renderQuestionImageCell(qObj);
+        }
+        const actCell = document.getElementById(`cell-act-${qid}`);
+        if (actCell) {
+          actCell.innerHTML = renderQuestionActionCell(qObj);
         }
       }
     });
