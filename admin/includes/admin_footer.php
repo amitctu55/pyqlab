@@ -5,8 +5,15 @@
 <script src="../assets/js/api.js"></script>
 <script>
   const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]')?.content || '';
-  const currentUser = Auth.getUser();
-  if (!currentUser || !Auth.getToken()) {
+  const serverSessionUser = <?= json_encode([
+      'id' => (int) ($sessionUser['id'] ?? 0),
+      'full_name' => (string) ($sessionUser['full_name'] ?? 'Staff User'),
+      'role_name' => (string) ($sessionUser['role_name'] ?? 'Staff'),
+      'role_slug' => (string) ($sessionUser['role_slug'] ?? 'staff'),
+      'permissions' => array_values((array) ($sessionUser['permissions'] ?? [])),
+  ], JSON_UNESCAPED_UNICODE) ?>;
+  const currentUser = (Auth.getUser() && Auth.getToken()) ? Auth.getUser() : serverSessionUser;
+  if (!currentUser || !currentUser.id) {
     window.location.href = <?= json_encode(ADMIN_URL . '/login.php?auth_error=session_expired') ?>;
   } else if (currentUser.role_slug === 'student') {
     window.location.href = <?= json_encode(BASE_URL . '/student.php') ?>;
@@ -16,7 +23,9 @@
     document.getElementById('adminRoleBadge').textContent = currentUser.role_name;
     document.querySelectorAll('.nav-link').forEach(el => {
       const perm = el.getAttribute('data-perm');
-      if (perm && !Auth.hasPerm(perm)) el.classList.add('hidden');
+      const perms = Array.isArray(currentUser.permissions) ? currentUser.permissions : [];
+      const hasPerm = currentUser.role_slug === 'super_admin' || perms.includes(perm) || (typeof Auth.hasPerm === 'function' && Auth.getToken() && Auth.hasPerm(perm));
+      if (perm && !hasPerm) el.classList.add('hidden');
     });
   }
 

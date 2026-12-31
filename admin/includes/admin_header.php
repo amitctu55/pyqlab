@@ -67,7 +67,7 @@ $hasAnyAdminPerm = static function (?array $user, array $perms): bool {
     #tabContent { width: 100%; min-width: 0; }
     @media (min-width: 768px) {
       .admin-shell { flex-direction: row; align-items: stretch; }
-      .admin-sidebar { width: 256px; min-width: 256px; max-width: 256px; }
+      .admin-sidebar { width: 256px; min-width: 256px; max-width: 256px; position: sticky; top: 0; height: 100vh; max-height: 100vh; }
     }
   </style>
   <script>
@@ -76,25 +76,24 @@ $hasAnyAdminPerm = static function (?array $user, array $perms): bool {
   </script>
 </head>
 <body class="bg-lab-grid text-navy font-sans antialiased">
-<div class="page-watermark" aria-hidden="true"><img src="../assets/images/pyqlab-logo.png" alt=""></div>
 
 <div class="relative z-10 admin-shell">
   <!-- Unified Deep Forest Green Sidebar -->
   <aside class="admin-sidebar bg-navy text-white flex flex-col shrink-0 shadow-xl">
-    <div class="p-5 border-b border-emerald-900 flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2.5 min-w-0">
-        <img src="<?= htmlspecialchars(BASE_URL . '/assets/images/logo.png', ENT_QUOTES, 'UTF-8') ?>" alt="PYQ Lab Logo" class="w-9 h-9 rounded-xl bg-white p-1 object-contain shrink-0">
+    <div class="px-4 py-3.5 border-b border-emerald-900 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <img src="<?= htmlspecialchars(BASE_URL . '/assets/images/logo.png', ENT_QUOTES, 'UTF-8') ?>" alt="PYQ Lab Logo" class="w-8 h-8 rounded-lg bg-white p-0.5 object-contain shrink-0">
         <div class="min-w-0">
-          <div class="font-extrabold text-white text-base truncate">PYQLAB Admin</div>
+          <div class="font-extrabold text-white text-sm leading-tight whitespace-nowrap">PYQLAB Admin</div>
           <div class="text-[11px] text-amber-300 font-bold truncate" id="adminRoleBadge">
             <?= htmlspecialchars($sessionUser['role_name'] ?? 'Super Admin', ENT_QUOTES, 'UTF-8') ?>
           </div>
         </div>
       </div>
-      <a href="<?= BASE_URL ?>/index.php" class="text-xs px-2.5 py-1 rounded bg-emerald-900 hover:bg-emerald-800 text-white font-semibold shrink-0">Home</a>
+      <a href="<?= BASE_URL ?>/index.php" class="text-[11px] px-2 py-1 rounded bg-emerald-900 hover:bg-emerald-800 text-white font-semibold shrink-0">Home</a>
     </div>
 
-    <nav class="p-3 space-y-1 flex-1 text-sm" id="adminNav">
+    <nav class="p-3 space-y-1 flex-1 overflow-y-auto sidebar-scroll text-sm" id="adminNav">
       <?php foreach ($navItems as $item):
         if (!$hasAnyAdminPerm($sessionUser, $item['perms'])) {
             continue;

@@ -6,6 +6,7 @@ require_once __DIR__ . '/../includes/auth_guard.php';
 if (!$sessionUser || ($sessionUser['status'] ?? '') !== 'active' || ($sessionUser['role_slug'] ?? '') === 'student') {
     http_response_code(401);
     header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     echo json_encode(['success' => false, 'error' => 'Admin authentication required.']);
     exit;
 }
@@ -14,6 +15,7 @@ $canFinance = hasAdminPerm($sessionUser, 'rbac.view') || hasAdminPerm($sessionUs
 if (!$canFinance) {
     http_response_code(403);
     header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     echo json_encode(['success' => false, 'error' => 'Insufficient RBAC permissions for financial and staff sales reports.']);
     exit;
 }
@@ -109,6 +111,7 @@ if (!preg_match('/^\d{4}-\d{2}$/', $staffMonth)) {
 // POST Actions: Save Monthly Target & Commission Rate OR Record Commission Payout
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     $input = json_decode((string) file_get_contents('php://input'), true) ?: $_POST;
     $postAction = trim((string) ($input['action'] ?? $action));
 
@@ -206,6 +209,7 @@ $prevEnd = $dr['prev_end'];
 // Action: Staff Sales Drill-Down Modal
 if ($action === 'staff_orders') {
     header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     $staffId = (int) ($_GET['staff_id'] ?? 0);
     if ($staffId <= 0) {
         http_response_code(422);
@@ -274,6 +278,7 @@ if ($action === 'export_csv') {
 }
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
 try {
     // 1. Current & Previous Period Financial KPIs

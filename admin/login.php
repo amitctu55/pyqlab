@@ -3,14 +3,14 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/auth_guard.php';
 
-if ($sessionUser && ($sessionUser['status'] ?? '') === 'active' && ($sessionUser['role_slug'] ?? '') !== 'student') {
+$authErrParam = trim((string) ($_GET['auth_error'] ?? ''));
+if ($authErrParam !== 'session_expired' && $sessionUser && ($sessionUser['status'] ?? '') === 'active' && ($sessionUser['role_slug'] ?? '') !== 'student') {
     header('Location: ' . getDashboardUrlByRole((string) $sessionUser['role_slug']));
     exit;
 }
 
 $authNotice = '';
 $authNoticeType = 'info';
-$authErrParam = trim((string) ($_GET['auth_error'] ?? ''));
 if ($authErrParam === 'session_expired') {
     $authNotice = 'Your admin session expired or requires sign-in. Please log in to continue.';
     $authNoticeType = 'warn';

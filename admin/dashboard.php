@@ -98,6 +98,11 @@ $canCms = has_permission('cms.view') || has_permission('questions.publish');
       </div>
     </div>
 
+    <div id="execErrorBanner" class="hidden rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-700 flex items-center justify-between gap-3">
+      <span id="execErrorText">Failed to load dashboard reports.</span>
+      <button type="button" onclick="loadExecDashboard()" class="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-extrabold shrink-0">Retry</button>
+    </div>
+
     <!-- Top 4 KPI Bento Row -->
     <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
       <!-- Hero Revenue Card -->
@@ -584,17 +589,36 @@ if (!CAN_FINANCE) {
     if (r !== 'custom') loadExecDashboard();
   }
 
+  function getExecHeaders(includeJson = false) {
+    const h = { 'Accept': 'application/json', 'X-CSRF-Token': CSRF_TOKEN };
+    if (includeJson) h['Content-Type'] = 'application/json';
+    const token = typeof Auth !== 'undefined' && Auth.getToken ? Auth.getToken() : '';
+    if (token) h['Authorization'] = `Bearer ${token}`;
+    return h;
+  }
+
   async function loadExecDashboard() {
     const from = document.getElementById('drFrom')?.value || '';
     const to = document.getElementById('drTo')?.value || '';
     const staffMonth = document.getElementById('staffMonthSel')?.value || '<?= date('Y-m') ?>';
     const qs = new URLSearchParams({ range: execRange, from, to, staff_month: staffMonth }).toString();
     document.getElementById('exportReportBtn').href = `../api/admin-dashboard-reports.php?action=export_csv&${qs}`;
+    const errBanner = document.getElementById('execErrorBanner');
+    if (errBanner) errBanner.classList.add('hidden');
 
     try {
-      const res = await fetch(`../api/admin-dashboard-reports.php?${qs}`, { credentials: 'same-origin' });
-      const d = await res.json();
-      if (!res.ok || !d.success) throw new Error(d.error || 'Failed to load reports');
+      const res = await fetch(`../api/admin-dashboard-reports.php?${qs}`, {
+        credentials: 'same-origin',
+        headers: getExecHeaders(false)
+      });
+      const rawText = await res.text();
+      let d;
+      try {
+        d = JSON.parse(rawText);
+      } catch (parseErr) {
+        throw new Error(`Invalid JSON from dashboard API (HTTP ${res.status}): ${rawText.slice(0, 160)}`);
+      }
+      if (!res.ok || !d.success) throw new Error(d.error || `Failed to load reports (HTTP ${res.status})`);
 
       document.getElementById('activePeriodBadge').textContent = `Period: ${d.period?.label || execRange}`;
 
@@ -663,11 +687,21 @@ if (!CAN_FINANCE) {
         renderStaffTable();
       }
     } catch (err) {
-      console.error(err);
+      console.error('Dashboard load error:', err);
+      const errBanner = document.getElementById('execErrorBanner');
+      const errText = document.getElementById('execErrorText');
+      if (errBanner && errText) {
+        errText.textContent = err.message || 'Failed to load dashboard reports.';
+        errBanner.classList.remove('hidden');
+      }
     }
   }
 
   function renderCharts(d) {
+    if (typeof Chart === 'undefined') {
+      console.error('Chart.js is not loaded.');
+      return;
+    }
     const isDark = document.getElementById('execDashRoot').classList.contains('exec-dark');
     const tickColor = isDark ? '#94a3b8' : '#64748b';
     const gridColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(148,163,184,0.2)';
@@ -934,8 +968,15 @@ if (!CAN_FINANCE) {
       from: document.getElementById('drFrom')?.value || '',
       to: document.getElementById('drTo')?.value || ''
     }).toString();
-    const res = await fetch(`../api/admin-dashboard-reports.php?${qs}`, { credentials: 'same-origin' });
-    const d = await res.json();
+    const res = await fetch(`../api/admin-dashboard-reports.php?${qs}`, {
+      credentials: 'same-origin',
+      headers: getExecHeaders(false)
+    });
+    const d = await res.json().catch(() => ({ success: false, error: 'Invalid server response' }));
+    if (!res.ok || !d.success) {
+      document.getElementById('staffModalBody').innerHTML = `<div class="py-8 text-center text-rose-600 font-bold">${escapeHtml(d.error || 'Failed to load sales')}</div>`;
+      return;
+    }
     const list = d.orders || [];
     document.getElementById('staffModalBody').innerHTML = list.length
       ? list.map(o => `
